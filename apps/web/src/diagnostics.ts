@@ -4,7 +4,7 @@
  * plain counter rather than performance marks alone, because test clocks stub the performance timeline. The mark is
  * kept for the browser's performance tools. Harmless in production.
  */
-type SignalName = "photo:read-dropped" | "photo:prepare-dropped" | "explain:reply-dropped" | "analyzer:recent-saved";
+type SignalName = "photo:read-dropped" | "photo:prepare-dropped" | "explain:reply-dropped" | "analyzer:recent-saved" | "print:build-dropped";
 
 const counts: Partial<Record<SignalName, number>> = {};
 (globalThis as { __perfectDrawSignals?: typeof counts }).__perfectDrawSignals = counts;

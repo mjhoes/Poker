@@ -87,7 +87,17 @@ function decodeUpload(value: unknown): unknown {
   return { ...row, imageBlob: new Blob([Uint8Array.from(binary, c => c.charCodeAt(0))], { type: encoded.mime }) };
 }
 export const backupService = {
+  /** Makes a backup and records it as the last export: for a file that is saved as soon as it's made (a download). */
   async export() {
+    const { text, snapshotCount } = await this.prepare();
+    await this.markExported(snapshotCount);
+    return text;
+  },
+  /**
+   * Makes a backup without recording it as exported. When the file still has to be handed off (the share sheet on a
+   * phone), call `markExported(snapshotCount)` once it has been, so a cancelled share leaves the reminder as it was.
+   */
+  async prepare() {
     // Capture a consistent point-in-time snapshot, including both halves of transfers.
     const tables = await db.transaction("r", db.tables, async () => {
       const result: Record<string, unknown[]> = {};
@@ -105,9 +115,8 @@ export const backupService = {
       const profile = profileSchema.parse(row);
       return { ...profile, prefs: { ...profile.prefs, lastBackupAt: Date.now(), lastBackupDecisionCount: snapshotCount } };
     });
-    const result = JSON.stringify({ format: "perfect-draw-backup", version: 1, exportedAt: Date.now(), tables });
-    await this.markExported(snapshotCount);
-    return result;
+    const text = JSON.stringify({ format: "perfect-draw-backup", version: 1, exportedAt: Date.now(), tables });
+    return { text, snapshotCount };
   },
   async markExported(snapshotCount?: number) {
     await db.transaction("rw", [db.records("profile"), db.records("decisions"), db.records("dailyAggregates")], async () => {

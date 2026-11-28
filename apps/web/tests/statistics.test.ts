@@ -85,6 +85,23 @@ describe("statistics worker and local service", () => {
     await expect(backupService.import(JSON.stringify(envelope))).rejects.toThrow();
     expect(await countDecisions()).toBe(5);
   });
+  it("records a prepared backup as exported only when asked, with the count of decisions it holds", async () => {
+    const { session } = await setup();
+    await db.records("decisions").bulkAdd([decision(session), decision(session), decision(session)]);
+    const prefs = async () => (await db.records("profile").get("local"))!.prefs;
+    const { text, snapshotCount } = await backupService.prepare();
+    expect(snapshotCount).toBe(3);
+    expect(JSON.parse(text).tables.decisions).toHaveLength(3);
+    // Prepared but not yet saved or shared (or the share was cancelled): nothing is recorded.
+    expect(await prefs()).toMatchObject({ lastBackupAt: null, lastBackupDecisionCount: 0 });
+    // More decisions are made before the share goes through: the backup still holds only its 3.
+    await db.records("decisions").bulkAdd([decision(session), decision(session)]);
+    await backupService.markExported(snapshotCount);
+    expect(await prefs()).toMatchObject({ lastBackupAt: expect.any(Number), lastBackupDecisionCount: 3 });
+    // A download is saved as it's made, so export() records it at once.
+    await backupService.export();
+    expect((await prefs()).lastBackupDecisionCount).toBe(5);
+  });
   it("keeps modes separate and merges successive batches in the same aggregate bucket", async () => {
     const now = Date.now(); vi.spyOn(Date, "now").mockReturnValue(now);
     const { session, machine } = await setup();

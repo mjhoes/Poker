@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Machine } from "@perfect-draw/shared";
 import { Button, ChoiceChips } from "../components/ui";
 import { errorMessage } from "../hooks/useActionRunner";
 import type { Paper } from "../print/strategy-pdf";
 import { PRINT_TIERS, printService } from "../services/print";
+import { signal } from "../diagnostics";
 import { downloadFile, prefersShareSheet, shareableFile, shareFile } from "../services/save-file";
 import type { LadderTier } from "../worker/engine-api";
 
@@ -27,18 +28,34 @@ export function PrintPanel({ machine, cardCount, busy }: { machine: Machine; car
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   // On a phone the PDF goes to the share sheet, which needs its own tap once the file is made.
   const [ready, setReady] = useState<File | null>(null);
+  // A PDF belongs to the machine, chart and paper it was made for. Changing any of them drops a PDF waiting to be
+  // shared and any build still running, so the file shared always matches the choices on screen.
+  // Each build, and each change of choices, takes a new number; a build whose number is no longer current is dropped.
+  const selection = `${machine.id}\n${tier}\n${paper}`;
+  const shown = useRef(selection), latest = useRef(0);
+  useEffect(() => {
+    if (shown.current === selection) return;
+    shown.current = selection; latest.current++;
+    setReady(null); setResult(null); setWorking(false);
+  }, [selection]);
   const download = async () => {
+    const build = ++latest.current;
+    const stale = () => latest.current !== build;
     setWorking(true); setResult(null); setReady(null);
     try {
       const { content, filename } = await printService.strategy(machine.id, tier);
       const { buildStrategyPdf } = await import("../print/strategy-pdf");
       const { bytes, layout } = await buildStrategyPdf(content, paper);
+      if (stale()) { signal("print:build-dropped"); return; }
       const contents = `${layout.fullPages} ${layout.fullPages === 1 ? "page" : "pages"} and a wallet card of ${layout.wallet.panels} panels`;
       const file = shareableFile(bytes as BlobPart, filename, "application/pdf");
       if (file) { setReady(file); setResult({ ok: true, text: `Your PDF is ready: ${contents}.` }); }
       else { downloadFile(bytes as BlobPart, filename, "application/pdf"); setResult({ ok: true, text: `Saved ${filename}: ${contents}.` }); }
-    } catch (reason) { setResult({ ok: false, text: `Couldn't make the PDF: ${errorMessage(reason)}` }); }
-    finally { setWorking(false); }
+    } catch (reason) {
+      if (stale()) { signal("print:build-dropped"); return; }
+      setResult({ ok: false, text: `Couldn't make the PDF: ${errorMessage(reason)}` });
+    }
+    finally { if (!stale()) setWorking(false); }
   };
   const share = async () => {
     if (!ready) return;

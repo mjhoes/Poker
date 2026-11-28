@@ -32,9 +32,13 @@ deploy reaches both phones.
 4. **Saving files through the share sheet** (`services/save-file.ts`). Downloads are unreliable in a Home Screen app,
    so on a touch device that can share files:
    - **Strategy PDF:** "Make PDF" builds it, then "Save or share the PDF" opens the share sheet (Save to Files,
-     AirDrop, Messages, Print…). The sheet needs a tap of its own because building the PDF takes seconds.
-   - **Backup:** Export backup prepares the file and its toast offers "Save or share". Toasts with an action stay until
-     dismissed.
+     AirDrop, Messages, Print…). The sheet needs a tap of its own because building the PDF takes seconds. A PDF belongs
+     to the machine, chart and paper it was made for: changing any of them drops it, and drops a build still running,
+     so what's shared always matches the choices on screen.
+   - **Backup:** Export backup prepares the file and its toast offers "Save or share". It counts as exported (the
+     "Last successful export" date and the 500-decision reminder) only once the share goes through, with the number of
+     decisions the file holds. Closing the sheet or a failed share records nothing and keeps the toast to try again.
+     Toasts with an action stay until dismissed.
    - On a computer both still download.
 5. **Settings → "Use it like an app".** The steps to add Perfect Draw to the Home Screen (Safari → Share → Add to Home
    Screen), led by iPhone steps on an iPhone. Once opened from the Home Screen it says so. Both say that each phone
