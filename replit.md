@@ -589,7 +589,7 @@ R3 — why one hold beats another:
 
 - `apps/web/src/diagnostics.ts` `signal(name)` counts outcomes that leave nothing on screen in
   `window.__perfectDrawSignals` (`photo:read-dropped`, `photo:prepare-dropped`, `explain:reply-dropped`,
-  `analyzer:recent-saved`). Tests poll that count instead of `waitForTimeout`. It is a plain counter on purpose:
+  `analyzer:recent-saved`, `print:build-dropped`). Tests poll that count instead of `waitForTimeout`. It is a plain counter on purpose:
   Playwright's clock (`page.clock.install()`) stubs the performance timeline, so performance marks read as zero under it
   (the mark is still made, for the browser's performance tools).
 - Checks that something did *not* happen after a delay (the recent-hands save) install Playwright's clock, take the
@@ -617,6 +617,21 @@ R3 — why one hold beats another:
   - **Backups:** included. `backup.ts` `ADDED_LATER` lets backups made before the table existed restore with none.
 - **Tests:** `packages/engine/tests/context.test.ts` (difficulty adjustment, intervals, placement), `tests/coach.test.ts`
   (facts, checks, retry, save/list/delete, backups), and `e2e/statistics.spec.ts` "when mistakes happen…".
+
+## iPhone Home Screen app (docs/20-IPHONE-PLAN.md)
+
+- **Install:** deploy, open in Safari on the iPhone, Share → Add to Home Screen. Settings → "Use it like an app"
+  (`components/InstallPanel.tsx`) shows the steps, or says it's open from the Home Screen.
+- **`index.html`:** `viewport-fit=cover` and the `apple-mobile-web-app-*` tags. Safe-area padding (`env(safe-area-inset-*)`)
+  on the app shell, modals and toasts. On iOS, fields are at least 16 px so Safari doesn't zoom.
+- **Saving files** (`services/save-file.ts`): on a touch device that can share files, the strategy PDF and backups go to
+  the share sheet from a tap of their own ("Save or share the PDF", the backup toast's "Save or share"); elsewhere they
+  download. Toasts with an action stay until dismissed, and stay after an action that returns false (to retry).
+  - **Backups:** `backupService.prepare()` makes the file without recording it; `markExported(snapshotCount)` records it
+    once the share succeeds (`export()` does both, for downloads). A cancelled or failed share records nothing.
+  - **PDF:** a prepared PDF is tied to its machine, chart and paper; changing any of them drops it and any running build
+    (signal `print:build-dropped`).
+- **Tests:** `e2e/iphone.spec.ts` (iPhone 13 size, touch and user agent in Chromium, with a stubbed share sheet).
 
 ## Performance notes
 

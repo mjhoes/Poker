@@ -1,9 +1,11 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Machine } from "@perfect-draw/shared";
 import { Button, ChoiceChips } from "../components/ui";
 import { errorMessage } from "../hooks/useActionRunner";
 import type { Paper } from "../print/strategy-pdf";
 import { PRINT_TIERS, printService } from "../services/print";
+import { signal } from "../diagnostics";
+import { downloadFile, prefersShareSheet, shareableFile, shareFile } from "../services/save-file";
 import type { LadderTier } from "../worker/engine-api";
 
 /** Letter paper where it's the usual size; A4 everywhere else. */
@@ -14,14 +16,6 @@ export function defaultPaper(language = typeof navigator === "undefined" ? "en-U
   } catch { return "a4"; }
 }
 
-/** Hands the browser a file to save. */
-function saveFile(bytes: Uint8Array, filename: string) {
-  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/pdf" }));
-  const link = document.createElement("a");
-  link.href = url; link.download = filename;
-  document.body.append(link); link.click(); link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-}
 
 /**
  * The printable strategy (docs/18-PRINTABLE-STRATEGY-PLAN.md): one PDF with the chart at a tier and the machine's
@@ -32,16 +26,41 @@ export function PrintPanel({ machine, cardCount, busy }: { machine: Machine; car
   const [paper, setPaper] = useState<Paper>(() => defaultPaper());
   const [working, setWorking] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  // On a phone the PDF goes to the share sheet, which needs its own tap once the file is made.
+  const [ready, setReady] = useState<File | null>(null);
+  // A PDF belongs to the machine, chart and paper it was made for. Changing any of them drops a PDF waiting to be
+  // shared and any build still running, so the file shared always matches the choices on screen.
+  // Each build, and each change of choices, takes a new number; a build whose number is no longer current is dropped.
+  const selection = `${machine.id}\n${tier}\n${paper}`;
+  const shown = useRef(selection), latest = useRef(0);
+  useEffect(() => {
+    if (shown.current === selection) return;
+    shown.current = selection; latest.current++;
+    setReady(null); setResult(null); setWorking(false);
+  }, [selection]);
   const download = async () => {
-    setWorking(true); setResult(null);
+    const build = ++latest.current;
+    const stale = () => latest.current !== build;
+    setWorking(true); setResult(null); setReady(null);
     try {
       const { content, filename } = await printService.strategy(machine.id, tier);
       const { buildStrategyPdf } = await import("../print/strategy-pdf");
       const { bytes, layout } = await buildStrategyPdf(content, paper);
-      saveFile(bytes, filename);
-      setResult({ ok: true, text: `Saved ${filename}: ${layout.fullPages} ${layout.fullPages === 1 ? "page" : "pages"} and a wallet card of ${layout.wallet.panels} panels.` });
-    } catch (reason) { setResult({ ok: false, text: `Couldn't make the PDF: ${errorMessage(reason)}` }); }
-    finally { setWorking(false); }
+      if (stale()) { signal("print:build-dropped"); return; }
+      const contents = `${layout.fullPages} ${layout.fullPages === 1 ? "page" : "pages"} and a wallet card of ${layout.wallet.panels} panels`;
+      const file = shareableFile(bytes as BlobPart, filename, "application/pdf");
+      if (file) { setReady(file); setResult({ ok: true, text: `Your PDF is ready: ${contents}.` }); }
+      else { downloadFile(bytes as BlobPart, filename, "application/pdf"); setResult({ ok: true, text: `Saved ${filename}: ${contents}.` }); }
+    } catch (reason) {
+      if (stale()) { signal("print:build-dropped"); return; }
+      setResult({ ok: false, text: `Couldn't make the PDF: ${errorMessage(reason)}` });
+    }
+    finally { if (!stale()) setWorking(false); }
+  };
+  const share = async () => {
+    if (!ready) return;
+    try { if (await shareFile(ready)) setReady(null); }
+    catch (reason) { setResult({ ok: false, text: `Couldn't share the PDF: ${errorMessage(reason)}` }); }
   };
   return <section className="panel panel-pad print-panel" aria-labelledby="print-title">
     <p className="eyebrow">PRINT</p><h2 id="print-title">Take your strategy with you</h2>
@@ -53,7 +72,8 @@ export function PrintPanel({ machine, cardCount, busy }: { machine: Machine; car
         <select aria-label="Paper" value={paper} onChange={event => setPaper(event.target.value as Paper)}>
           <option value="letter">Letter</option><option value="a4">A4</option>
         </select></label>
-      <Button variant="gold" icon="download" loading={working} loadingLabel="Making your PDF…" disabled={busy} onClick={() => void download()}>Download PDF</Button>
+      <Button variant="gold" icon="download" loading={working} loadingLabel="Making your PDF…" disabled={busy} onClick={() => void download()}>{prefersShareSheet() ? "Make PDF" : "Download PDF"}</Button>
+      {ready && <Button variant="secondary" icon="upload" onClick={() => void share()}>Save or share the PDF</Button>}
     </div>
     {working && <p className="status-note" role="status">A table's first chart takes a few seconds (longer for a pay table you entered yourself).</p>}
     {result && <p className={result.ok ? "status-note" : "explain-error"} role={result.ok ? "status" : "alert"}>{result.text}</p>}

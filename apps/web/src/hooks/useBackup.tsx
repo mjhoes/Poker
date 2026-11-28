@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { backupService } from "../services/backup";
+import { downloadFile, shareableFile, shareFile } from "../services/save-file";
 import { clearToasts, toast } from "../components/Toasts";
 import type { ConfirmOptions } from "../components/ConfirmDialog";
 import { errorMessage } from "./useActionRunner";
@@ -12,15 +13,30 @@ export function useBackup({ run, confirm }: { run: Run; confirm: (options: Confi
   const [importing, setImporting] = useState(false);
 
   async function exportBackup() {
-    await run(async () => {
-      const text = await backupService.export();
-      const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = `perfect-draw-backup-${new Date().toISOString().slice(0, 10)}.json`;
-      document.body.appendChild(anchor); anchor.click(); anchor.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    }, { success: "Backup downloaded. Keep a copy somewhere other than this device." });
+    const name = `perfect-draw-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    let prepared: { file: File; snapshotCount: number } | null = null;
+    const ok = await run(async () => {
+      const { text, snapshotCount } = await backupService.prepare();
+      const file = shareableFile(text, name, "application/json");
+      if (file) { prepared = { file, snapshotCount }; return; }
+      downloadFile(text, name, "application/json");
+      await backupService.markExported(snapshotCount);
+    });
+    if (!ok) return;
+    const ready = prepared as { file: File; snapshotCount: number } | null;
+    if (!ready) { toast.success("Backup downloaded. Keep a copy somewhere other than this device."); return; }
+    // On a phone the share sheet needs its own tap. The backup counts as exported (with the decisions it holds) only once
+    // it has been handed off; until then, including after a cancelled or failed share, the toast keeps offering it.
+    toast.success("Your backup is ready. Save it somewhere other than this phone, or send it to another device.", {
+      label: "Save or share", onClick: async () => {
+        try {
+          if (!await shareFile(ready.file)) return false;
+        } catch (reason) { toast.error(`Couldn't share the backup: ${errorMessage(reason)}`); return false; }
+        try { await backupService.markExported(ready.snapshotCount); }
+        catch (reason) { toast.error(`The backup was shared, but its date couldn't be saved: ${errorMessage(reason)}`); }
+        return true;
+      },
+    });
   }
 
   async function importBackup(event: FormEvent<HTMLInputElement>) {

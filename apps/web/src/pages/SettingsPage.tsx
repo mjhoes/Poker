@@ -5,6 +5,7 @@ import { CardFace } from "../table/CardFace";
 import { Icon } from "../components/Icons";
 import { dateTime, familyName, plural } from "../components/UiHelpers";
 import { AiSettingsPanel } from "../ai/AiSettingsPanel";
+import { InstallPanel } from "../components/InstallPanel";
 
 // A♠ K♥ Q♦ J♣: one card per suit, so the choice previews itself.
 const PREVIEW_CARDS = [51, 46, 41, 36];
@@ -62,6 +63,7 @@ export function SettingsPage({ storageStatus, decisionCount, backupDue, lastBack
         <div className="warning-card"><strong>Restoring replaces everything.</strong> Importing a backup erases all data on this device and replaces it with the backup's contents.</div>
       </section>
       <aside className="side-stack">
+        <InstallPanel />
         <CardColorsPanel value={deckColors} onChange={onDeckColors} />
         <section className="panel panel-pad"><p className="eyebrow">DECISION RECORDS</p><h2 style={{ marginBottom: 8, fontSize: 23 }}>{decisionCount.toLocaleString()} saved</h2><p className="settings-copy">Backup reminder: {backupDue ? "Due — 500 or more decisions since the last export." : "No threshold reached since the last export."}</p><div className="metric-row"><span>Last successful export</span><strong>{lastBackupAt ? dateTime(lastBackupAt) : "Not yet"}</strong></div><div className="metric-row"><span>Reminder threshold</span><strong>500 decisions</strong></div></section>
         <section className="note-card"><p className="eyebrow">GOOD TO KNOW</p><h3>Clearing browser data erases your history.</h3><p>Export a backup before clearing site data or switching devices.</p></section>
