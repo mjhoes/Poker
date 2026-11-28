@@ -37,10 +37,13 @@ Build the engine first and prove it correct; everything else (training, mistake 
 - Printable strategy/heuristic PDF. ✅ — `18-PRINTABLE-STRATEGY-PLAN.md` (full pages and a wallet card, made in the browser).
 - Context analysis (speed/fatigue/switch effects); AI coach report. ✅ — `19-CONTEXT-ANALYSIS-PLAN.md` (difficulty-adjusted, on Statistics; saved coach reports).
 
-## Phase 4 — iOS (weeks 9–11)
-- Capacitor shell, native camera, haptics, Keychain key storage, SQLite if needed.
-- Backup file transfer between web and iOS (share sheet / file import).
-- TestFlight → App Store submission.
+## Phase 4 — iPhone (Home Screen web app) ✅ — `20-IPHONE-PLAN.md`
+- Added to the iPhone Home Screen from Safari: full screen, its own icon, offline. No App Store, Xcode or developer
+  account (personal use on two phones).
+- Safe areas, no zoom on fields, quick taps.
+- Strategy PDF and backups saved through the share sheet (Save to Files, AirDrop…); backups move data between devices.
+- Settings → "Use it like an app" shows how to install.
+- A native shell (Capacitor, haptics, Keychain) was dropped: nothing in it is needed for personal use.
 
 ## Phase 5 — Expansion
 - Optional accounts + cloud sync (Fastify + Replit Postgres + Drizzle, mirroring the local schemas).

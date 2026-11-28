@@ -618,6 +618,17 @@ R3 — why one hold beats another:
 - **Tests:** `packages/engine/tests/context.test.ts` (difficulty adjustment, intervals, placement), `tests/coach.test.ts`
   (facts, checks, retry, save/list/delete, backups), and `e2e/statistics.spec.ts` "when mistakes happen…".
 
+## iPhone Home Screen app (docs/20-IPHONE-PLAN.md)
+
+- **Install:** deploy, open in Safari on the iPhone, Share → Add to Home Screen. Settings → "Use it like an app"
+  (`components/InstallPanel.tsx`) shows the steps, or says it's open from the Home Screen.
+- **`index.html`:** `viewport-fit=cover` and the `apple-mobile-web-app-*` tags. Safe-area padding (`env(safe-area-inset-*)`)
+  on the app shell, modals and toasts. On iOS, fields are at least 16 px so Safari doesn't zoom.
+- **Saving files** (`services/save-file.ts`): on a touch device that can share files, the strategy PDF and backups go to
+  the share sheet from a tap of their own ("Save or share the PDF", the backup toast's "Save or share"); elsewhere they
+  download. Toasts with an action stay until dismissed.
+- **Tests:** `e2e/iphone.spec.ts` (iPhone 13 size, touch and user agent in Chromium, with a stubbed share sheet).
+
 ## Performance notes
 
 - **Formatters are made once.** `Intl.NumberFormat`/`DateTimeFormat` objects are module constants (`money`, `credits`,

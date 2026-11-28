@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { backupService } from "../services/backup";
+import { downloadFile, shareableFile, shareFile } from "../services/save-file";
 import { clearToasts, toast } from "../components/Toasts";
 import type { ConfirmOptions } from "../components/ConfirmDialog";
 import { errorMessage } from "./useActionRunner";
@@ -12,15 +13,20 @@ export function useBackup({ run, confirm }: { run: Run; confirm: (options: Confi
   const [importing, setImporting] = useState(false);
 
   async function exportBackup() {
-    await run(async () => {
+    const name = `perfect-draw-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    let file: File | null = null;
+    const ok = await run(async () => {
       const text = await backupService.export();
-      const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = `perfect-draw-backup-${new Date().toISOString().slice(0, 10)}.json`;
-      document.body.appendChild(anchor); anchor.click(); anchor.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    }, { success: "Backup downloaded. Keep a copy somewhere other than this device." });
+      file = shareableFile(text, name, "application/json");
+      if (!file) downloadFile(text, name, "application/json");
+    });
+    if (!ok) return;
+    // On a phone the share sheet needs its own tap: the backup is offered from the toast until it's saved.
+    const ready = file as File | null;
+    if (!ready) { toast.success("Backup downloaded. Keep a copy somewhere other than this device."); return; }
+    toast.success("Your backup is ready. Save it somewhere other than this phone, or send it to another device.", {
+      label: "Save or share", onClick: () => void shareFile(ready).catch(reason => toast.error(`Couldn't share the backup: ${errorMessage(reason)}`)),
+    });
   }
 
   async function importBackup(event: FormEvent<HTMLInputElement>) {

@@ -1,5 +1,6 @@
 /* App shell: header, navigation, open-sessions rail, page heading and footer. */
-.app-shell { min-height: 100dvh; }
+/* Full screen on an iPhone (viewport-fit=cover): keep clear of the notch in landscape and the home indicator. */
+.app-shell { min-height: 100dvh; padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 .topline { height: 6px; background: var(--felt); }
 .app-header { position: sticky; top: 0; z-index: 20; border-bottom: 1px solid var(--line); background: rgb(241 240 232 / 94%); backdrop-filter: blur(16px); }
 .header-inner { width: min(1440px, calc(100% - 64px)); min-height: 74px; margin: auto; display: flex; align-items: center; gap: 32px; }

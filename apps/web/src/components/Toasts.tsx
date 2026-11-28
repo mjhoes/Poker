@@ -31,11 +31,11 @@ export const toast = {
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 const snapshot = () => toasts;
 
-/** Success and info toasts close themselves; errors stay until dismissed. Hover or focus pauses the timer. */
+/** Success and info toasts close themselves; errors, and toasts with an action to take, stay until dismissed. Hover or focus pauses the timer. */
 function ToastItem({ item }: { item: Toast }) {
   const timer = useRef<number | undefined>(undefined);
   const start = () => {
-    if (item.tone === "error") return;
+    if (item.tone === "error" || item.action) return;
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => dismissToast(item.id), 3500);
   };
