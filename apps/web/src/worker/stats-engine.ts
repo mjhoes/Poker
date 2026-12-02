@@ -125,6 +125,53 @@ export class StatsEngine {
     }
     return labels;
   }
+  private readonly catalogs = new Map<string, { label: string; frequency: number; meanGap: number }[]>();
+  /**
+   * Today's review: each category that is a best hold on this table at this bet, how often (its share of all deals),
+   * and what a mistake on it costs on average (the gap to the second-best hold, credits per coin bet).
+   */
+  async labelCatalog(paytableId: string, coins: number) {
+    const { key, analysis } = await this.game(paytableId, coins);
+    let catalog = this.catalogs.get(key);
+    if (!catalog) {
+      const rows = new Map<string, { weight: number; gap: number }>();
+      let total = 0;
+      for (const row of analysis.perHand.values()) {
+        const entry = rows.get(row.bestLabel) ?? { weight: 0, gap: 0 };
+        entry.weight += row.weight; entry.gap += row.weight * Math.max(0, row.ev - row.secondEv);
+        rows.set(row.bestLabel, entry); total += row.weight;
+      }
+      catalog = [...rows].map(([label, entry]) => ({ label, frequency: entry.weight / total, meanGap: entry.gap / entry.weight / coins }))
+        .sort((a, b) => a.label.localeCompare(b.label));
+      this.catalogs.set(key, catalog);
+    }
+    return catalog;
+  }
+  /**
+   * The Weakness Trainer: for each confusion pair (right hold, the hold chosen instead), how many of its hands in a row
+   * you've answered right, newest first, up to `limit`. Its hands: first answers on this table at this bet where that
+   * hold is best and the other is the runner-up (where the table has no such deal, any hand where that hold is best).
+   * Any mistake on one ends the run.
+   */
+  async pairStreaks(paytableId: string, coins: number, pairs: { correct: string; confusedWith: string }[], limit: number) {
+    const { key, analysis } = await this.game(paytableId, coins);
+    const matches = (label: string, target: string) => label === target || label.split("|")[0] === target;
+    const rows = [...analysis.perHand.values()];
+    const decisions = (await db.records("decisions").where("paytableId").equals(paytableId).toArray())
+      .filter(row => live(row) && row.coins === coins && row.analysisKey === key && !row.isCorrection && (row.attemptIndex ?? 0) === 0)
+      .sort((a, b) => b.createdAt - a.createdAt);
+    return pairs.map(pair => {
+      const pairHands = rows.some(row => matches(row.bestLabel, pair.correct) && matches(row.secondLabel, pair.confusedWith));
+      let streak = 0;
+      for (const decision of decisions) {
+        const row = analysis.perHand.get(decision.canonicalHandId);
+        if (!row || !matches(row.bestLabel, pair.correct) || (pairHands && !matches(row.secondLabel, pair.confusedWith))) continue;
+        if (decision.evLoss > 1e-9) break;
+        if (++streak >= limit) break;
+      }
+      return streak;
+    });
+  }
   /**
    * A hand for adaptive training: the target's confused pair, else its categories, else any real hand, always within
    * the close-call gap when one is asked for (a gap no hand meets is an error). A `strict` target (a review card) never

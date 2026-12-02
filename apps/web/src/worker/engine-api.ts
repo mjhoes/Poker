@@ -59,6 +59,10 @@ export interface EngineAPI {
   validateTraining(paytableId: string, coins: number, label: string): Promise<string>;
   /** The categories that are a best hold on this table at this bet (sorted). */
   trainableLabels(paytableId: string, coins: number): Promise<string[]>;
+  /** Today's review: each category that is a best hold on this table at this bet, its share of deals and its mean cost of a mistake (per coin). */
+  labelCatalog(paytableId: string, coins: number): Promise<{ label: string; frequency: number; meanGap: number }[]>;
+  /** The Weakness Trainer: each confusion pair's current run of right answers on its hands, up to `limit`. */
+  pairStreaks(paytableId: string, coins: number, pairs: { correct: string; confusedWith: string }[], limit: number): Promise<number[]>;
   /** A table's Beginner, Intermediate or Expert chart, line by line, for the Strategy Ladder. */
   ladderChart(paytableId: string, tier: LadderTier): Promise<LadderChart>;
   /** Heuristics: the hold categories a rule can name on this table at this bet. */

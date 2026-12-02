@@ -28,8 +28,10 @@ export const profileSchema = z.object({
     dealSpeed: z.enum(["relaxed", "normal", "fast"]).default("normal"),
     /** The Hand Analyzer's recent hands, newest first. */
     recentHands: z.array(recentHandSchema).max(20).default([]),
-    /** Review cards served a day before "Keep going" (adaptive training). */
-    dailyReviewCap: z.number().int().min(5).max(500).default(50) }).default({}),
+    /** No longer used: reviews had a daily cap before they had a set number of hands (`reviewLength`). Kept so older data parses. */
+    dailyReviewCap: z.number().int().min(5).max(500).default(50),
+    /** Hands in a Today's review session (docs/21-REVIEW-AND-WEAKNESS.md). */
+    reviewLength: z.number().int().min(10).max(200).default(50) }).default({}),
 });
 export const providerSchema = z.enum(["openai", "anthropic"]);
 export const aiSettingsSchema = z.object({
@@ -182,14 +184,35 @@ export const switcherStateSchema = z.object({
   tables: z.array(hash).min(2).max(3),
   round: z.object({ hand: z.array(z.number().int().min(0).max(51)).length(5), next: z.number().int().min(1).max(3) }).nullable().default(null),
 });
+const labelSchema = z.string().min(1).max(250);
+/**
+ * A Today's review session (docs/21-REVIEW-AND-WEAKNESS.md): its length, the hand in play and why it was dealt, misses
+ * waiting to come back, the categories already dealt, and its tallies. Sessions from before this have none and start
+ * one on their next hand.
+ */
+export const reviewStateSchema = z.object({
+  length: z.number().int().min(1).max(5000), answered: z.number().int().min(0),
+  pending: z.object({ label: labelSchema.nullable(), reason: z.enum(["due", "retry", "ahead", "rare", "ordinary"]), tries: z.number().int().min(0).max(10) }).nullable().default(null),
+  missed: z.array(z.object({ label: labelSchema, at: z.number().int().min(0), tries: z.number().int().min(1).max(10) })).max(200).default([]),
+  dealt: z.array(labelSchema).max(500).default([]),
+  dueReviewed: z.number().int().min(0).default(0), mistakes: z.number().int().min(0).default(0),
+});
+const targetSchema = z.object({ bestLabel: labelSchema, chosenLabel: labelSchema, weight: z.number().finite().nonnegative(), streak: z.number().int().min(0).default(0) });
 export const trainingSchema = z.object({
   kind: z.enum(["review", "weakness", "close_calls", "ladder", "switcher"]),
-  /** Review: keep serving due cards past the daily cap. */
+  /** No longer used (the review's daily cap). Kept so older sessions parse. */
   keepGoing: z.boolean().default(false),
+  review: reviewStateSchema.optional(),
   /** Close calls: the largest EV gap between the best two holds, in credits per coin bet. */
   closeCallPerCoin: z.number().min(0.01).max(0.5).optional(),
-  /** Weakness Trainer: the confusion pairs to train, weighted by what they cost. */
-  targets: z.array(z.object({ bestLabel: z.string().min(1).max(250), chosenLabel: z.string().min(1).max(250), weight: z.number().finite().nonnegative() })).max(5).optional(),
+  /** Weakness Trainer: the confusion pairs to train, weighted by what they cost, each with its run of right answers. */
+  targets: z.array(targetSchema).max(5).optional(),
+  /** Weakness Trainer: the hands played when the targets were last read (they're re-read every 25 hands). */
+  targetsAt: z.number().int().min(0).optional(),
+  /** Weakness Trainer: the target the hand in play was dealt for. */
+  pendingTarget: z.number().int().min(0).max(4).nullable().optional(),
+  /** Weakness Trainer: pairs fixed in this session (answered right PAIR_FIXED_STREAK times in a row). */
+  fixed: z.array(targetSchema).max(50).optional(),
   ladder: ladderStateSchema.optional(),
   switcher: switcherStateSchema.optional(),
 }).refine(training => (training.kind === "ladder") === !!training.ladder && (training.kind === "switcher") === !!training.switcher,

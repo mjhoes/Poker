@@ -13,6 +13,7 @@ import { creditState } from "./money";
 import { betForNextDeal } from "./bet";
 import { recordAnswer, trainingService } from "./training";
 import { ladderAnswer, switcherDealt } from "../training/plans";
+import { reviewAnswer, reviewDealt, weaknessAnswer } from "../training/core";
 
 type PlayEngine = Pick<EngineAPI, "prepareRound" | "resolveRound">;
 const transactionTables = () => [db.records("sessions"), db.records("wallets"), db.records("walletLedger"), db.records("decisions"), db.records("categoryMastery")];
@@ -37,7 +38,8 @@ export function createPlayService(getEngine: () => PlayEngine = engineClient, pl
       // The bet chosen at the table (or the machine's default) is locked for this hand.
       const coins = betForNextDeal(initial);
       // An adaptive-training session asks its plan what the next hand should be (a due card, a weakness, a close call).
-      const target = initial.training ? await plan.nextDeal(initial, coins) : undefined;
+      const planned = initial.training ? await plan.nextDeal(initial, coins) : undefined;
+      const target = planned?.target;
       const lines = initial.mode === "drill" ? 1 : config.lines;
       // A Pay Table Switcher round deals its later hands on another table of the same game.
       const dealOn = target?.paytableId ?? config.paytableId;
@@ -65,6 +67,12 @@ export function createPlayService(getEngine: () => PlayEngine = engineClient, pl
         let training = session.training;
         if (training?.ladder && target?.ladder) training = { ...training, ladder: { ...training.ladder, pending: target.ladder.line } };
         if (training?.switcher && target) training = { ...training, switcher: switcherDealt(training.switcher, analysis.hand, !!target.hand) };
+        // A review remembers why this hand was dealt; the Weakness Trainer, which target it practices (and new targets).
+        if (training?.kind === "review" && planned?.review) training = { ...training, review: reviewDealt(training.review ?? planned.review.state, planned.review.pick) };
+        if (training?.kind === "weakness" && planned?.weakness) {
+          const refreshed = planned.weakness.refreshed;
+          training = { ...training, pendingTarget: planned.weakness.target, ...(refreshed ? { targets: refreshed.targets, targetsAt: refreshed.at } : {}) };
+        }
         const next = sessionSchema.parse({
           ...session, updatedAt: now, training,
           summary: { ...session.summary, coinInCents: session.summary.coinInCents + bet, netCents: session.summary.netCents - bet },
@@ -123,6 +131,12 @@ export function createPlayService(getEngine: () => PlayEngine = engineClient, pl
           if (attempts === 0) await recordAnswer({ familyId: analysis.familyId, label: grade.bestLabel, correct: grade.correct, evLossPerCoin: grade.evLoss / coins, at: submittedAt });
           // The Strategy Ladder climbs on first answers to its newest line.
           if (attempts === 0 && training?.ladder) training = { ...training, ladder: ladderAnswer(training.ladder, grade.correct, submittedAt) };
+          // A review counts the hand and brings a miss back later; the Weakness Trainer extends or resets its target's run.
+          if (attempts === 0 && training?.review) training = { ...training, review: reviewAnswer(training.review, grade.bestLabel, grade.correct) };
+          if (attempts === 0 && training?.kind === "weakness" && training.pendingTarget != null) {
+            const { targets, fixed } = weaknessAnswer(training.targets ?? [], training.pendingTarget, grade.correct);
+            training = { ...training, targets, pendingTarget: null, fixed: fixed ? [...(training.fixed ?? []), fixed].slice(-50) : training.fixed };
+          }
           attempts++;
         }
         if (shouldWarn) {

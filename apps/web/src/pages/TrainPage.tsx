@@ -6,7 +6,7 @@ import { errorMessage } from "../hooks/useActionRunner";
 import { gradeLabel } from "../table/Feedback";
 import { findPaytable } from "../paytables/catalog";
 import { trainingService } from "../services/training";
-import { graduated, handsSeen, priority, reviewable } from "../training/core";
+import { graduated, handsSeen, PAIR_FIXED_STREAK, priority, RARE_HANDS, reviewable, TARGETS_REFRESH_HANDS } from "../training/core";
 import type { Card, ReviewScope, Target } from "../training/core";
 import { useReview, useTrainingTable } from "../training/useTraining";
 import { LadderPanel, SwitcherPanel } from "../training/RoundB";
@@ -21,16 +21,27 @@ const when = (at: number, now: number) => {
   return days < 1 ? `In ${Math.round(minutes / 60)} h` : days === 1 ? "Tomorrow" : `In ${days} days`;
 };
 
-/** The daily cap, saved when it changes (5–500). */
-function CapSetting({ cap, run }: { cap: number; run: Run }) {
-  const [text, setText] = useState(String(cap));
-  useEffect(() => setText(String(cap)), [cap]);
+/** Hands per review session, saved when it changes (10–200). */
+function LengthSetting({ length, run }: { length: number; run: Run }) {
+  const [text, setText] = useState(String(length));
+  useEffect(() => setText(String(length)), [length]);
   const value = Number(text);
-  const valid = Number.isInteger(value) && value >= 5 && value <= 500;
-  return <label className="field cap-field"><span className="field-label">Reviews a day</span>
-    <span className="cap-row"><input aria-label="Reviews a day" inputMode="numeric" value={text} onChange={event => setText(event.target.value)} />
-      <Button variant="secondary" size="sm" disabled={!valid || value === cap} onClick={() => void run(() => trainingService.setDailyCap(value), { success: `Up to ${value} reviews a day.` })}>Save</Button></span>
-    {!valid && <small className="field-note">Between 5 and 500.</small>}</label>;
+  const valid = Number.isInteger(value) && value >= 10 && value <= 200;
+  return <label className="field cap-field"><span className="field-label">Hands per review</span>
+    <span className="cap-row"><input aria-label="Hands per review" inputMode="numeric" value={text} onChange={event => setText(event.target.value)} />
+      <Button variant="secondary" size="sm" disabled={!valid || value === length} onClick={() => void run(() => trainingService.setReviewLength(value), { success: `Reviews are now ${value} hands.` })}>Save</Button></span>
+    {!valid && <small className="field-note">Between 10 and 200.</small>}</label>;
+}
+
+/** Which to use: the review keeps everything fresh; the Weakness Trainer fixes particular mistakes. */
+function WhichTrainer() {
+  return <section className="note-card train-which" aria-labelledby="which-title">
+    <p className="eyebrow">REVIEW OR WEAKNESS TRAINER?</p><h3 id="which-title">Do the review daily, then the Weakness Trainer if you have time.</h3>
+    <ul>
+      <li><strong>Today's review keeps everything fresh.</strong> A set number of hands across all the holds you've played: the ones due first, then ones coming due and ones you've rarely been dealt. Its schedule spaces each hold out further every time you get it right.</li>
+      <li><strong>The Weakness Trainer fixes particular mistakes.</strong> It deals the hands where the wrong hold you tend to choose looks right, again and again, until you get {PAIR_FIXED_STREAK} of them right in a row. Play it as long as you like.</li>
+    </ul>
+  </section>;
 }
 
 /**
@@ -83,9 +94,9 @@ export function TrainPage({ machines, busy, run, onOpenRoom }: { machines: Machi
     return () => { cancelled = true; };
   }, [targetsKey, review?.version]); // eslint-disable-line react-hooks/exhaustive-deps -- re-rank as answers land and quiet sessions close
 
-  async function start(kind: "review" | "weakness" | "close_calls", keepGoing = false) {
+  async function start(kind: "review" | "weakness" | "close_calls") {
     if (!machine) return;
-    const ok = await run(() => trainingService.start({ machineId: machine.id, kind, closeCallPerCoin: gap, keepGoing }));
+    const ok = await run(() => trainingService.start({ machineId: machine.id, kind, closeCallPerCoin: gap }));
     if (ok) onOpenRoom();
   }
   async function startRoundB(input: RoundBStart) {
@@ -112,26 +123,31 @@ export function TrainPage({ machines, busy, run, onOpenRoom }: { machines: Machi
       <p className="muted">{tableName} · {machine.coins} {machine.coins === 1 ? "coin" : "coins"}</p>
     </div>
 
+    <WhichTrainer />
     <div className="train-grid">
       <section className="panel panel-pad train-panel" aria-labelledby="review-title">
         <p className="eyebrow">TODAY'S REVIEW</p><h2 id="review-title">{!queue ? "…" : queue.due.length ? `${number(queue.due.length)} due now` : "Nothing due now"}</h2>
         {tableInfo?.error && <p className="status-note" role="alert">Couldn't read this table's categories: {tableInfo.error}</p>}
-        {queue && <p className="train-copy">{number(queue.done)} of {number(queue.cap)} reviewed today (all games){queue.dueToday > queue.due.length ? ` · ${number(queue.dueToday - queue.due.length)} more due later today` : ""}.</p>}
-        {queue && (queue.capReached && queue.due.length
-          ? <><p className="train-copy">That's today's reviews. {number(queue.due.length)} more {queue.due.length === 1 ? "is" : "are"} due if you want to keep going.</p>
-            <Button variant="gold" icon="play" disabled={busy} onClick={() => void start("review", true)}>Keep going</Button></>
-          : <Button variant="gold" icon="play" disabled={busy || !queue.leftToday} onClick={() => void start("review")}>{queue.leftToday ? `Start review (${number(queue.leftToday)})` : "Start review"}</Button>)}
-        {queue && !queue.due.length && <p className="status-note">Cards come from every hand you play. Right answers come back after days or weeks; mistakes come back in 10 minutes.</p>}
-        {review && <CapSetting cap={review.cap} run={run} />}
+        {queue && <>
+          <p className="train-copy">A review is {number(queue.length)} hands: the cards due now, costliest first, then cards coming due soon and holds you've rarely been dealt, with a few ordinary hands. Miss one and it comes back a few hands later.</p>
+          <p className="train-copy train-counts">{[
+            queue.dueToday > queue.due.length ? `${number(queue.dueToday - queue.due.length)} more due later today` : null,
+            `${number(queue.comingDue)} coming due this week`,
+            `${number(queue.rarelySeen)} ${queue.rarelySeen === 1 ? "hold" : "holds"} you've had fewer than ${RARE_HANDS} times`,
+          ].filter(Boolean).join(" · ")}</p>
+          <Button variant="gold" icon="play" disabled={busy} onClick={() => void start("review")}>Start review ({number(queue.length)} hands)</Button>
+          {!queue.due.length && <p className="status-note">Nothing is due, so this review is cards coming due and holds you've rarely had. Right answers come back after days or weeks; mistakes in 10 minutes.</p>}
+          <LengthSetting length={queue.length} run={run} />
+        </>}
       </section>
 
       <section className="panel panel-pad train-panel" aria-labelledby="weakness-title">
         <p className="eyebrow">WEAKNESS TRAINER</p><h2 id="weakness-title">Your costliest mistakes</h2>
-        <p className="train-copy">70% of hands from these, 20% due reviews, 10% ordinary hands so you don't just learn the pattern.</p>
+        <p className="train-copy">Hands where the wrong hold you tend to choose looks right: 70% from these pairs, 10% due reviews, 20% ordinary hands so you don't just learn the pattern. A pair leaves the list once you get {PAIR_FIXED_STREAK} of its hands right in a row; the list is re-read every {TARGETS_REFRESH_HANDS} hands.</p>
         {!shownTargets || (!shownTargets.value && !shownTargets.error) ? <p className="status-note">Reading your statistics…</p>
           : shownTargets.error ? <p className="status-note" role="alert">Couldn't read your statistics: {shownTargets.error}</p>
           : shownTargets.value!.length ? <ol className="weakness-list">{shownTargets.value!.map(target => <li key={`${target.bestLabel}\t${target.chosenLabel}`}>
-            <strong>{gradeLabel(target.bestLabel, familyId ?? "")}</strong><span>your hold: {gradeLabel(target.chosenLabel, familyId ?? "")}</span></li>)}</ol>
+            <strong>{gradeLabel(target.bestLabel, familyId ?? "")}</strong><span>your hold: {gradeLabel(target.chosenLabel, familyId ?? "")} · {target.streak} of {PAIR_FIXED_STREAK} in a row</span></li>)}</ol>
           : <p className="status-note">No costly mistakes on this table yet. Play some hands, or the trainer will mix reviews and ordinary hands.</p>}
         {!!review?.queue.hidden.size && <p className="status-note">Hands from your open session with quiet feedback join this list when you close it.</p>}
         <Button variant="gold" icon="play" disabled={busy} onClick={() => void start("weakness")}>Start Weakness Trainer</Button>

@@ -118,6 +118,8 @@ const api: EngineAPI = {
   async statistics(input) { return statsEngine.report(input); },
   async validateTraining(paytableId, coins, label) { return statsEngine.validateTraining(paytableId, coins, label); },
   async trainableLabels(paytableId, coins) { return statsEngine.trainableLabels(paytableId, coins); },
+  async labelCatalog(paytableId, coins) { return statsEngine.labelCatalog(paytableId, coins); },
+  async pairStreaks(paytableId, coins, pairs, limit) { return statsEngine.pairStreaks(paytableId, coins, pairs, limit); },
   async ladderChart(paytableId, tier) {
     const { value, list, index } = await ladderFor(paytableId, tier);
     return {

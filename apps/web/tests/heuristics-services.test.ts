@@ -70,8 +70,8 @@ describe("cards", () => {
   it("are made from your costliest mistakes, scored by the engine, and remade in place", async () => {
     const { id } = await machine();
     vi.spyOn(trainingService, "weaknessTargets").mockResolvedValue([
-      { bestLabel: "4FL", chosenLabel: "LP", weight: 2 },
-      { bestLabel: "HP", chosenLabel: "HP", weight: 1 }, // which cards to keep: not a rule between two holds
+      { bestLabel: "4FL", chosenLabel: "LP", weight: 2, streak: 0 },
+      { bestLabel: "HP", chosenLabel: "HP", weight: 1, streak: 0 }, // which cards to keep: not a rule between two holds
     ]);
     const first = await heuristicService.fromMistakes(id);
     expect([first.made.length, first.skipped, first.targets]).toEqual([1, 1, 2]);
@@ -90,7 +90,7 @@ describe("cards", () => {
   it("made from your mistakes leave a Rule Lab card for the same holds as you wrote it", async () => {
     const { id } = await machine();
     const lab = await heuristicService.saveFromLab(id, { prefer: "4FL", over: "LP", unless: [{ type: "rank_held", on: "other", rank: "2" }] });
-    vi.spyOn(trainingService, "weaknessTargets").mockResolvedValue([{ bestLabel: "4FL", chosenLabel: "LP", weight: 2 }]);
+    vi.spyOn(trainingService, "weaknessTargets").mockResolvedValue([{ bestLabel: "4FL", chosenLabel: "LP", weight: 2, streak: 0 }]);
     const { made: [engineCard] } = await heuristicService.fromMistakes(id);
     expect(engineCard.id).not.toBe(lab.id);
     expect(engineCard.source).toBe("engine");

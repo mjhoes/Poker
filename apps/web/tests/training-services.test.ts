@@ -9,7 +9,7 @@ import { machineService } from "../src/services/machines";
 import { walletService } from "../src/services/wallets";
 import { sessionService } from "../src/services/sessions";
 import { createPlayService } from "../src/services/play";
-import { ReviewsDoneError, trainingService } from "../src/services/training";
+import { trainingService } from "../src/services/training";
 import { statsService } from "../src/services/statistics";
 import { paytableService } from "../src/services/paytables";
 import { draftFromLibrary, quickFill } from "../src/paytables/model";
@@ -21,7 +21,9 @@ let onTable: string[] | null = null;
 beforeEach(async () => {
   vi.spyOn(Date, "now").mockImplementation(() => clock);
   onTable = null;
-  vi.spyOn(trainingService, "labelsOn").mockImplementation(async () => onTable ?? (await trainingService.cards()).map(card => card.label));
+  vi.spyOn(trainingService, "catalogOn").mockImplementation(async () =>
+    (onTable ?? (await trainingService.cards()).map(card => card.label)).map(label => ({ label, frequency: 0.01, meanGap: 0.5 })));
+  vi.spyOn(trainingService, "pairStreaks").mockImplementation(async (_id, _coins, pairs) => pairs.map(() => 0));
   await db.transaction("rw", db.tables, async () => { for (const item of db.tables) await item.clear(); });
   await initializeDatabase();
 });
@@ -38,10 +40,18 @@ async function setup(hand = "Ah Kh Qh Jh 2c") {
     resolveRound: vi.fn(),
   };
   const play = createPlayService(() => api as never);
+  // The same, with the training plan's random choices fixed (0.3: not an ordinary hand; a card coming due before a rarely seen one).
+  const fixedPlay = (random = 0.3) => createPlayService(() => api as never, { nextDeal: (session, coins) => trainingService.nextDeal(session, coins, () => random) });
   const wallet = await walletService.create({ name: "Practice", initialCents: 10_000 });
   const machine = await machineService.save({ name: "Jacks", paytableId: table.id, defaultWalletId: wallet.id, denominationCents: 25 });
-  return { play, api, machine };
+  return { play, api, machine, fixedPlay };
 }
+const RF4 = analyzeHandFast(parseHand("Ah Kh Qh Jh 2c"), standardVariant.valueVector(table, 5, {})).best.label;
+const card = (label: string, dueAt: number, evLostTotal = 0.1) => ({
+  id: newId(), updatedAt: clock, deletedAt: null, familyId: "jacks_or_better", label, alpha: 8, beta: 2, lastSeenAt: clock - 86_400_000,
+  fsrsStability: 3, fsrsDifficulty: 5, dueAt, evLostTotal, reps: 2, lapses: 0, lastReviewedAt: clock - 86_400_000,
+});
+const reviewOf = async (id: string) => (await sessionService.list()).find(row => row.id === id)!.training!.review!;
 async function answer(play: ReturnType<typeof createPlayService>, sessionId: string, mask: number) {
   const dealt = await play.deal(sessionId, (await sessionService.list()).find(row => row.id === sessionId)!.state.handId);
   await sessionService.applyAction(sessionId, { type: "hold", heldMask: mask, handId: dealt.state.handId });
@@ -64,56 +74,59 @@ describe("review cards from play", () => {
 });
 
 describe("today's review", () => {
-  it("serves due cards to the daily cap, then stops until Keep going", async () => {
-    const { play, api, machine } = await setup();
-    const drill = await sessionService.start({ machineId: machine.id, mode: "drill" });
-    await answer(play, drill.id, 0); // the card is due again in 10 minutes
-    await sessionService.close(drill.id);
-    await trainingService.setDailyCap(5);
+  it("is a set number of hands: due cards first, then cards coming due; a miss comes back; then Another round", async () => {
+    const { api, machine, fixedPlay } = await setup();
+    const play = fixedPlay();
+    await db.table("categoryMastery").bulkPut([card("cheap", clock - 3_600_000), card("costly", clock - 60_000, 2), card("soon", clock + 86_400_000)]);
+    await trainingService.setReviewLength(10);
     const review = await trainingService.start({ machineId: machine.id, kind: "review" });
-    expect(review.training).toMatchObject({ kind: "review", keepGoing: false });
-    await expect(play.deal(review.id, null)).rejects.toThrow(ReviewsDoneError); // nothing due yet
-    clock += 11 * 60_000;
-    const label = (await trainingService.cards())[0].label;
+    expect(review.training?.review).toMatchObject({ length: 10, answered: 0, missed: [], dealt: [] });
+    const targets = () => api.prepareRound.mock.calls.map(call => ((call as unknown[])[4] as { labels?: string[] }).labels?.[0] ?? "any");
     await answer(play, review.id, 0b01111);
-    expect(api.prepareRound).toHaveBeenLastCalledWith(table.id, 5, 1, null, { labels: [label], strict: true });
-    // Make it due again after each answer until 5 reviews are done today: the cap.
-    for (let count = 1; count < 5; count++) {
-      const [card] = await trainingService.cards();
-      await db.table("categoryMastery").put({ ...card, dueAt: clock - 1 });
-      await answer(play, review.id, 0b01111);
-    }
-    const [card] = await trainingService.cards();
-    await db.table("categoryMastery").put({ ...card, dueAt: clock - 1 });
-    expect(await trainingService.queue(await trainingService.table(table.id, 5))).toMatchObject({ done: 5, capReached: true, next: null });
-    // The cap is Today's Review's alone: the Weakness Trainer still gives due cards their 20% share.
-    vi.spyOn(trainingService, "weaknessTargets").mockResolvedValue([{ bestLabel: "Two pair", chosenLabel: "One pair", weight: 1 }]);
-    const weakness = await trainingService.start({ machineId: machine.id, kind: "weakness" });
-    expect(await trainingService.nextDeal(weakness, 5, () => 0.8)).toEqual({ labels: [label], pairs: undefined });
-    await expect(play.deal(review.id, (await sessionService.list()).find(row => row.id === review.id)!.state.handId)).rejects.toThrow("Keep going");
-    await trainingService.keepGoing(review.id);
     await answer(play, review.id, 0b01111);
-    expect(api.prepareRound).toHaveBeenLastCalledWith(table.id, 5, 1, null, { labels: [label], strict: true });
+    await answer(play, review.id, 0b01111);
+    expect(targets()).toEqual(["costly", "cheap", "soon"]);
+    expect(api.prepareRound).toHaveBeenNthCalledWith(1, table.id, 5, 1, null, { labels: ["costly"], strict: true });
+    // A miss (the dealt hand's best hold is a four to a royal) comes back three hands later, by that hold.
+    await answer(play, review.id, 0);
+    expect(await reviewOf(review.id)).toMatchObject({ answered: 4, mistakes: 1, missed: [{ label: RF4, at: 4, tries: 1 }] });
+    for (let index = 0; index < 4; index++) await answer(play, review.id, 0b01111);
+    expect(targets()[7]).toBe(RF4);
+    expect(await reviewOf(review.id)).toMatchObject({ dueReviewed: 2, missed: [] });
+    // After its 10 hands the review is done, until another round.
+    for (let index = 0; index < 2; index++) await answer(play, review.id, 0b01111);
+    expect(await reviewOf(review.id)).toMatchObject({ answered: 10, pending: null });
+    await expect(play.deal(review.id, (await sessionService.list()).find(row => row.id === review.id)!.state.handId)).rejects.toThrow("this review's 10 hands");
+    await trainingService.anotherRound(review.id);
+    expect((await reviewOf(review.id)).length).toBe(20);
+    await answer(play, review.id, 0b01111);
+    expect((await reviewOf(review.id)).answered).toBe(11);
+  });
+  it("starts a review state for a review session made before reviews had a length", async () => {
+    const { machine, fixedPlay } = await setup();
+    await db.table("categoryMastery").put(card("cheap", clock - 3_600_000));
+    const old = await sessionService.start({ machineId: machine.id, mode: "drill", training: { kind: "review", keepGoing: false } });
+    expect(old.training?.review).toBeUndefined();
+    await answer(fixedPlay(), old.id, 0b01111);
+    expect(await reviewOf(old.id)).toMatchObject({ length: 50, answered: 1, dealt: ["cheap"], dueReviewed: 1 });
   });
   it("only reviews cards the table can deal: a family-wide card from another pay table is never served there", async () => {
-    const { play, api } = await setup();
+    await setup();
     const nsud = getLibraryPayTable("deuces-wild-nsud"), fullPay = getLibraryPayTable("deuces-wild-full-pay");
     const wallet = await walletService.create({ name: "Deuces", initialCents: 10_000 });
     const onNsud = await machineService.save({ name: "NSUD", paytableId: nsud.id, defaultWalletId: wallet.id, denominationCents: 25 });
     const onFullPay = await machineService.save({ name: "Full Pay", paytableId: fullPay.id, defaultWalletId: wallet.id, denominationCents: 25 });
     // An overdue card for a category that is a best hold on NSUD but never on Full-Pay Deuces Wild (see training-tables.test).
-    await db.table("categoryMastery").put({
-      id: newId(), updatedAt: clock, deletedAt: null, familyId: "deuces_wild", label: "D0_2P", alpha: 1, beta: 2, lastSeenAt: clock - 86_400_000,
-      fsrsStability: 0.5, fsrsDifficulty: 6, dueAt: clock - 3_600_000, evLostTotal: 0.4, reps: 1, lapses: 1, lastReviewedAt: clock - 86_400_000,
-    });
-    vi.mocked(trainingService.labelsOn).mockImplementation(async id => id === nsud.id ? ["D0_2P", "D0_HP"] : ["D0_HP"]);
+    await db.table("categoryMastery").put({ ...card("D0_2P", clock - 3_600_000, 0.4), familyId: "deuces_wild" });
+    vi.mocked(trainingService.catalogOn).mockImplementation(async id =>
+      (id === nsud.id ? ["D0_2P", "D0_HP"] : ["D0_HP"]).map(label => ({ label, frequency: 0.01, meanGap: 0.5 })));
     const there = await trainingService.start({ machineId: onNsud.id, kind: "review" });
-    expect(await trainingService.nextDeal(there, 5)).toEqual({ labels: ["D0_2P"], strict: true });
+    expect((await trainingService.nextDeal(there, 5, () => 0.3)).target).toEqual({ labels: ["D0_2P"], strict: true });
     const here = await trainingService.start({ machineId: onFullPay.id, kind: "review" });
-    expect(await trainingService.queue(await trainingService.table(fullPay.id, 5))).toMatchObject({ due: [], next: null, leftToday: 0, done: 0 });
-    // Nothing is dealt, so no unrelated hand can use up the cap or leave the review due forever.
-    await expect(play.deal(here.id, null)).rejects.toThrow(ReviewsDoneError);
-    expect(api.prepareRound).not.toHaveBeenCalled();
+    expect(await trainingService.queue(await trainingService.table(fullPay.id, 5))).toMatchObject({ due: [], rarelySeen: 1 });
+    // Its hands are holds this table deals (here, one never had), or ordinary deals: never the other table's card.
+    expect(await trainingService.nextDeal(here, 5, () => 0.3)).toMatchObject({ target: { labels: ["D0_HP"], strict: true }, review: { pick: { reason: "rare" } } });
+    expect(await trainingService.nextDeal(here, 5, () => 0.1)).toMatchObject({ target: {}, review: { pick: { reason: "ordinary" } } });
   });
 });
 
@@ -125,20 +138,20 @@ describe("quiet feedback", () => {
     // An existing card: answered right in Rapid Drill (always graded, never quiet).
     const drill = await sessionService.start({ machineId: machine.id, mode: "drill", feedbackMode: "silent_report" });
     await answer(play, drill.id, 0b01111);
-    const [card] = await trainingService.cards();
+    const [answered] = await trainingService.cards();
     const scope = () => trainingService.table(table.id, 5);
     expect((await trainingService.queue(await scope())).hidden.size).toBe(0);
     // The same category held wrong in a quiet Free Play session that stays open.
     const quiet = await sessionService.start({ machineId: machine.id, mode: "free_play", feedbackMode: "silent_report" });
     await answer(play, quiet.id, 0);
     clock += 11 * 60_000; // the lapse is due again: review must not show it either
-    vi.spyOn(statsService, "report").mockResolvedValue({ confusion: [{ bestLabel: card.label, chosenLabel: "DRAW5", weightedEvLost: 1 }] } as never);
-    expect([...(await trainingService.queue(await scope())).hidden]).toEqual([card.label]);
+    vi.spyOn(statsService, "report").mockResolvedValue({ confusion: [{ bestLabel: answered.label, chosenLabel: "DRAW5", weightedEvLost: 1 }] } as never);
+    expect([...(await trainingService.queue(await scope())).hidden]).toEqual([answered.label]);
     expect((await trainingService.queue(await scope())).due).toEqual([]);
     expect(await trainingService.weaknessTargets(table.id, 5)).toEqual([]);
     await sessionService.close(quiet.id);
-    expect((await trainingService.queue(await scope())).due.map(item => item.label)).toEqual([card.label]);
-    expect(await trainingService.weaknessTargets(table.id, 5)).toEqual([{ bestLabel: card.label, chosenLabel: "DRAW5", weight: 1 }]);
+    expect((await trainingService.queue(await scope())).due.map(item => item.label)).toEqual([answered.label]);
+    expect(await trainingService.weaknessTargets(table.id, 5)).toEqual([{ bestLabel: answered.label, chosenLabel: "DRAW5", weight: 1, streak: 0 }]);
   });
 });
 
@@ -152,16 +165,49 @@ describe("training plans", () => {
   });
   it("the Weakness Trainer mixes its targets, due cards and real hands", async () => {
     const { machine } = await setup();
-    vi.spyOn(trainingService, "weaknessTargets").mockResolvedValue([{ bestLabel: "Two pair", chosenLabel: "One pair", weight: 1 }]);
+    vi.spyOn(trainingService, "weaknessTargets").mockResolvedValue([{ bestLabel: "Two pair", chosenLabel: "One pair", weight: 1, streak: 0 }]);
     const session = await trainingService.start({ machineId: machine.id, kind: "weakness" });
-    expect(session.training?.targets).toEqual([{ bestLabel: "Two pair", chosenLabel: "One pair", weight: 1 }]);
-    expect(await trainingService.nextDeal(session, 5, () => 0.1)).toEqual({ labels: ["Two pair"], pairs: [{ correct: "Two pair", confusedWith: "One pair" }] });
-    expect(await trainingService.nextDeal(session, 5, () => 0.95)).toEqual({ labels: undefined, pairs: undefined });
+    expect(session.training).toMatchObject({ targets: [{ bestLabel: "Two pair", chosenLabel: "One pair", weight: 1, streak: 0 }], targetsAt: 0 });
+    expect(await trainingService.nextDeal(session, 5, () => 0.1)).toEqual({ target: { labels: ["Two pair"], pairs: [{ correct: "Two pair", confusedWith: "One pair" }] }, weakness: { target: 0, refreshed: undefined } });
+    expect(await trainingService.nextDeal(session, 5, () => 0.95)).toEqual({ target: { labels: undefined, pairs: undefined }, weakness: { target: null, refreshed: undefined } });
+    // A due card gets 10% of hands.
+    await db.table("categoryMastery").put(card("Due one", clock - 60_000));
+    expect((await trainingService.nextDeal(session, 5, () => 0.75)).target).toEqual({ labels: ["Due one"], pairs: undefined });
   });
-  it("only run in Rapid Drill, and the daily cap stays in range", async () => {
+  it("the Weakness Trainer drops a pair after 10 of its hands right in a row, and re-reads its targets every 25 hands", async () => {
+    const { machine, fixedPlay } = await setup();
+    const play = fixedPlay(0.1); // always a target's hand
+    const reads = vi.spyOn(trainingService, "weaknessTargets")
+      .mockResolvedValueOnce([{ bestLabel: RF4, chosenLabel: "DRAW5", weight: 2, streak: 7 }, { bestLabel: "Two pair", chosenLabel: "One pair", weight: 0, streak: 0 }])
+      .mockResolvedValue([{ bestLabel: "Two pair", chosenLabel: "One pair", weight: 1, streak: 0 }]);
+    const session = await trainingService.start({ machineId: machine.id, kind: "weakness" });
+    const training = async () => (await sessionService.list()).find(row => row.id === session.id)!.training!;
+    await answer(play, session.id, 0); // a mistake resets the run
+    expect((await training()).targets![0].streak).toBe(0);
+    for (let index = 0; index < 9; index++) await answer(play, session.id, 0b01111);
+    expect((await training()).targets![0]).toMatchObject({ bestLabel: RF4, streak: 9 });
+    await answer(play, session.id, 0b01111);
+    expect(await training()).toMatchObject({ targets: [{ bestLabel: "Two pair" }], fixed: [{ bestLabel: RF4, chosenLabel: "DRAW5", streak: 10 }], pendingTarget: null });
+    expect(reads).toHaveBeenCalledTimes(1);
+    // Hand 26 is dealt from a fresh read.
+    for (let index = 0; index < 15; index++) await answer(play, session.id, 0b01111);
+    expect(reads).toHaveBeenCalledTimes(2);
+    expect(await training()).toMatchObject({ targetsAt: 25, targets: [{ bestLabel: "Two pair", weight: 1 }] });
+  });
+  it("leave out pairs you've fixed: 10 of their hands right in a row", async () => {
+    await setup();
+    vi.spyOn(statsService, "report").mockResolvedValue({ confusion: [
+      { bestLabel: "A", chosenLabel: "a", weightedEvLost: 3 }, { bestLabel: "B", chosenLabel: "b", weightedEvLost: 2 },
+    ] } as never);
+    vi.mocked(trainingService.pairStreaks).mockResolvedValue([10, 4]);
+    expect(await trainingService.weaknessTargets(table.id, 5)).toEqual([{ bestLabel: "B", chosenLabel: "b", weight: 2, streak: 4 }]);
+    expect(trainingService.pairStreaks).toHaveBeenCalledWith(table.id, 5, [{ correct: "A", confusedWith: "a" }, { correct: "B", confusedWith: "b" }], 10);
+  });
+  it("only run in Rapid Drill, and a review's length stays in range", async () => {
     const { machine } = await setup();
     await expect(sessionService.start({ machineId: machine.id, mode: "free_play", training: { kind: "review", keepGoing: false } })).rejects.toThrow("Rapid Drill");
-    await expect(trainingService.setDailyCap(1)).rejects.toThrow();
+    await expect(trainingService.setReviewLength(5)).rejects.toThrow();
+    await expect(trainingService.setReviewLength(201)).rejects.toThrow();
   });
 });
 
