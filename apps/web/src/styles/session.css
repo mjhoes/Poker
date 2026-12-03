@@ -30,9 +30,19 @@
 .play-table[data-speed="fast"] { --deal-step: 22ms; --deal-duration: 200ms; }
 .play-table:before { position: absolute; z-index: -1; inset: 0; content: ""; opacity: .09; background: var(--felt-grain); mix-blend-mode: overlay; pointer-events: none; }
 .play-topline { display: flex; align-items: center; gap: 12px; color: var(--felt-muted); font: 650 10px var(--font-ui); letter-spacing: .11em; text-transform: uppercase; }
-.play-mode-tag { display: inline-flex; align-items: center; gap: 8px; }
+.play-mode-tag { display: inline-flex; flex: none; align-items: center; gap: 8px; white-space: nowrap; }
 .play-mode-tag:before { width: 7px; height: 7px; border-radius: 50%; background: var(--felt-accent); content: ""; }
 .hand-counter { margin-left: auto; }
+/* A finished hand's result, where the hand number was: gold for a win, quiet for none. */
+.hand-result { display: flex; align-items: baseline; gap: .4em; min-width: 0; margin-left: auto; color: var(--felt-ink); font-size: 11.5px; font-weight: 800; letter-spacing: .06em; white-space: nowrap; animation: fade-in .3s ease backwards; animation-delay: calc(5 * var(--deal-step)); }
+.hand-result.is-win { color: var(--felt-accent); }
+.hand-result-name { flex: 0 .05 auto; overflow: hidden; min-width: 3em; text-overflow: ellipsis; }
+/* Short of room, the dollars wrap onto a second line the box clips: the credits and the hand stay whole. */
+.hand-result .coin-amount { flex: 0 10 auto; flex-wrap: wrap; overflow: hidden; height: 1.25em; line-height: 1.25; min-width: 0; }
+.hand-result .coin-amount-credits { flex: none; }
+.hand-result .coin-amount-dollars { opacity: .75; }
+/* On a phone the result needs the room: the mode is already in the session header. */
+@media (max-width: 680px) { .play-topline.has-result .play-mode-tag { display: none; } }
 .table-settings { position: relative; }
 .popover { position: absolute; z-index: 30; top: calc(100% + 8px); right: 0; width: min(380px, calc(100vw - 48px)); padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-pop); text-transform: none; letter-spacing: normal; animation: fade-in var(--dur-fast) ease both; }
 .popover-title { margin: 0 0 10px; color: var(--muted); font: 700 var(--text-xs) var(--font-ui); letter-spacing: .08em; text-transform: uppercase; }
@@ -113,12 +123,24 @@
 @keyframes card-in { from { opacity: 0; transform: translateY(-16px) rotateY(70deg) scale(.96); } }
 .hand-cards.is-empty .hand-card-slot { width: clamp(54px, 10.5vw, 104px); opacity: .9; }
 .hand-cards.is-empty .hand-card-slot svg { border-radius: 8px; box-shadow: 0 10px 22px color-mix(in srgb, var(--felt-shadow) 45%, transparent); }
-.hand-banner { position: absolute; z-index: 2; top: 42%; left: 50%; padding: 7px 16px; border: 1px solid #fff1bd; border-radius: var(--radius-pill); background: var(--felt-accent); color: #2a2208; box-shadow: 0 10px 24px color-mix(in srgb, var(--felt-shadow) 50%, transparent); font: 800 13px var(--font-ui); letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; transform: translate(-50%, -50%); animation: banner-in .35s var(--ease-out) backwards; animation-delay: calc(5 * var(--deal-step)); }
+/*
+ * The result flashes over the cards, then fades so the final hand shows (the top line keeps it). It waits for the cards
+ * to turn, and for the Optimal stamp when there is one; four of a kind and better stays longer. With reduced motion it
+ * never shows: the top line has the result.
+ */
+.hand-banner { --banner-time: 1.5s; --banner-wait: calc(5 * var(--deal-step)); position: absolute; z-index: 2; top: 42%; left: 50%; padding: 7px 16px; border: 1px solid #fff1bd; border-radius: var(--radius-pill); background: var(--felt-accent); color: #2a2208; box-shadow: 0 10px 24px color-mix(in srgb, var(--felt-shadow) 50%, transparent); font: 800 13px var(--font-ui); letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; pointer-events: none; transform: translate(-50%, -50%); animation: banner-flash var(--banner-time) var(--ease-out) var(--banner-wait) both; }
+.hand-banner.is-big { --banner-time: 2.5s; }
+.hand-banner.after-stamp { --banner-wait: 1.2s; }
+@keyframes banner-flash {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(.8); }
+  14% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  78% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 0; visibility: hidden; transform: translate(-50%, -50%) scale(.96); }
+}
 .hand-banner .coin-amount-dollars { opacity: .75; }
 /* A draw that pays nothing: a quiet slate banner and a faded hand, so it reads as finished and lost at a glance. */
 .hand-banner.is-no-win { border-color: color-mix(in srgb, #fff 35%, transparent); background: #3b4250; color: #f1f3f6; }
 .hand-zone.is-no-win .hand-card .card-shell { opacity: .62; filter: grayscale(.45); transition: opacity .3s ease, filter .3s ease; transition-delay: calc(5 * var(--deal-step)); }
-@keyframes banner-in { from { opacity: 0; transform: translate(-50%, -50%) scale(.8); } }
 .optimal-stamp { position: absolute; z-index: 3; top: 38%; left: 50%; display: inline-flex; align-items: center; gap: 8px; padding: 9px 18px; border: 2px solid #fff4c9; border-radius: var(--radius-pill); background: color-mix(in srgb, var(--felt-lo) 70%, transparent); color: #fff4c9; font: 800 18px var(--display); letter-spacing: .02em; pointer-events: none; transform: translate(-50%, -50%); animation: stamp 1.3s var(--ease-out) forwards; }
 @keyframes stamp { 0% { opacity: 0; transform: translate(-50%, -50%) scale(1.5) rotate(-6deg); } 18% { opacity: 1; transform: translate(-50%, -50%) scale(1) rotate(-4deg); } 70% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -60%) scale(.96) rotate(-4deg); } }
 
