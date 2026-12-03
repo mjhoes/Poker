@@ -212,6 +212,14 @@ Phase 3 (done) — the session table:
 - After a draw that pays nothing, the table says so: a slate "No win · −N credits" banner (what the hand cost),
   the hand faded and grayed, and the credit meter's Win reading "0 · No win" (never the "—" of a hand not yet
   played). With several lines, a losing line 1 when others paid reads "Line 1 · No win".
+- **The result never stays over the cards.** After a draw the banner over the cards ("FULL HOUSE · 40 credits",
+  "No win · −5 credits") only flashes (`banner-flash` in `styles/session.css`): about 1.5 s, 2.5 s for four of a
+  kind and better (every hand ranked above a full house), starting after the Optimal stamp when there is one, then
+  it fades away (`aria-hidden`). The result stays in the table's top line instead, in place of the hand number until
+  the next deal (`.hand-result`, `role="status"`): "Full House · +40 ($40.00)", "No win · −5 ($1.25)", or "Win ·
+  +N" with several lines. The lit pay-table row and the WIN meter are unchanged. On phones the "Free Play" tag
+  (also in the session header) hides while a result shows, and when room runs short the dollars drop out before the
+  hand name is shortened. With reduced motion the banner doesn't show at all.
 - Deal is gold and square-cornered; Draw and Check answer (a hand in progress) use the blue, pill-shaped `draw`
   button variant, so it's clear at a glance whether a hand is finished.
 - `winningMask()` in `table/cards.ts` decides which cards light up for a win. It is display-only and

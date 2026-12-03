@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
+import { getGameFamily } from "@perfect-draw/engine";
 import { PaceChip, PaceMeter } from "../cruise/PaceMeter";
 import { TrainingNote } from "../training/TrainingNote";
 import type { Run } from "../hooks/useActionRunner";
 import { findPaytable } from "../paytables/catalog";
 import type { FeedbackMode, Session } from "@perfect-draw/shared";
 import type { TableSummary } from "../worker/engine-api";
-import { creditLabel, dateTime, familyName, sessionModeName, money, plural } from "../components/UiHelpers";
+import { creditLabel, dateTime, familyName, grouped, sessionModeName, money, plural } from "../components/UiHelpers";
 import type { FeltId } from "../components/Felt";
-import { Badge, Button, CoinAmount, Disclosure, Tooltip } from "../components/ui";
+import { Badge, Button, CoinAmount, Disclosure, Tooltip, dollarsFor } from "../components/ui";
 import { Icon } from "../components/Icons";
 import { useAppStore } from "../state/app-store";
 import { CardBack } from "../table/CardFace";
@@ -151,6 +152,12 @@ export function SessionPage({ session, felt, sessions, analysis, analysisError, 
   // A draw that pays nothing says so, with what the hand cost: the table shouldn't look the same as before a deal.
   const noWin = !!outcome && outcome.totalPayoutCoins === 0;
   const handBet = (state?.handCoins ?? config.coins) * config.lines;
+  // Four of a kind and better (every hand ranked above a full house) earns a longer flash.
+  const ranks = getGameFamily(familyId).handRanks;
+  const bigWin = !!mainLine && mainLine.payoutCoins > 0 && ranks.indexOf(mainLine.rank as never) < ranks.indexOf("FULL_HOUSE");
+  // The result's credits are never cut: its minimum width is a shortened hand name plus every character of them.
+  const resultCredits = noWin ? `−${grouped(handBet)}` : `+${grouped(outcome?.totalPayoutCoins ?? 0)}`;
+  const bannerTiming = `${bigWin ? "is-big" : ""} ${finalGrade?.correct ? "after-stamp" : ""}`.trim();
   const suggestedMask = reviewing && warning ? warning.bestMask : 0;
   const handKey = state?.handId ?? "preview";
   const bet = currentBet(session).coins;
@@ -181,10 +188,17 @@ export function SessionPage({ session, felt, sessions, analysis, analysisError, 
 
       <section className="play-console">
         <div className="play-table" data-felt={felt} data-speed={dealSpeed}>
-          <div className="play-topline">
+          <div className={`play-topline ${outcome ? "has-result" : ""}`}>
             <span className="play-mode-tag">{sessionModeName(session)}</span>
             {session.pace && <PaceChip session={session} />}
-            <span className="hand-counter">Hand {state?.handIndex ? String(state.handIndex).padStart(3, "0") : "—"}</span>
+            {/* After a draw the hand's result takes the hand number's place: the banner over the cards only flashes. */}
+            {outcome && <span className={`hand-result ${noWin ? "is-no-win" : "is-win"}`} role="status" style={{ minWidth: `calc(3.4em + ${resultCredits.length}ch)` }}>
+              <span className="hand-result-name">{noWin ? "No win" : config.lines > 1 ? "Win" : shortRankName(mainLine!.rank)} ·</span>
+              <span className="hand-result-credits">{resultCredits}</span>
+              {/* The dollars give way first: short of room they wrap onto a line the box clips, never half shown. */}
+              <span className="hand-result-dollars">{"\u200b"}<span>({noWin ? "−" : "+"}{dollarsFor(noWin ? handBet : outcome.totalPayoutCoins, config.denominationCents)})</span></span>
+            </span>}
+            {!outcome && <span className="hand-counter">Hand {state?.handIndex ? String(state.handIndex).padStart(3, "0") : "—"}</span>}
             {session.status !== "closed" && <TableSettings session={session} busy={busy} onFeedback={mode => onFeedback(session, mode)} />}
           </div>
 
@@ -202,13 +216,14 @@ export function SessionPage({ session, felt, sessions, analysis, analysisError, 
                     suggested={!!(suggestedMask & bit)} onClick={() => onHold(session, index)} />;
                 })}
               </div>
-              {mainLine && mainLine.payoutCoins > 0 && <div className="hand-banner" role="status">
+              {/* A brief flash over the cards, after the Optimal stamp when there is one; the top line keeps the result. */}
+              {mainLine && mainLine.payoutCoins > 0 && <div className={`hand-banner ${bannerTiming}`} aria-hidden="true">
                 {config.lines > 1 ? "Line 1 · " : ""}{shortRankName(mainLine.rank)} · <CoinAmount amount={mainLine.payoutCoins} denominationCents={config.denominationCents} />
               </div>}
-              {noWin && <div className="hand-banner is-no-win" role="status">
+              {noWin && <div className={`hand-banner is-no-win ${bannerTiming}`} aria-hidden="true">
                 No win · <CoinAmount amount={-handBet} denominationCents={config.denominationCents} signed />
               </div>}
-              {mainLine && mainLine.payoutCoins === 0 && !noWin && <div className="hand-banner is-no-win" role="status">Line 1 · No win</div>}
+              {mainLine && mainLine.payoutCoins === 0 && !noWin && <div className={`hand-banner is-no-win ${bannerTiming}`} aria-hidden="true">Line 1 · No win</div>}
               {finalGrade?.correct && <div className="optimal-stamp" aria-hidden="true"><Icon name="check" size={18} />Optimal</div>}
             </> : <>
               <div className="hand-cards is-empty" aria-hidden="true">{[0, 1, 2, 3, 4].map(index => <span key={index} className="hand-card-slot"><CardBack /></span>)}</div>

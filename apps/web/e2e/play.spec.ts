@@ -180,9 +180,21 @@ test("a draw that pays nothing says so, and Deal and Draw look different", async
     await draw.click();
     await expect(deal).toBeVisible();
     await expect(deal).toHaveClass(/\bgold\b/);
+    const paid = (await readPlayState(page)).sessions[0].state.outcome!.totalPayoutCoins;
+    // A win: the top line names the hand and what it paid, in place of the hand number.
+    if (paid > 0) await expect(page.locator(".play-topline .hand-result.is-win")).toContainText(`+${paid.toLocaleString("en-US")}`);
   }
+  // The banner over the cards only flashes, then fades away so the final hand shows; the top line keeps the result.
   await expect(noWin).toHaveText(/^No win · −5 credits\s*\(−\$1\.25\)$/); // the dollars sit apart by CSS
-  await expect(noWin).toHaveAttribute("role", "status");
+  await expect(noWin).toHaveAttribute("aria-hidden", "true");
+  await expect(noWin).toBeHidden({ timeout: 5000 });
+  const result = page.locator(".play-topline .hand-result");
+  await expect(result).toHaveAttribute("role", "status");
+  await expect(result).toHaveClass(/\bis-no-win\b/);
+  await expect(result.locator(".hand-result-name")).toHaveText("No win ·");
+  await expect(result.locator(".hand-result-credits")).toHaveText("−5");
+  await expect(result.locator(".hand-result-dollars")).toHaveText("\u200b(−$1.25)");
+  await expect(page.locator(".play-topline .hand-counter")).toHaveCount(0);
   await expect(page.locator(".hand-zone")).toHaveClass(/\bis-no-win\b/);
   const winMeter = page.getByLabel("Credit meter").locator(".meter").nth(1);
   await expect(winMeter).toHaveClass(/\bis-no-win\b/);
@@ -192,6 +204,8 @@ test("a draw that pays nothing says so, and Deal and Draw look different", async
   await deal.click();
   await expect(draw).toBeEnabled();
   await expect(noWin).toHaveCount(0);
+  await expect(result).toHaveCount(0);
+  await expect(page.locator(".play-topline .hand-counter")).toHaveText(/^Hand \d{3}$/);
   await expect(winMeter).toContainText("—");
 });
 

@@ -131,7 +131,8 @@ cards.
   Losing lines dim and winning lines glow. 10-play uses denser rows, and on phones the rows can be scrolled
   horizontally.
 - **Main hand:** after the draw, cards that are part of the winning combination lift slightly and the others dim. The
-  hand name appears as a banner across the cards ("TWO PAIR").
+  hand name appears as a banner across the cards ("TWO PAIR"). *Later changed:* the banner only flashes and fades,
+  so the final hand stays visible; the result stays in the table's top line (see `replit.md`, Phase 3).
 - **Credit meter** along the bottom edge of the table, replacing the current bottom line:
   `BET 15 · $3.75 | WIN 45 · $11.25 | CREDITS 1,985 · $496.25`. WIN counts up over about 400 ms (instant when reduced
   motion is set).
