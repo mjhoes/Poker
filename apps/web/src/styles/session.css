@@ -21,7 +21,7 @@
 /* ── The machine screen ── */
 .play-table {
   --deal-step: 55ms; --deal-duration: 320ms;
-  position: relative; isolation: isolate; display: grid; gap: 14px; padding: clamp(14px, 2.4vw, 24px); overflow: hidden;
+  position: relative; isolation: isolate; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: clamp(14px, 2.4vw, 24px); overflow: hidden;
   border: 1px solid var(--felt-edge); border-radius: 12px; color: var(--felt-ink);
   background: radial-gradient(ellipse at 52% 38%, var(--felt-hi) 0%, var(--felt-mid) 56%, var(--felt-lo) 100%);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--felt-ink) 6%, transparent), inset 0 -40px 80px color-mix(in srgb, var(--felt-shadow) 35%, transparent), 0 18px 40px color-mix(in srgb, var(--felt-shadow) 18%, transparent);
@@ -34,13 +34,20 @@
 .play-mode-tag:before { width: 7px; height: 7px; border-radius: 50%; background: var(--felt-accent); content: ""; }
 .hand-counter { margin-left: auto; }
 /* A finished hand's result, where the hand number was: gold for a win, quiet for none. */
-.hand-result { display: flex; align-items: baseline; gap: .4em; min-width: 0; margin-left: auto; color: var(--felt-ink); font-size: 11.5px; font-weight: 800; letter-spacing: .06em; white-space: nowrap; animation: fade-in .3s ease backwards; animation-delay: calc(5 * var(--deal-step)); }
+.hand-result { display: flex; flex: 0 1000 auto; justify-content: flex-end; align-items: baseline; gap: .4em; min-width: 0; overflow: hidden; margin-left: auto; color: var(--felt-ink); font-size: 11.5px; font-weight: 800; letter-spacing: .06em; white-space: nowrap; animation: fade-in .3s ease backwards; animation-delay: calc(5 * var(--deal-step)); }
 .hand-result.is-win { color: var(--felt-accent); }
-.hand-result-name { flex: 0 .05 auto; overflow: hidden; min-width: 3em; text-overflow: ellipsis; }
-/* Short of room, the dollars wrap onto a second line the box clips: the credits and the hand stay whole. */
-.hand-result .coin-amount { flex: 0 10 auto; flex-wrap: wrap; overflow: hidden; height: 1.25em; line-height: 1.25; min-width: 0; }
-.hand-result .coin-amount-credits { flex: none; }
-.hand-result .coin-amount-dollars { opacity: .75; }
+/* Short of room, the dollars go first, then the hand name shortens; the credits always stay whole. */
+.hand-result-name { flex: 0 1 auto; overflow: hidden; min-width: 2.5em; text-overflow: ellipsis; }
+.hand-result-credits { flex: none; font-variant-numeric: tabular-nums; }
+.hand-result-dollars { flex: 0 1000 auto; min-width: 0; height: 1.25em; overflow: hidden; line-height: 1.25; white-space: normal; opacity: .75; font-size: .92em; font-weight: 600; }
+.hand-result-dollars > span { display: inline-block; white-space: nowrap; }
+/*
+ * The top line never widens the felt (its grid column is minmax(0, 1fr)): short of room, the result's dollars go,
+ * then its hand name shortens to its minimum, then the pace chip shortens. The gear button never gives way.
+ */
+.play-topline { min-width: 0; }
+.play-topline > :not(.hand-result):not(.pace-chip) { flex: none; }
+.play-topline .pace-chip { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* On a phone the result needs the room: the mode is already in the session header. */
 @media (max-width: 680px) { .play-topline.has-result .play-mode-tag { display: none; } }
 .table-settings { position: relative; }

@@ -6,9 +6,9 @@ import type { Run } from "../hooks/useActionRunner";
 import { findPaytable } from "../paytables/catalog";
 import type { FeedbackMode, Session } from "@perfect-draw/shared";
 import type { TableSummary } from "../worker/engine-api";
-import { creditLabel, dateTime, familyName, sessionModeName, money, plural } from "../components/UiHelpers";
+import { creditLabel, dateTime, familyName, grouped, sessionModeName, money, plural } from "../components/UiHelpers";
 import type { FeltId } from "../components/Felt";
-import { Badge, Button, CoinAmount, Disclosure, Tooltip } from "../components/ui";
+import { Badge, Button, CoinAmount, Disclosure, Tooltip, dollarsFor } from "../components/ui";
 import { Icon } from "../components/Icons";
 import { useAppStore } from "../state/app-store";
 import { CardBack } from "../table/CardFace";
@@ -155,6 +155,8 @@ export function SessionPage({ session, felt, sessions, analysis, analysisError, 
   // Four of a kind and better (every hand ranked above a full house) earns a longer flash.
   const ranks = getGameFamily(familyId).handRanks;
   const bigWin = !!mainLine && mainLine.payoutCoins > 0 && ranks.indexOf(mainLine.rank as never) < ranks.indexOf("FULL_HOUSE");
+  // The result's credits are never cut: its minimum width is a shortened hand name plus every character of them.
+  const resultCredits = noWin ? `−${grouped(handBet)}` : `+${grouped(outcome?.totalPayoutCoins ?? 0)}`;
   const bannerTiming = `${bigWin ? "is-big" : ""} ${finalGrade?.correct ? "after-stamp" : ""}`.trim();
   const suggestedMask = reviewing && warning ? warning.bestMask : 0;
   const handKey = state?.handId ?? "preview";
@@ -190,9 +192,13 @@ export function SessionPage({ session, felt, sessions, analysis, analysisError, 
             <span className="play-mode-tag">{sessionModeName(session)}</span>
             {session.pace && <PaceChip session={session} />}
             {/* After a draw the hand's result takes the hand number's place: the banner over the cards only flashes. */}
-            {outcome ? <span className={`hand-result ${noWin ? "is-no-win" : "is-win"}`} role="status">
-              <span className="hand-result-name">{noWin ? "No win" : config.lines > 1 ? "Win" : shortRankName(mainLine!.rank)} ·</span> <CoinAmount amount={noWin ? -handBet : outcome.totalPayoutCoins} denominationCents={config.denominationCents} unit="" signed />
-            </span> : <span className="hand-counter">Hand {state?.handIndex ? String(state.handIndex).padStart(3, "0") : "—"}</span>}
+            {outcome && <span className={`hand-result ${noWin ? "is-no-win" : "is-win"}`} role="status" style={{ minWidth: `calc(3.4em + ${resultCredits.length}ch)` }}>
+              <span className="hand-result-name">{noWin ? "No win" : config.lines > 1 ? "Win" : shortRankName(mainLine!.rank)} ·</span>
+              <span className="hand-result-credits">{resultCredits}</span>
+              {/* The dollars give way first: short of room they wrap onto a line the box clips, never half shown. */}
+              <span className="hand-result-dollars">{"\u200b"}<span>({noWin ? "−" : "+"}{dollarsFor(noWin ? handBet : outcome.totalPayoutCoins, config.denominationCents)})</span></span>
+            </span>}
+            {!outcome && <span className="hand-counter">Hand {state?.handIndex ? String(state.handIndex).padStart(3, "0") : "—"}</span>}
             {session.status !== "closed" && <TableSettings session={session} busy={busy} onFeedback={mode => onFeedback(session, mode)} />}
           </div>
 
