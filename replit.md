@@ -626,7 +626,9 @@ R3 — why one hold beats another:
   - **Targets:** the top 5 costly pairs, leaving out fixed pairs (10 right in a row on their hands), graduated cards
     and quiet-session categories. Candidates are read 15 at a time until five unfixed ones are found.
   - **In a session:** each target's run is kept (`targets[].streak`). Every hand of a pair updates its run, however it
-    was dealt (`pendingPairs`, set on deal); a pair leaves at 10
+    was dealt (`pendingPairs`, set on deal). Saved runs are brought up to date from history on every deal and before
+    each first answer, so answers in other sessions count (a paused trainer can't "fix" a pair history doesn't); a
+    pair leaves at 10
     (`training.fixed`), and targets are re-read every 25 hands (`targetsAt`).
   - **Mix:** 70% targets, 10% due cards, 20% ordinary hands.
 - **Plumbing:** `trainingService.nextDeal` returns `{ target, review?, weakness? }`, and `services/play.ts` records them

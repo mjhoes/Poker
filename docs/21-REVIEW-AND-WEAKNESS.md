@@ -92,9 +92,16 @@ so a long session still keeps them moving.
 - **In a session:**
   - Each deal records every target the hand belongs to (`training.pendingPairs`, from the worker's `pairHits`: the same
     canonical rule as `pairStreaks`), whether it was dealt for a target, as a due card or as an ordinary hand. Its first
-    answer extends each of those runs or resets them (`weaknessAnswer`). So the live runs and a re-read from history
-    agree. `training.pendingTarget` still records which target the deal was for. Answers in another session open at
-    the same time reach this session's runs at its next re-read.
+    answer extends each of those runs or resets them (`weaknessAnswer`). `training.pendingTarget` still records which
+    target the deal was for.
+  - **Runs follow history, across sessions.** A session's saved runs (`targets[].streak`) can go out of date while it's
+    paused: history counts first answers from every session. So each deal first brings every target's run up to date
+    (`trainingService.currentRuns`, `reconcileTargets`; a pair history shows as fixed leaves then), and each first
+    answer starts from its pairs' runs as history has them just before it (`pairStreaks` before the answer's
+    transaction), which covers a hand dealt before a pause and answered after. The live state and a re-read from
+    history always agree.
+  - `pairStreaks` reads newest first and stops once every run is settled (raw decisions by `createdAt`, then the
+    archive), so these reads stay quick with a long history.
   - At 10 the pair leaves the list at once and is listed under "Fixed this session" (`training.fixed`).
   - Every `TARGETS_REFRESH_HANDS` (25) hands the targets are re-read (`training.targetsAt`): fixed pairs leave, and
     new costly ones join.
@@ -106,7 +113,8 @@ so a long session still keeps them moving.
 - `trainingService.nextDeal(session, coins, random)` returns a `TrainingDeal`:
   - `target`: what the engine deals;
   - `review`: the pick and the state it came from;
-  - `weakness`: the target index, and refreshed targets if they were re-read.
+  - `weakness`: the targets as of this deal (re-read, or their runs brought up to date), the target index, pairs
+    history showed as fixed, and `refreshedAt` when they were re-read.
 - `services/play.ts` records these inside the deal's transaction (`reviewDealt`, `pendingTarget`, `pendingPairs`,
   `targets`), and
   updates them inside the first answer's transaction (`reviewAnswer`, `weaknessAnswer`), alongside the card.
@@ -122,6 +130,9 @@ so a long session still keeps them moving.
   - table scope;
   - a pair fixed mid-session and the 25-hand re-read;
   - a miss on a pair's hand dealt as an ordinary hand ends its run, and right answers on such hands count;
+  - with the real 9/6 Jacks analysis: a miss in another session ends a paused trainer's run, paused between hands or
+    with a hand already dealt, and the live run then fixes the pair at the same answer history does; a pair fixed in
+    another session leaves on the next deal;
   - fixed pairs left out of the targets, and reading past 15 fixed pairs to find unfixed ones.
 - `tests/training-tables.test.ts`: the catalog, pair runs and `pairHits` on the real NSUD analysis.
 - `tests/statistics.test.ts`: pair runs kept through retention, in backups, and combined with new answers.

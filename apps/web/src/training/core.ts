@@ -216,6 +216,15 @@ export function weaknessPick(targets: readonly Target[], due: Card | null, rando
   return { reason: "random" };
 }
 /**
+ * Targets with their runs as history has them now (`streaks[i]` for target i; undefined keeps the saved run). History
+ * counts answers from every session, so a run saved in a paused session can be out of date. A pair history already
+ * shows as fixed leaves the list.
+ */
+export function reconcileTargets(targets: readonly Target[], streaks: readonly (number | undefined)[]): { targets: Target[]; fixed: Target[] } {
+  const updated = targets.map((target, index) => streaks[index] === undefined ? target : { ...target, streak: streaks[index]! });
+  return { targets: updated.filter(target => target.streak < PAIR_FIXED_STREAK), fixed: updated.filter(target => target.streak >= PAIR_FIXED_STREAK) };
+}
+/**
  * The first answer to a hand that belongs to targets `indices` (every target whose pair the hand is a hand of, however
  * it was dealt): right adds to each one's run, a mistake resets it. At PAIR_FIXED_STREAK a pair is fixed and leaves the
  * list. The same rule as the runs read from history, so the next re-read agrees.

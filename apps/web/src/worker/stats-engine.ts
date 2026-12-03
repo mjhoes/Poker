@@ -182,29 +182,29 @@ export class StatsEngine {
    */
   async pairStreaks(paytableId: string, coins: number, pairs: PairTarget[], limit: number) {
     const { key, analysis, eligible } = await this.pairMatcher(paytableId, coins);
-    const [raw, archived] = await db.transaction("r", [db.records("decisions"), db.records("pairHistory")], () => Promise.all([
-      db.records("decisions").where("paytableId").equals(paytableId).toArray(),
-      db.records("pairHistory").where("paytableId").equals(paytableId).toArray(),
-    ]));
-    const answers: { at: number; ok: boolean; labels: { bestLabel: string; secondLabel: string } }[] = [];
-    for (const row of raw) {
-      if (!live(row) || row.coins !== coins || row.analysisKey !== key || row.isCorrection || (row.attemptIndex ?? 0) !== 0) continue;
-      const labels = analysis.perHand.get(row.canonicalHandId);
-      if (labels) answers.push({ at: row.createdAt, ok: row.evLoss <= 1e-9, labels });
-    }
-    for (const row of archived) {
-      if (!live(row) || row.coins !== coins || row.analysisKey !== key) continue;
-      for (const entry of row.recent) answers.push({ ...entry, labels: row });
-    }
-    answers.sort((a, b) => b.at - a.at);
-    return pairs.map(pair => {
-      let streak = 0;
-      for (const answer of answers) {
-        if (!eligible(answer.labels, pair)) continue;
-        if (!answer.ok || ++streak >= limit) break;
+    const streaks = pairs.map(() => 0), open = new Set(pairs.map((_, index) => index));
+    const take = (labels: { bestLabel: string; secondLabel: string }, ok: boolean) => {
+      for (const index of [...open]) {
+        if (!eligible(labels, pairs[index])) continue;
+        if (!ok || ++streaks[index] >= limit) open.delete(index);
       }
-      return streak;
+    };
+    // Newest first, stopping once every run is settled. Retention deletes every raw decision it archives, so raw
+    // history is all newer than pairHistory: the archive carries on where raw history ends.
+    await db.transaction("r", [db.records("decisions"), db.records("pairHistory")], async () => {
+      if (open.size) await db.records("decisions").orderBy("createdAt").reverse().until(() => !open.size, true).each(row => {
+        if (row.paytableId !== paytableId || !live(row) || row.coins !== coins || row.analysisKey !== key || row.isCorrection || (row.attemptIndex ?? 0) !== 0) return;
+        const labels = analysis.perHand.get(row.canonicalHandId);
+        if (labels) take(labels, row.evLoss <= 1e-9);
+      });
+      if (!open.size) return;
+      const archived: { at: number; ok: boolean; labels: { bestLabel: string; secondLabel: string } }[] = [];
+      for (const row of await db.records("pairHistory").where("paytableId").equals(paytableId).toArray()) {
+        if (live(row) && row.coins === coins && row.analysisKey === key) for (const entry of row.recent) archived.push({ ...entry, labels: row });
+      }
+      for (const answer of archived.sort((a, b) => b.at - a.at)) { if (!open.size) break; take(answer.labels, answer.ok); }
     });
+    return streaks;
   }
   /** Which of these confusion pairs a hand (by its canonical id) belongs to: its first answer updates each one's run. */
   async pairHits(paytableId: string, coins: number, canonicalHandId: number, pairs: PairTarget[]) {

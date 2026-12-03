@@ -1,6 +1,9 @@
 import "fake-indexeddb/auto";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { analyzeHandFast, parseHand, resolveRound, standardVariant } from "@perfect-draw/engine";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { analyzeHandFast, canonicalizeHand, parseHand, resolveRound, standardVariant } from "@perfect-draw/engine";
+import { loadPrecomputedAnalysis, loadPrecomputedManifest } from "@perfect-draw/precomputed";
 import type { Hand } from "@perfect-draw/engine";
 import { getLibraryPayTable } from "@perfect-draw/paytables";
 import { newId } from "@perfect-draw/shared";
@@ -13,6 +16,10 @@ import { trainingService } from "../src/services/training";
 import { statsService } from "../src/services/statistics";
 import { paytableService } from "../src/services/paytables";
 import { draftFromLibrary, quickFill } from "../src/paytables/model";
+import { StatsEngine } from "../src/worker/stats-engine";
+
+const assets = fileURLToPath(new URL("../../../packages/precomputed/assets/", import.meta.url));
+const fromDisk = (async (url: string) => new Response(await readFile(assets + url.split("/").pop()))) as unknown as typeof fetch;
 
 const table = getLibraryPayTable("jacks-or-better-9-6");
 let clock = new Date("2026-12-01T09:00:00").getTime();
@@ -23,12 +30,22 @@ beforeEach(async () => {
   onTable = null;
   vi.spyOn(trainingService, "catalogOn").mockImplementation(async () =>
     (onTable ?? (await trainingService.cards()).map(card => card.label)).map(label => ({ label, frequency: 0.01, meanGap: 0.5 })));
-  vi.spyOn(trainingService, "pairStreaks").mockImplementation(async (_id, _coins, pairs) => pairs.map(() => 0));
-  // The (fake) worker's pair check: a hand belongs to every target whose right hold is its best hold.
-  vi.spyOn(trainingService, "pairHits").mockImplementation(async (_id, coins, hand, targets) => {
-    const best = analyzeHandFast([...hand] as unknown as Hand, standardVariant.valueVector(table, coins, {})).best.label;
-    return targets.flatMap((target, index) => target.bestLabel === best ? [index] : []);
+  // The (fake) worker's pair rule: a hand belongs to every pair whose right hold is its best hold. Runs replay history.
+  vi.spyOn(trainingService, "pairStreaks").mockImplementation(async (id, coins, pairs, limit) => {
+    const rows = (await db.records("decisions").toArray())
+      .filter(row => row.paytableId === id && row.coins === coins && !row.isCorrection && (row.attemptIndex ?? 0) === 0)
+      .sort((a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id));
+    return pairs.map(pair => {
+      let streak = 0;
+      for (const row of rows) {
+        if (bestOf(row.dealtCards, coins) !== pair.correct) continue;
+        if (row.evLoss > 1e-9 || ++streak >= limit) break;
+      }
+      return streak;
+    });
   });
+  vi.spyOn(trainingService, "pairHits").mockImplementation(async (_id, coins, hand, targets) =>
+    targets.flatMap((target, index) => target.bestLabel === bestOf(hand, coins) ? [index] : []));
   await db.transaction("rw", db.tables, async () => { for (const item of db.tables) await item.clear(); });
   await initializeDatabase();
 });
@@ -51,6 +68,7 @@ async function setup(hand = "Ah Kh Qh Jh 2c") {
   const machine = await machineService.save({ name: "Jacks", paytableId: table.id, defaultWalletId: wallet.id, denominationCents: 25 });
   return { play, api, machine, fixedPlay };
 }
+const bestOf = (hand: readonly number[], coins: number) => analyzeHandFast([...hand] as unknown as Hand, standardVariant.valueVector(table, coins, {})).best.label;
 const RF4 = analyzeHandFast(parseHand("Ah Kh Qh Jh 2c"), standardVariant.valueVector(table, 5, {})).best.label;
 const card = (label: string, dueAt: number, evLostTotal = 0.1) => ({
   id: newId(), updatedAt: clock, deletedAt: null, familyId: "jacks_or_better", label, alpha: 8, beta: 2, lastSeenAt: clock - 86_400_000,
@@ -173,8 +191,8 @@ describe("training plans", () => {
     vi.spyOn(trainingService, "weaknessTargets").mockResolvedValue([{ bestLabel: "Two pair", chosenLabel: "One pair", weight: 1, streak: 0 }]);
     const session = await trainingService.start({ machineId: machine.id, kind: "weakness" });
     expect(session.training).toMatchObject({ targets: [{ bestLabel: "Two pair", chosenLabel: "One pair", weight: 1, streak: 0 }], targetsAt: 0 });
-    expect(await trainingService.nextDeal(session, 5, () => 0.1)).toEqual({ target: { labels: ["Two pair"], pairs: [{ correct: "Two pair", confusedWith: "One pair" }] }, weakness: { target: 0, refreshed: undefined } });
-    expect(await trainingService.nextDeal(session, 5, () => 0.95)).toEqual({ target: { labels: undefined, pairs: undefined }, weakness: { target: null, refreshed: undefined } });
+    expect(await trainingService.nextDeal(session, 5, () => 0.1)).toEqual({ target: { labels: ["Two pair"], pairs: [{ correct: "Two pair", confusedWith: "One pair" }] }, weakness: { target: 0, targets: [{ bestLabel: "Two pair", chosenLabel: "One pair", weight: 1, streak: 0 }], fixed: [], refreshedAt: undefined } });
+    expect(await trainingService.nextDeal(session, 5, () => 0.95)).toEqual({ target: { labels: undefined, pairs: undefined }, weakness: { target: null, targets: [{ bestLabel: "Two pair", chosenLabel: "One pair", weight: 1, streak: 0 }], fixed: [], refreshedAt: undefined } });
     // A due card gets 10% of hands.
     await db.table("categoryMastery").put(card("Due one", clock - 60_000));
     expect((await trainingService.nextDeal(session, 5, () => 0.75)).target).toEqual({ labels: ["Due one"], pairs: undefined });
@@ -222,6 +240,7 @@ describe("training plans", () => {
   it("a hand that isn't one of a pair's leaves its run alone, even when dealt for it", async () => {
     const { machine, fixedPlay } = await setup();
     vi.spyOn(trainingService, "weaknessTargets").mockResolvedValue([{ bestLabel: "Two pair", chosenLabel: "One pair", weight: 1, streak: 4 }]);
+    vi.mocked(trainingService.pairStreaks).mockResolvedValue([4]); // as history has it
     const session = await trainingService.start({ machineId: machine.id, kind: "weakness" });
     await answer(fixedPlay(0.1), session.id, 0); // the fake worker dealt RF4, not a two pair
     expect((await sessionService.list()).find(row => row.id === session.id)!.training).toMatchObject({ targets: [{ streak: 4 }], pendingPairs: [] });
@@ -336,4 +355,77 @@ describe("round B", () => {
     await paytableService.remove(custom.id);
     expect(await paytableService.listCustom()).toEqual([]);
   });
+});
+
+/*
+ * PR #18 review: a paused Weakness Trainer's saved runs must follow history, which counts first answers from every
+ * session. With the real 9/6 Jacks analysis behind the pair rule (pairStreaks and pairHits), only the deal is fixed.
+ */
+describe("the Weakness Trainer across sessions", () => {
+  let stats: StatsEngine;
+  beforeAll(async () => {
+    const manifest = await loadPrecomputedManifest({ fetch: fromDisk });
+    stats = new StatsEngine(id => loadPrecomputedAnalysis(id, manifest, { fetch: fromDisk }));
+  }, 60_000);
+  async function realPairs() {
+    vi.mocked(trainingService.pairStreaks).mockImplementation((id, coins, pairs, limit) => stats.pairStreaks(id, coins, pairs, limit));
+    vi.mocked(trainingService.pairHits).mockImplementation(async (id, coins, hand, targets) =>
+      (await stats.pairHits(id, coins, canonicalizeHand([...hand] as unknown as Hand).id, targets.map(target => ({ correct: target.bestLabel, confusedWith: target.chosenLabel }))))
+        .flatMap((hit, index) => hit ? [index] : []));
+    const { analysis } = await stats.game(table.id, 5);
+    const row = analysis.perHand.get(canonicalizeHand(parseHand("Ah Kh Qh Jh 2c")).id)!;
+    return { bestLabel: row.bestLabel, chosenLabel: row.secondLabel, weight: 1, streak: 0 };
+  }
+  for (const phase of ["between hands", "with a hand already dealt"] as const) it(`a miss in another session ends a paused trainer's run (paused ${phase})`, async () => {
+    const { machine, play, fixedPlay } = await setup();
+    const target = await realPairs();
+    const pair = { correct: target.bestLabel, confusedWith: target.chosenLabel };
+    vi.spyOn(trainingService, "weaknessTargets").mockResolvedValue([target]);
+    const tick = () => { clock += 1000; };
+    const a = await trainingService.start({ machineId: machine.id, kind: "weakness" });
+    const trainer = fixedPlay(0.1);
+    const training = async () => (await sessionService.list()).find(row => row.id === a.id)!.training!;
+    tick(); await answer(trainer, a.id, 0);
+    for (let index = 0; index < 9; index++) { tick(); await answer(trainer, a.id, 0b01111); }
+    expect((await training()).targets![0].streak).toBe(9);
+    expect(await stats.pairStreaks(table.id, 5, [pair], 10)).toEqual([9]);
+    // Session A pauses (after dealing its next hand, in the second case); drill B misses a hand of the pair and closes.
+    const pending = phase === "between hands" ? null : await trainer.deal(a.id, (await sessionService.list()).find(row => row.id === a.id)!.state.handId);
+    await sessionService.pause(a.id);
+    const b = await sessionService.start({ machineId: machine.id, mode: "drill" });
+    tick(); await answer(play, b.id, 0);
+    await sessionService.close(b.id);
+    expect(await stats.pairStreaks(table.id, 5, [pair], 10)).toEqual([0]);
+    // A resumes and answers one hand of the pair right: a run of 1, as history has it, not "fixed".
+    await sessionService.resume(a.id);
+    tick();
+    if (pending) {
+      await sessionService.applyAction(a.id, { type: "hold", heldMask: 0b01111, handId: pending.state.handId });
+      await trainer.submit(a.id, pending.state.handId!);
+    } else await answer(trainer, a.id, 0b01111);
+    expect(await stats.pairStreaks(table.id, 5, [pair], 10)).toEqual([1]);
+    expect(await training()).toMatchObject({ targets: [{ bestLabel: target.bestLabel, streak: 1 }] });
+    expect((await training()).fixed ?? []).toEqual([]);
+    // And the live run keeps agreeing: nine more right fix the pair at the same answer history does.
+    for (let index = 0; index < 8; index++) { tick(); await answer(trainer, a.id, 0b01111); }
+    expect((await training()).targets![0].streak).toBe(9);
+    tick(); await answer(trainer, a.id, 0b01111);
+    expect(await stats.pairStreaks(table.id, 5, [pair], 10)).toEqual([10]);
+    expect(await training()).toMatchObject({ targets: [], fixed: [{ bestLabel: target.bestLabel, streak: 10 }] });
+  }, 60_000);
+  it("a pair fixed in another session leaves a paused trainer's targets on its next deal", async () => {
+    const { machine, play, fixedPlay } = await setup();
+    const target = await realPairs();
+    vi.spyOn(trainingService, "weaknessTargets").mockResolvedValue([target, { bestLabel: "Two pair", chosenLabel: "One pair", weight: 1, streak: 0 }]);
+    const a = await trainingService.start({ machineId: machine.id, kind: "weakness" });
+    await sessionService.pause(a.id);
+    const b = await sessionService.start({ machineId: machine.id, mode: "drill" });
+    for (let index = 0; index < 10; index++) { clock += 1000; await answer(play, b.id, 0b01111); }
+    await sessionService.close(b.id);
+    await sessionService.resume(a.id);
+    clock += 1000; await answer(fixedPlay(0.95), a.id, 0b01111);
+    expect((await sessionService.list()).find(row => row.id === a.id)!.training).toMatchObject({
+      targets: [{ bestLabel: "Two pair" }], fixed: [{ bestLabel: target.bestLabel, streak: 10 }],
+    });
+  }, 60_000);
 });

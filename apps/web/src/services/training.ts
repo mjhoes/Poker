@@ -6,7 +6,7 @@ import type { Session } from "@perfect-draw/shared";
 import { getLibraryPayTable, PAY_TABLE_LIBRARY } from "@perfect-draw/paytables";
 import { db, live, requireRecord } from "../data/db";
 import {
-  applyAnswer, dueCards, graduated, newReviewState, PAIR_FIXED_STREAK, reviewable, reviewPick, reviewQueue, TARGETS_REFRESH_HANDS, weaknessPick,
+  applyAnswer, dueCards, graduated, newReviewState, PAIR_FIXED_STREAK, reconcileTargets, reviewable, reviewPick, reviewQueue, TARGETS_REFRESH_HANDS, weaknessPick,
 } from "../training/core";
 import type { Answer, Card, LabelInfo, ReviewPick, ReviewState, Target } from "../training/core";
 import { engineClient } from "../worker/client";
@@ -62,7 +62,11 @@ export type TrainingTable = { familyId: string; available: ReadonlySet<string>; 
 export type TrainingDeal = {
   target: DealTarget;
   review?: { pick: ReviewPick; state: ReviewState };
-  weakness?: { target: number | null; refreshed?: { targets: Target[]; at: number } };
+  /**
+   * The Weakness Trainer: the targets as of this deal (re-read, or their runs brought up to date from history), the
+   * target the hand was dealt for (an index into them), pairs history showed as fixed meanwhile, and when re-read.
+   */
+  weakness?: { target: number | null; targets: Target[]; fixed: Target[]; refreshedAt?: number };
 };
 
 /** Call inside the decision's transaction (it must include categoryMastery): a first decision updates its card. */
@@ -88,6 +92,12 @@ export const trainingService = {
     if (!targets.length) return [];
     const hits = await engineClient().pairHits(paytableId, coins, canonicalizeHand([...hand]).id, targets.map(target => ({ correct: target.bestLabel, confusedWith: target.chosenLabel })));
     return hits.flatMap((hit, index) => hit ? [index] : []);
+  },
+  /** Targets with their runs read from history (every session's first answers), and any pair now fixed taken out. */
+  async currentRuns(paytableId: string, coins: number, targets: readonly Target[]) {
+    if (!targets.length) return { targets: [], fixed: [] };
+    const streaks = await trainingService.pairStreaks(paytableId, coins, targets.map(target => ({ correct: target.bestLabel, confusedWith: target.chosenLabel })), PAIR_FIXED_STREAK);
+    return reconcileTargets(targets, streaks);
   },
   async table(paytableId: string, coins: number): Promise<TrainingTable> {
     const catalog = await trainingService.catalogOn(paytableId, coins);
@@ -202,14 +212,15 @@ export const trainingService = {
       // Strict: the category itself or nothing, so an answer always reviews the card it was dealt for.
       return { target: pick.label ? { labels: [pick.label], strict: true } : {}, review: { pick, state } };
     }
-    // The Weakness Trainer re-reads your costliest mistakes every TARGETS_REFRESH_HANDS hands: fixed pairs leave, new ones join.
-    let targets = training.targets ?? [], refreshed: { targets: Target[]; at: number } | undefined;
+    // The Weakness Trainer re-reads your costliest mistakes every TARGETS_REFRESH_HANDS hands: fixed pairs leave, new ones
+    // join. In between, each deal brings the runs up to date from history (answers in other sessions count too).
+    let targets: Target[], fixed: Target[] = [], refreshedAt: number | undefined;
     if (session.summary.hands - (training.targetsAt ?? 0) >= TARGETS_REFRESH_HANDS) {
       targets = await trainingService.weaknessTargets(session.machineSnapshot.paytableId, coins);
-      refreshed = { targets, at: session.summary.hands };
-    }
+      refreshedAt = session.summary.hands;
+    } else ({ targets, fixed } = await trainingService.currentRuns(session.machineSnapshot.paytableId, coins, training.targets ?? []));
     const pick = weaknessPick(targets, dueCards(cards, table.familyId, Date.now(), scope)[0] ?? null, random);
-    return { target: { labels: pick.labels, pairs: pick.pairs }, weakness: { target: pick.target ?? null, refreshed } };
+    return { target: { labels: pick.labels, pairs: pick.pairs }, weakness: { target: pick.target ?? null, targets, fixed, refreshedAt } };
   },
   /** Another round of a review session: as many hands again as a review has. */
   async anotherRound(sessionId: string) {
