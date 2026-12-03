@@ -85,6 +85,60 @@ describe("statistics worker and local service", () => {
     await expect(backupService.import(JSON.stringify(envelope))).rejects.toThrow();
     expect(await countDecisions()).toBe(5);
   });
+  it("keeps a confusion pair's run of right answers through retention, and in backups (PR #18 review)", async () => {
+    const now = Date.now(); vi.spyOn(Date, "now").mockReturnValue(now);
+    const { session } = await setup();
+    const old = now - 92 * 86_400_000;
+    // One mistake, then ten right, all old enough to archive; a mistake on another best hold doesn't touch the pair.
+    await db.records("decisions").bulkAdd([
+      decision(session, { at: old, loss: 2 }),
+      ...Array.from({ length: 10 }, (_, i) => decision(session, { at: old + 1000 * (i + 1), loss: 0 })),
+      decision(session, { at: old + 20_000, other: true, loss: 0.5 }),
+      decision(session, { at: old + 21_000, correction: true, loss: 3 }), // a correction is never part of a run
+    ]);
+    const engine = new StatsEngine(async () => game);
+    const pair = { correct: "PAIR_A", confusedWith: "DRAW5" };
+    expect(await engine.pairStreaks(table.id, 5, [pair], 10)).toEqual([10]);
+    expect(await rollupDecisions("America/New_York", (id, coins) => engine.game(id, coins), now)).toBe(13);
+    expect(await db.records("decisions").count()).toBe(0);
+    // The archived mistake still counts in Statistics, and the pair is still fixed.
+    expect((await engine.report({ paytableId: table.id, coins: 5, timeZone: "America/New_York" })).confusion)
+      .toContainEqual(expect.objectContaining({ bestLabel: "PAIR_A", chosenLabel: "DRAW5" }));
+    expect(await engine.pairStreaks(table.id, 5, [pair], 10)).toEqual([10]);
+    expect((await db.records("pairHistory").toArray()).map(row => [row.bestLabel, row.secondLabel, row.recent.length]))
+      .toEqual(expect.arrayContaining([["PAIR_A", "DRAW5", 10], ["DRAW5", "OTHER_1", 1]]));
+    // A backup carries it; a backup from before the table existed restores without it.
+    const envelope = JSON.parse(await backupService.export());
+    await backupService.import(JSON.stringify(envelope));
+    expect(await engine.pairStreaks(table.id, 5, [pair], 10)).toEqual([10]);
+    delete envelope.tables.pairHistory;
+    await backupService.import(JSON.stringify(envelope));
+    expect(await db.records("pairHistory").count()).toBe(0);
+    await backupService.import(JSON.stringify({ ...envelope, tables: { ...envelope.tables, pairHistory: JSON.parse(await backupService.export()).tables.pairHistory } }));
+    // Archived and raw answers combine: a new mistake ends the run, and new right answers start one.
+    await db.records("decisions").bulkAdd([decision(session, { at: now - 2000, loss: 1 }), decision(session, { at: now - 1000, loss: 0 })]);
+    expect(await engine.pairStreaks(table.id, 5, [pair], 10)).toEqual([1]);
+  });
+  it("archives a partial run so new right answers carry it on", async () => {
+    const now = Date.now(); vi.spyOn(Date, "now").mockReturnValue(now);
+    const { session } = await setup();
+    const old = now - 92 * 86_400_000;
+    await db.records("decisions").bulkAdd([
+      decision(session, { at: old, loss: 2 }), ...Array.from({ length: 3 }, (_, i) => decision(session, { at: old + 1000 * (i + 1), loss: 0 })),
+    ]);
+    const engine = new StatsEngine(async () => game);
+    await rollupDecisions("America/New_York", (id, coins) => engine.game(id, coins), now);
+    // A second rollup merges into the same row, keeping only the newest ten.
+    await db.records("decisions").bulkAdd(Array.from({ length: 12 }, (_, i) => decision(session, { at: old + 10_000 + i, loss: 0 })));
+    await rollupDecisions("America/New_York", (id, coins) => engine.game(id, coins), now);
+    const [row] = await db.records("pairHistory").toArray();
+    expect(row.recent).toHaveLength(10);
+    expect(row.recent[0].at).toBe(old + 10_011);
+    await db.records("decisions").bulkAdd([decision(session, { at: now - 1000, loss: 0 })]);
+    // Runs are read up to the Weakness Trainer's 10; the archive keeps enough for that.
+    expect(await engine.pairStreaks(table.id, 5, [{ correct: "PAIR_A", confusedWith: "DRAW5" }], 10)).toEqual([10]);
+    expect(await engine.pairStreaks(table.id, 5, [{ correct: "PAIR_A", confusedWith: "DRAW5" }], 5)).toEqual([5]);
+  });
   it("records a prepared backup as exported only when asked, with the count of decisions it holds", async () => {
     const { session } = await setup();
     await db.records("decisions").bulkAdd([decision(session), decision(session), decision(session)]);
@@ -267,7 +321,7 @@ describe("statistics worker and local service", () => {
     const upgraded = new LocalDatabase(name);
     try {
       await upgraded.open();
-      expect(upgraded.verno).toBe(7);
+      expect(upgraded.verno).toBe(8);
       expect(await upgraded.records("decisions").get(row.id)).toEqual(row);
       expect(await upgraded.records("decisions").where("paytableId").equals(table.id).count()).toBe(1);
     } finally { upgraded.close(); await upgraded.delete(); }

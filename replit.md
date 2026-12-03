@@ -500,9 +500,11 @@ R3 — why one hold beats another:
 
 ## Adaptive training, round A (docs/15-ADAPTIVE-TRAINING-PLAN.md)
 
-- Route `#/train` (`pages/TrainPage.tsx`): machine picker (its game and pay table), Today's review, Weakness Trainer,
-  Close Calls (slider 0.01–0.50 credits per coin, default 0.10), your cards, and the daily cap (5–500, default 50,
-  `profile.prefs.dailyReviewCap`). Round B adds the Strategy Ladder and Pay Table Switcher (see below).
+- Route `#/train` (`pages/TrainPage.tsx`): machine picker (its game and pay table), "Review or Weakness Trainer?",
+  Today's review, Weakness Trainer, Close Calls (slider 0.01–0.50 credits per coin, default 0.10), and your cards.
+  Round B adds the Strategy Ladder and Pay Table Switcher (see below). **Today's review and the Weakness Trainer were
+  reworked later: see "Today's review and the Weakness Trainer" below; the review and mix notes here are the
+  original design.**
 - Cards = `categoryMastery` rows, one per (family, best-hold category). `services/play.ts` updates the card of every
   first decision inside the decision's transaction (`recordAnswer`): Beta(1,1) counts, EV lost per coin, and FSRS v4.5
   (default weights, 90% recall; Good when right, Again when wrong). A due or new card is scheduled; a right answer
@@ -600,6 +602,39 @@ R3 — why one hold beats another:
   browser don't skew its measurement. If an `e2e` test fails, it is reported as "did not run"; run it alone with
   `pnpm --filter @perfect-draw/web exec playwright test --project=timing --no-deps` (without `--no-deps`, Playwright
   runs the whole `e2e` project first). The visual and offline configs declare their own single project.
+
+## Today's review and the Weakness Trainer (docs/21-REVIEW-AND-WEAKNESS.md)
+
+- **Two jobs.** Today's review keeps every hold you've played fresh (cards on their FSRS schedules). The Weakness
+  Trainer fixes particular costly mistakes (confusion pairs). The Train page says so in "Review or Weakness Trainer?";
+  the doc has a side-by-side table.
+- **Review = a set number of hands** (`prefs.reviewLength`, default 50, 10–200; "Another round" adds more). State is
+  in `training.review`; the pure logic is in `training/core.ts`:
+  - **Each hand:** a miss from this session 3 hands later (twice at most), then due cards (costliest first, once
+    each), then 15% ordinary hands and the rest split between the card coming due soonest and holds had fewer than 5
+    times (weighted by `meanGap × √frequency`).
+  - **Schedules:** early right answers don't move a schedule.
+  - **The session note** says why each hand was dealt, never which hold is best.
+  - **No longer used:** `prefs.dailyReviewCap` and `training.keepGoing` (kept for parsing).
+- **Worker:** `labelCatalog(paytableId, coins)` (each best-hold category's frequency and mean gap per coin; replaces
+  `trainableLabels` for review), `pairStreaks(paytableId, coins, pairs, limit)` (a pair's run of right first
+  answers on its own hands, raw history plus `pairHistory`) and `pairHits(paytableId, coins, canonicalHandId, pairs)`
+  (which pairs a dealt hand belongs to, by the same rule).
+- **Retention:** archiving decisions also writes `pairHistory` (Dexie v8; the newest 10 first answers per table, bet,
+  analysis and canonical best/runner-up), so a fixed pair stays fixed. It's in backups.
+- **Weakness Trainer:**
+  - **Targets:** the top 5 costly pairs, leaving out fixed pairs (10 right in a row on their hands), graduated cards
+    and quiet-session categories. Candidates are read 15 at a time until five unfixed ones are found.
+  - **In a session:** each target's run is kept (`targets[].streak`). Every hand of a pair updates its run, however it
+    was dealt (`pendingPairs`, set on deal). Saved runs are brought up to date from history on every deal and before
+    each first answer, so answers in other sessions count (a paused trainer can't "fix" a pair history doesn't); a
+    pair leaves at 10
+    (`training.fixed`), and targets are re-read every 25 hands (`targetsAt`).
+  - **Mix:** 70% targets, 10% due cards, 20% ordinary hands.
+- **Plumbing:** `trainingService.nextDeal` returns `{ target, review?, weakness? }`, and `services/play.ts` records them
+  on deal and on the first answer.
+- **Tests:** `tests/training-core.test.ts`, `tests/training-services.test.ts`, `tests/training-tables.test.ts`,
+  `e2e/train.spec.ts`.
 
 ## Context analysis and the AI coach (docs/19-CONTEXT-ANALYSIS-PLAN.md)
 

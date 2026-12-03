@@ -1,0 +1,139 @@
+# Today's review and the Weakness Trainer
+
+Status: **built**. This replaces Today's review in `15-ADAPTIVE-TRAINING-PLAN.md` (A2) and changes the Weakness Trainer
+(A3): what it targets, when a target leaves, and its mix.
+
+## Why it changed
+
+Today's review used to deal only the cards that were due, one hand each, under a daily cap of 50. On a first try that
+was often a single hand. A card is a hold type (9/6 Jacks or Better has 99), a right answer sends it away for 4 days
+or more, and cards exist only for holds you've played. A simulation on 9/6 Jacks or Better found:
+- **200 hands a day:** 1–25 cards due a day.
+- **500 hands a day:** 6–32 cards due a day.
+
+So the cap was almost never reached, and the review was too short to be worth starting. A missed hand ended the
+session, since it came back only after 10 minutes. Hold types you'd never been dealt never came up at all.
+
+The Weakness Trainer had other problems:
+- its targets were chosen at the start and never changed;
+- a target left only when its whole hold type was mastered (30+ hands, in any context);
+- 20% of its hands were due cards, the review's job.
+
+## The two trainers, side by side
+
+| | Today's review | Weakness Trainer |
+|---|---|---|
+| **Job** | Keep every hold you've played fresh (retention and coverage) | Fix the particular mistakes that cost you most |
+| **Unit** | A card: one hold type (`categoryMastery`), on its own FSRS schedule | A confusion pair: the right hold and the hold you chose instead |
+| **Picks hands by** | The schedule: due first, then coming due, then rarely seen | Your costliest pairs on this table (Statistics, recency-weighted) |
+| **Hands dealt** | Due → misses again → coming due / rarely seen / ordinary | 70% a pair's hands (where the wrong hold looks right), 10% due cards, 20% ordinary hands |
+| **Length** | Set (default 50, 10–200), then "Another round" | Open-ended |
+| **Something leaves when** | It's answered right (FSRS spaces it out: days, then weeks) | A pair: 10 of its hands right in a row |
+| **When to use** | Once a day | After the review, as long as you like |
+
+The overlap is deliberate but small. The review doesn't aim at weaknesses: it never fills with "your weakest holds",
+because that would make it a second, worse Weakness Trainer. The Weakness Trainer keeps a small share of due cards (10%)
+so a long session still keeps them moving.
+
+## Today's review (`training/core.ts`: `reviewPick`, `reviewDealt`, `reviewAnswer`)
+
+- **A session** is a Rapid Drill session with `training = { kind: "review", review: ReviewState }`. Its length is
+  `profile.prefs.reviewLength` (default 50, 10–200). When a session runs out, **Another round**
+  (`trainingService.anotherRound`) adds that many again.
+- **Each hand, in order:**
+  1. **A miss from this session**, `RETRY_AFTER` (3) hands after it, at most `MAX_RETRIES` (2) times. After that its
+     card is due again in 10 minutes by FSRS. A miss on any hand counts, by that hand's best hold.
+  2. **A due card**, costliest first (mistake rate × EV lost per mistake), each once per session.
+  3. **Otherwise:**
+     - `ORDINARY_SHARE` (15%): an ordinary deal.
+     - **The rest, half and half:** the card coming due soonest, or a rarely seen hold. "Rarely seen" means a category
+       the table deals with fewer than `RARE_HANDS` (5) hands, picked at random weighted by
+       `meanGap × √frequency`: costly when it comes, and not so rare it hardly matters. Each half stands in when the
+       other has none.
+- **Schedules.** Early hands follow `applyAnswer` like any other hand: a right answer before a card is due only adds to
+  its counts, and a miss is a lapse (due in 10 minutes). So filling a session never pushes a schedule back.
+  A hold never seen before gets its first card.
+- **Strict deals.** Every hand dealt for a category is `strict`: the category or an error, never an unrelated hand.
+  Ordinary hands ask for no category.
+- **What the table deals.** The worker's `labelCatalog(paytableId, coins)` lists each category that is a best hold on
+  the table at its bet. Each entry has its share of deals (`frequency`) and its mean gap between the best and
+  second-best hold, per coin (`meanGap`). Only those are reviewed, and categories hidden by an open quiet session are
+  left out.
+- **The session note** shows "Hand n of N", why this hand was dealt (due, a retry, coming due, rarely seen,
+  ordinary) and the due cards left. It never names the best hold before you answer; the old note did, which gave the
+  answer away. At the end it shows a summary and Another round.
+- **The Train page** shows:
+  - the due count;
+  - how many are due later today and later this week;
+  - how many holds you've had fewer than 5 times;
+  - "Start review (N hands)" and "Hands per review".
+- **Older data.** `prefs.dailyReviewCap` and `training.keepGoing` are no longer used. They're kept in the schemas so
+  older data parses. A review session from before has no `review` state and starts one on its next hand.
+
+## Weakness Trainer (`training/core.ts`: `weaknessPick`, `weaknessAnswer`; `services/training.ts`)
+
+- **Targets** (`trainingService.weaknessTargets`): Statistics' confusion pairs by recency-weighted EV lost (a 14-day
+  half-life), at most five. Candidates are read costliest first, 15 runs at a time, until five unfixed pairs are found
+  or the list runs out (fixing the costliest pairs brings on the next ones). Left out:
+  - pairs you've fixed;
+  - categories whose card has graduated (under 2% mistakes over 30+ hands);
+  - categories answered in an open quiet session.
+- **A pair's run** (`StatsEngine.pairStreaks`): first answers on this table at this bet (any session, however the hand
+  was dealt; never a correction), newest first, on the pair's own hands: by the hand's canonical analysis, the right
+  hold is best and the other is the runner-up. Where no deal on the table has that runner-up, it uses every hand with
+  that best hold. Right answers in a row count; any mistake on one ends the run. `PAIR_FIXED_STREAK` (10) in a row
+  means fixed.
+- **Through history retention:** raw decisions older than 90 days are archived into `dailyAggregates` and deleted
+  (`services/retention.ts`). In the same transaction each archived first answer goes into `pairHistory`: one row per
+  table, bet, analysis and canonical (best hold, runner-up), keeping its newest `PAIR_HISTORY_KEEP` (10) answers
+  (`{at, ok}`, newest first). `pairStreaks` reads these with the raw decisions, so archiving never resets a run (a
+  pair's newest 10 answers are always among its groups' newest 10). `pairHistory` is in backups (a backup from before
+  it existed restores it empty) and the IndexedDB schema is version 8.
+- **In a session:**
+  - Each deal records every target the hand belongs to (`training.pendingPairs`, from the worker's `pairHits`: the same
+    canonical rule as `pairStreaks`), whether it was dealt for a target, as a due card or as an ordinary hand. Its first
+    answer extends each of those runs or resets them (`weaknessAnswer`). `training.pendingTarget` still records which
+    target the deal was for.
+  - **Runs follow history, across sessions.** A session's saved runs (`targets[].streak`) can go out of date while it's
+    paused: history counts first answers from every session. So each deal first brings every target's run up to date
+    (`trainingService.currentRuns`, `reconcileTargets`; a pair history shows as fixed leaves then), and each first
+    answer starts from its pairs' runs as history has them just before it (`pairStreaks` before the answer's
+    transaction), which covers a hand dealt before a pause and answered after. The live state and a re-read from
+    history always agree.
+  - `pairStreaks` reads newest first and stops once every run is settled (raw decisions by `createdAt`, then the
+    archive), so these reads stay quick with a long history.
+  - At 10 the pair leaves the list at once and is listed under "Fixed this session" (`training.fixed`).
+  - Every `TARGETS_REFRESH_HANDS` (25) hands the targets are re-read (`training.targetsAt`): fixed pairs leave, and
+    new costly ones join.
+- **Mix:** 70% a target (chosen by weight), 10% a due card, 20% an ordinary hand. The ordinary share went up from 10%,
+  so you're still recognizing holds among normal deals rather than learning the pattern of a drill.
+
+## Plumbing
+
+- `trainingService.nextDeal(session, coins, random)` returns a `TrainingDeal`:
+  - `target`: what the engine deals;
+  - `review`: the pick and the state it came from;
+  - `weakness`: the targets as of this deal (re-read, or their runs brought up to date), the target index, pairs
+    history showed as fixed, and `refreshedAt` when they were re-read.
+- `services/play.ts` records these inside the deal's transaction (`reviewDealt`, `pendingTarget`, `pendingPairs`,
+  `targets`), and
+  updates them inside the first answer's transaction (`reviewAnswer`, `weaknessAnswer`), alongside the card.
+
+## Tests
+
+- `tests/training-core.test.ts`:
+  - the review's order, fill and weighting;
+  - misses coming back, retries, and the session's end;
+  - the Weakness Trainer's mix and runs.
+- `tests/training-services.test.ts`:
+  - a whole review session, and an older session without review state;
+  - table scope;
+  - a pair fixed mid-session and the 25-hand re-read;
+  - a miss on a pair's hand dealt as an ordinary hand ends its run, and right answers on such hands count;
+  - with the real 9/6 Jacks analysis: a miss in another session ends a paused trainer's run, paused between hands or
+    with a hand already dealt, and the live run then fixes the pair at the same answer history does; a pair fixed in
+    another session leaves on the next deal;
+  - fixed pairs left out of the targets, and reading past 15 fixed pairs to find unfixed ones.
+- `tests/training-tables.test.ts`: the catalog, pair runs and `pairHits` on the real NSUD analysis.
+- `tests/statistics.test.ts`: pair runs kept through retention, in backups, and combined with new answers.
+- `e2e/train.spec.ts`: the Train page explainer, a 10-hand review with Another round, and runs on the Weakness Trainer.

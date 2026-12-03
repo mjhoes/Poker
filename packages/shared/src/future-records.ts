@@ -110,3 +110,20 @@ export const dailyAggregateSchema = z.object({
   if (row.denominationCents !== undefined) keyParts.push(row.denominationCents);
   if (row.bucketKey !== JSON.stringify(keyParts)) issue("Invalid aggregate bucket key.");
 });
+
+/**
+ * The Weakness Trainer's memory of first answers that history retention has archived: one row per table, bet, analysis
+ * and canonical (best hold, runner-up) pair, with its newest first answers (newest first). A confusion pair's run of
+ * right answers reads these with the raw decisions, so archiving history never resets it.
+ */
+export const pairHistorySchema = z.object({
+  id: z.string().min(1).max(800), updatedAt: timestamp, deletedAt: timestamp.nullable().default(null),
+  paytableId: hash, analysisKey: hash, coins: z.number().int().min(1).max(5),
+  bestLabel: z.string().min(1).max(250), secondLabel: z.string().min(1).max(250),
+  recent: z.array(z.object({ at: timestamp, ok: z.boolean() })).max(50),
+}).superRefine((row, ctx) => {
+  if (row.id !== pairHistoryId(row)) ctx.addIssue({ code: "custom", message: "Invalid pair history key." });
+  if (row.recent.some((entry, i) => i > 0 && entry.at > row.recent[i - 1].at)) ctx.addIssue({ code: "custom", message: "Pair history must be newest first." });
+});
+export const pairHistoryId = (row: { paytableId: string; coins: number; analysisKey: string; bestLabel: string; secondLabel: string }) =>
+  JSON.stringify([row.paytableId, row.coins, row.analysisKey, row.bestLabel, row.secondLabel]);

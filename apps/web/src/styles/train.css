@@ -39,3 +39,7 @@
 .switcher-compare li.is-wrong { border-left-color: var(--danger); }
 .switcher-compare li span { color: var(--muted); }
 @media (max-width: 960px) { .train-grid { grid-template-columns: 1fr; } }
+.training-note .training-fixed { display: block; margin-top: 4px; color: var(--success, #2f6b45); }
+.train-which { margin-bottom: 16px; }
+.train-which ul { display: grid; gap: 6px; margin: 8px 0 0; padding-left: 18px; font-size: var(--text-sm); line-height: 1.5; }
+.train-counts { font-size: var(--text-xs); }

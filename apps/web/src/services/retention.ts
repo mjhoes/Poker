@@ -1,10 +1,18 @@
 import { aggregateStatistics, gradeDecision, localDay } from "@perfect-draw/engine";
 import type { GameAnalysis, StatsObservation } from "@perfect-draw/engine";
-import { decisionSchema, newId, recordSchemas, sessionSchema } from "@perfect-draw/shared";
+import { decisionSchema, newId, pairHistoryId, recordSchemas, sessionSchema } from "@perfect-draw/shared";
 import type { Records } from "@perfect-draw/shared";
 import { db, live, stamp } from "../data/db";
 
 export const RAW_DECISION_RETENTION_DAYS = 90;
+/**
+ * First answers kept per (table, bet, analysis, canonical best hold, runner-up) when raw history is archived: enough for
+ * any confusion pair's run of right answers up to the Weakness Trainer's PAIR_FIXED_STREAK (the newest N of a union of
+ * groups are among each group's newest N).
+ */
+export const PAIR_HISTORY_KEEP = 10;
+type PairEntry = { at: number; ok: boolean };
+const newestFirst = (entries: PairEntry[]) => entries.sort((a, b) => b.at - a.at).slice(0, PAIR_HISTORY_KEEP);
 export async function countDecisions() {
   return db.transaction("r", [db.records("decisions"), db.records("dailyAggregates")], async () => {
     const [raw, archived] = await Promise.all([db.records("decisions").count(), db.records("dailyAggregates").toArray()]);
@@ -28,6 +36,7 @@ export async function rollupDecisions(timeZone: string,
     const group = groups.get(key) ?? []; group.push(decision); groups.set(key, group);
   }
   const prepared: Records["dailyAggregates"][] = [];
+  const pairs = new Map<string, Omit<Records["pairHistory"], "id" | "updatedAt" | "deletedAt">>();
   for (const group of groups.values()) {
     const first = group[0], session = sessions.get(first.sessionId)!;
     const { key, analysis } = await resolve(first.paytableId, first.coins);
@@ -36,6 +45,11 @@ export async function rollupDecisions(timeZone: string,
     const observations: StatsObservation[] = group.map(decision => {
       const canonical = analysis.perHand.get(decision.canonicalHandId);
       if (!canonical) throw new Error("Historical canonical hand is missing; raw history has been retained.");
+      if (!decision.isCorrection && (decision.attemptIndex ?? 0) === 0) {
+        const pair = { paytableId: decision.paytableId, coins: decision.coins, analysisKey: key, bestLabel: canonical.bestLabel, secondLabel: canonical.secondLabel };
+        const id = pairHistoryId(pair), entry = pairs.get(id) ?? { ...pair, recent: [] };
+        entry.recent.push({ at: decision.createdAt, ok: decision.evLoss <= 1e-9 }); pairs.set(id, entry);
+      }
       const bucket = JSON.stringify([localDay(decision.createdAt, timeZone), canonical.bestLabel, decision.chosenLabel]);
       const range = ranges.get(bucket);
       ranges.set(bucket, { firstAt: Math.min(range?.firstAt ?? decision.createdAt, decision.createdAt), lastAt: Math.max(range?.lastAt ?? decision.createdAt, decision.createdAt) });
@@ -50,7 +64,7 @@ export async function rollupDecisions(timeZone: string,
       }));
     }
   }
-  await db.transaction("rw", [db.records("dailyAggregates"), db.records("decisions"), db.records("sessions")], async () => {
+  await db.transaction("rw", [db.records("dailyAggregates"), db.records("decisions"), db.records("sessions"), db.records("pairHistory")], async () => {
     const current = await db.records("decisions").bulkGet(raw.map(row => row.id));
     if (current.some((row, i) => JSON.stringify(row) !== JSON.stringify(raw[i]))) throw new Error("History changed during retention; retry. No records were deleted.");
     for (const id of new Set(raw.map(row => row.sessionId))) {
@@ -70,6 +84,12 @@ export async function rollupDecisions(timeZone: string,
         for (const field of ["n", "errors", "evLostTotal", "weightedN", "weightedErrors", "weightedEvLost", "excludedCorrections"] as const) combined[field] += previous[field];
         await db.records("dailyAggregates").put(recordSchemas.dailyAggregates.parse(combined));
       }
+    }
+    // The Weakness Trainer's pair runs survive archiving: each pair group keeps its newest first answers.
+    for (const [id, pair] of pairs) {
+      const previous = await db.records("pairHistory").get(id);
+      const recent = newestFirst([...pair.recent, ...(previous && live(previous) ? previous.recent : [])]);
+      await db.records("pairHistory").put(recordSchemas.pairHistory.parse({ ...pair, id, ...stamp(), recent }));
     }
     await db.records("decisions").bulkDelete(raw.map(row => row.id));
   });

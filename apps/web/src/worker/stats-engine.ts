@@ -11,6 +11,8 @@ import type { StatsQuery, StatsReportView } from "@perfect-draw/shared";
 import { db, live, requireRecord } from "../data/db";
 import { bestHoldDiffers } from "./strategy-difference";
 
+type PairTarget = { correct: string; confusedWith: string };
+
 /** Derived short-coin analyses need no strategy induction or incompatible asset-schema changes. */
 export class StatsEngine {
   private readonly games = new Map<string, GameAnalysis>();
@@ -124,6 +126,91 @@ export class StatsEngine {
       this.bestLabels.set(key, labels);
     }
     return labels;
+  }
+  private readonly catalogs = new Map<string, { label: string; frequency: number; meanGap: number }[]>();
+  /**
+   * Today's review: each category that is a best hold on this table at this bet, how often (its share of all deals),
+   * and what a mistake on it costs on average (the gap to the second-best hold, credits per coin bet).
+   */
+  async labelCatalog(paytableId: string, coins: number) {
+    const { key, analysis } = await this.game(paytableId, coins);
+    let catalog = this.catalogs.get(key);
+    if (!catalog) {
+      const rows = new Map<string, { weight: number; gap: number }>();
+      let total = 0;
+      for (const row of analysis.perHand.values()) {
+        const entry = rows.get(row.bestLabel) ?? { weight: 0, gap: 0 };
+        entry.weight += row.weight; entry.gap += row.weight * Math.max(0, row.ev - row.secondEv);
+        rows.set(row.bestLabel, entry); total += row.weight;
+      }
+      catalog = [...rows].map(([label, entry]) => ({ label, frequency: entry.weight / total, meanGap: entry.gap / entry.weight / coins }))
+        .sort((a, b) => a.label.localeCompare(b.label));
+      this.catalogs.set(key, catalog);
+    }
+    return catalog;
+  }
+  private readonly pairHandsCache = new Map<string, boolean>();
+  /**
+   * Which hands belong to a confusion pair (right hold, the hold chosen instead), by their canonical analysis: those
+   * where that hold is best and the other is the runner-up, or, where the table has no such deal, any hand where that
+   * hold is best. Labels match exactly or by their base before "|".
+   */
+  private async pairMatcher(paytableId: string, coins: number) {
+    const { key, analysis } = await this.game(paytableId, coins);
+    const matches = (label: string, target: string) => label === target || label.split("|")[0] === target;
+    const pairHands = (pair: PairTarget) => {
+      const cacheKey = JSON.stringify([key, pair.correct, pair.confusedWith]);
+      let found = this.pairHandsCache.get(cacheKey);
+      if (found === undefined) {
+        found = false;
+        for (const row of analysis.perHand.values()) if (matches(row.bestLabel, pair.correct) && matches(row.secondLabel, pair.confusedWith)) { found = true; break; }
+        this.pairHandsCache.set(cacheKey, found);
+      }
+      return found;
+    };
+    return {
+      key, analysis,
+      /** A hand with these canonical labels is one of the pair's hands. */
+      eligible: (labels: { bestLabel: string; secondLabel: string }, pair: PairTarget) =>
+        matches(labels.bestLabel, pair.correct) && (!pairHands(pair) || matches(labels.secondLabel, pair.confusedWith)),
+    };
+  }
+  /**
+   * The Weakness Trainer: for each confusion pair, how many of its hands in a row you've answered right, newest first,
+   * up to `limit`. Counts every first answer on this table at this bet (any session, any reason it was dealt; never a
+   * correction), from raw history and the first answers retention archived (pairHistory). Any mistake ends the run.
+   */
+  async pairStreaks(paytableId: string, coins: number, pairs: PairTarget[], limit: number) {
+    const { key, analysis, eligible } = await this.pairMatcher(paytableId, coins);
+    const streaks = pairs.map(() => 0), open = new Set(pairs.map((_, index) => index));
+    const take = (labels: { bestLabel: string; secondLabel: string }, ok: boolean) => {
+      for (const index of [...open]) {
+        if (!eligible(labels, pairs[index])) continue;
+        if (!ok || ++streaks[index] >= limit) open.delete(index);
+      }
+    };
+    // Newest first, stopping once every run is settled. Retention deletes every raw decision it archives, so raw
+    // history is all newer than pairHistory: the archive carries on where raw history ends.
+    await db.transaction("r", [db.records("decisions"), db.records("pairHistory")], async () => {
+      if (open.size) await db.records("decisions").orderBy("createdAt").reverse().until(() => !open.size, true).each(row => {
+        if (row.paytableId !== paytableId || !live(row) || row.coins !== coins || row.analysisKey !== key || row.isCorrection || (row.attemptIndex ?? 0) !== 0) return;
+        const labels = analysis.perHand.get(row.canonicalHandId);
+        if (labels) take(labels, row.evLoss <= 1e-9);
+      });
+      if (!open.size) return;
+      const archived: { at: number; ok: boolean; labels: { bestLabel: string; secondLabel: string } }[] = [];
+      for (const row of await db.records("pairHistory").where("paytableId").equals(paytableId).toArray()) {
+        if (live(row) && row.coins === coins && row.analysisKey === key) for (const entry of row.recent) archived.push({ ...entry, labels: row });
+      }
+      for (const answer of archived.sort((a, b) => b.at - a.at)) { if (!open.size) break; take(answer.labels, answer.ok); }
+    });
+    return streaks;
+  }
+  /** Which of these confusion pairs a hand (by its canonical id) belongs to: its first answer updates each one's run. */
+  async pairHits(paytableId: string, coins: number, canonicalHandId: number, pairs: PairTarget[]) {
+    const { analysis, eligible } = await this.pairMatcher(paytableId, coins);
+    const labels = analysis.perHand.get(canonicalHandId);
+    return pairs.map(pair => !!labels && eligible(labels, pair));
   }
   /**
    * A hand for adaptive training: the target's confused pair, else its categories, else any real hand, always within

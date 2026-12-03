@@ -1,16 +1,14 @@
 import { useEffect, useState } from "react";
 import { liveQuery } from "dexie";
-import { profileSchema } from "@perfect-draw/shared";
-import { db } from "../data/db";
 import { trainingService } from "../services/training";
 import type { Card } from "./core";
 import type { TrainingTable } from "../services/training";
 import type { LadderChart, LadderTier } from "../worker/engine-api";
 import { errorMessage } from "../hooks/useActionRunner";
 
-/** Review cards, today's review on a table, and the daily cap, kept current as you play. */
-export function useReview(table: TrainingTable | null, keepGoing = false) {
-  const [value, setValue] = useState<{ cards: Card[]; queue: Awaited<ReturnType<typeof trainingService.queue>>; cap: number; version: string } | null>(null);
+/** Review cards and today's review on a table (with the review's length), kept current as you play. */
+export function useReview(table: TrainingTable | null) {
+  const [value, setValue] = useState<{ cards: Card[]; queue: Awaited<ReturnType<typeof trainingService.queue>>; version: string } | null>(null);
   // Cards come due as time passes without any write: ask again every minute.
   const [tick, setTick] = useState(0);
   useEffect(() => {
@@ -20,14 +18,14 @@ export function useReview(table: TrainingTable | null, keepGoing = false) {
   useEffect(() => {
     if (!table) { setValue(null); return; }
     const subscription = liveQuery(async () => {
-      const [cards, queue, profile] = await Promise.all([trainingService.cards(), trainingService.queue(table, keepGoing), db.records("profile").get("local")]);
+      const [cards, queue] = await Promise.all([trainingService.cards(), trainingService.queue(table)]);
       const mine = cards.filter(card => card.familyId === table.familyId);
       // Changes when any card is answered or a quiet session closes: what the Weakness Trainer's targets depend on.
       const version = `${mine.reduce((latest, card) => Math.max(latest, card.updatedAt), 0)}:${mine.length}:${[...queue.hidden].sort().join("\t")}`;
-      return { cards: mine, queue, cap: profileSchema.parse(profile).prefs.dailyReviewCap, version };
+      return { cards: mine, queue, version };
     }).subscribe({ next: setValue, error: () => setValue(null) });
     return () => subscription.unsubscribe();
-  }, [table, keepGoing, tick]);
+  }, [table, tick]);
   return value;
 }
 

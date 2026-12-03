@@ -40,6 +40,46 @@ describe("which review cards a table can deal", () => {
   }, 60_000);
 });
 
+describe("today's review and the Weakness Trainer", () => {
+  it("catalogs a table's categories: how often each is the best hold and what a mistake on it costs", async () => {
+    const catalog = await engine.labelCatalog(nsud.id, 5);
+    expect(catalog.map(item => item.label)).toEqual(await engine.trainableLabels(nsud.id, 5));
+    expect(catalog.reduce((sum, item) => sum + item.frequency, 0)).toBeCloseTo(1, 9);
+    expect(catalog.every(item => item.meanGap >= 0 && item.frequency > 0)).toBe(true);
+    expect(catalog.some(item => item.meanGap > 0.1)).toBe(true);
+  }, 60_000);
+  it("counts a confusion pair's run of right answers on its own hands, newest first", async () => {
+    const { key, analysis } = await engine.game(nsud.id, 5);
+    const rows = [...analysis.perHand].filter(([, row]) => row.bestLabel !== row.secondLabel);
+    // A best hold whose runner-up varies: one hand where it's this pair, another of the same best hold where it isn't.
+    const seconds = new Map<string, Set<string>>();
+    for (const [, row] of rows) seconds.set(row.bestLabel, (seconds.get(row.bestLabel) ?? new Set()).add(row.secondLabel));
+    const [pairHand, pairRow] = rows.find(([, row]) => seconds.get(row.bestLabel)!.size > 1)!;
+    const other = rows.find(([, row]) => row.bestLabel === pairRow.bestLabel && row.secondLabel !== pairRow.secondLabel)!;
+    let at = 1;
+    const put = (canonicalHandId: number, mistake: boolean, over: Record<string, unknown> = {}) => db.table("decisions").put({
+      id: crypto.randomUUID(), updatedAt: at, deletedAt: null, paytableId: nsud.id, coins: 5, analysisKey: key, canonicalHandId,
+      evLoss: mistake ? 0.5 : 0, isCorrection: false, attemptIndex: 0, createdAt: at++, ...over,
+    });
+    await put(pairHand, true);
+    for (let index = 0; index < 3; index++) await put(pairHand, false);
+    await put(other[0], true); // the same best hold, but the other hold isn't the runner-up: not this pair's hand
+    await put(pairHand, true, { isCorrection: true, attemptIndex: 1 }); // a correction, not a first answer
+    await put(pairHand, true, { coins: 1 }); // another bet
+    const pair = { correct: pairRow.bestLabel, confusedWith: pairRow.secondLabel };
+    expect(await engine.pairStreaks(nsud.id, 5, [pair], 10)).toEqual([3]);
+    expect(await engine.pairStreaks(nsud.id, 5, [pair], 2)).toEqual([2]);
+    // A pair no deal on this table can show counts every hand with that best hold, so the other hand's mistake ends the run.
+    expect(await engine.pairStreaks(nsud.id, 5, [{ correct: pairRow.bestLabel, confusedWith: "NOT_A_HOLD" }], 10)).toEqual([0]);
+    // A dealt hand belongs to the same pairs, by the same rule: what the live run updates is what the run read counts.
+    const fallback = { correct: pairRow.bestLabel, confusedWith: "NOT_A_HOLD" };
+    expect(await engine.pairHits(nsud.id, 5, pairHand, [pair, fallback])).toEqual([true, true]);
+    expect(await engine.pairHits(nsud.id, 5, other[0], [pair, fallback])).toEqual([false, true]);
+    const unrelated = rows.find(([, row]) => row.bestLabel !== pairRow.bestLabel)!;
+    expect(await engine.pairHits(nsud.id, 5, unrelated[0], [pair, fallback])).toEqual([false, false]);
+  }, 60_000);
+});
+
 describe("Pay Table Switcher deals", () => {
   it("measures how often two tables' best holds differ, and deals hands where they do", async () => {
     const jacks = getLibraryPayTable("jacks-or-better-9-6"), eightFive = getLibraryPayTable("jacks-or-better-8-5");

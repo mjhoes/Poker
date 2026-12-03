@@ -47,6 +47,8 @@ export class LocalDatabase extends Dexie {
     });
     // Saved AI coach reports (docs/19-CONTEXT-ANALYSIS-PLAN.md), newest first per table.
     this.version(7).stores({ coachReports: "id, createdAt, scope.paytableId" });
+    // The Weakness Trainer's archived first answers per confusion pair (docs/21-REVIEW-AND-WEAKNESS.md), kept by retention.
+    this.version(8).stores({ pairHistory: "id, paytableId" });
   }
   records<K extends TableName>(name: K): Table<Records[K], string> { return this.table(name); }
 }

@@ -85,38 +85,152 @@ export const startOfDay = (at: number) => { const date = new Date(at); date.setH
 export type ReviewScope = { available?: ReadonlySet<string>; hidden?: ReadonlySet<string> };
 export const reviewable = (card: Card, scope: ReviewScope) =>
   (!scope.available || scope.available.has(card.label)) && !scope.hidden?.has(card.label);
+/** A game's cards that a table can review now, in review order: most costly first, then the longest overdue. */
+export function dueCards(cards: readonly Card[], familyId: string, now: number, scope: ReviewScope = {}) {
+  return cards.filter(card => card.familyId === familyId && card.deletedAt == null && reviewable(card, scope) && card.dueAt <= now)
+    .sort((a, b) => priority(b) - priority(a) || a.dueAt - b.dueAt || a.label.localeCompare(b.label));
+}
 /**
- * Today's review for one game on one table: cards due now, most costly first (then the longest overdue). `done` =
- * reviews answered today (all games); within the cap it offers the first, past it only with Keep going. `dueToday` also
- * counts cards coming due later today.
+ * What Today's review holds on a table now (docs/21-REVIEW-AND-WEAKNESS.md): the cards due, those due later today and
+ * after today within the week, and the categories the table deals that you've rarely or never had (fewer than RARE_HANDS hands).
  */
-export function reviewQueue(cards: readonly Card[], familyId: string, now: number, cap: number, done: number, keepGoing: boolean, scope: ReviewScope = {}) {
+export function reviewQueue(cards: readonly Card[], familyId: string, now: number, scope: ReviewScope = {}, catalog: readonly LabelInfo[] = []) {
   const mine = cards.filter(card => card.familyId === familyId && card.deletedAt == null && reviewable(card, scope));
-  const due = mine.filter(card => card.dueAt <= now).sort((a, b) => priority(b) - priority(a) || a.dueAt - b.dueAt || a.label.localeCompare(b.label));
-  const capReached = done >= cap;
-  const endOfDay = startOfDay(now) + DAY_MS;
+  const seen = new Map(mine.map(card => [card.label, card]));
   return {
-    due, done, cap, capReached,
-    next: due.length && (keepGoing || !capReached) ? due[0] : null,
-    /** Due now and still within today's cap. */
-    leftToday: Math.min(due.length, Math.max(0, cap - done)),
-    dueToday: mine.filter(card => card.dueAt < endOfDay).length,
+    due: dueCards(cards, familyId, now, scope),
+    dueToday: mine.filter(card => card.dueAt < startOfDay(now) + DAY_MS).length,
+    /** Due after today, within the next week. */
+    comingDue: mine.filter(card => card.dueAt >= startOfDay(now) + DAY_MS && card.dueAt <= now + 7 * DAY_MS).length,
+    rarelySeen: catalog.filter(info => !scope.hidden?.has(info.label) && handsSeen(seen.get(info.label) ?? { alpha: 1, beta: 1 }) < RARE_HANDS).length,
+  };
+}
+
+/* ---------- A review session's hands ---------- */
+/**
+ * A category a table deals: how often it's the best hold (share of all deals) and what a mistake on it costs on
+ * average (the gap between its best and second-best hold, credits per coin bet).
+ */
+export type LabelInfo = { label: string; frequency: number; meanGap: number };
+/** Why a review hand was dealt. */
+export type ReviewReason = "due" | "retry" | "ahead" | "rare" | "ordinary";
+export type ReviewPick = { label: string | null; reason: ReviewReason; tries: number };
+export type ReviewState = {
+  /** Hands in this review (it ends after this many first answers; "Another round" adds more). */
+  length: number; answered: number;
+  /** The hand in play: what it reviews and why. */
+  pending: ReviewPick | null;
+  /** Missed in this session, to deal again RETRY_AFTER hands later (`at` = answers so far when missed). */
+  missed: { label: string; at: number; tries: number }[];
+  /** Categories already dealt in this session for themselves (due, a retry, coming due, rarely seen): each at most once, apart from retries. */
+  dealt: string[];
+  /** Due cards reviewed, and first answers that were mistakes, in this session. */
+  dueReviewed: number; mistakes: number;
+};
+/** A miss comes back this many hands later, up to MAX_RETRIES times; after that, its card is due again in 10 minutes. */
+export const RETRY_AFTER = 3, MAX_RETRIES = 2;
+/** Fewer hands than this and a category counts as rarely seen. */
+export const RARE_HANDS = 5;
+/** Once the due cards are done: this share of hands are ordinary deals; the rest split between coming due and rarely seen. */
+export const ORDINARY_SHARE = 0.15;
+export const newReviewState = (length: number): ReviewState => ({ length, answered: 0, pending: null, missed: [], dealt: [], dueReviewed: 0, mistakes: 0 });
+
+/**
+ * The next review hand, or null once the review's hands are done. In order:
+ * 1. a miss from this session, RETRY_AFTER hands after it;
+ * 2. a due card (most costly first), each once;
+ * 3. otherwise ORDINARY_SHARE an ordinary deal, else (half and half, each standing in when the other has none):
+ *    the card coming due soonest, or a rarely seen category, weighted by meanGap × √frequency (costly when it comes,
+ *    and not so rare it hardly matters).
+ * A hand dealt early, answered right, doesn't move its card's schedule (applyAnswer); a miss reschedules it.
+ * `cards`: the game's cards on this table (reviewable). `catalog`: the categories the table deals.
+ */
+export function reviewPick(state: ReviewState, cards: readonly Card[], catalog: readonly LabelInfo[], now: number, random: () => number): ReviewPick | null {
+  if (state.answered >= state.length) return null;
+  const retry = state.missed.find(miss => state.answered - miss.at >= RETRY_AFTER);
+  if (retry) return { label: retry.label, reason: "retry", tries: retry.tries };
+  const taken = new Set([...state.dealt, ...state.missed.map(miss => miss.label)]);
+  const due = cards.filter(card => card.dueAt <= now && !taken.has(card.label))
+    .sort((a, b) => priority(b) - priority(a) || a.dueAt - b.dueAt || a.label.localeCompare(b.label))[0];
+  if (due) return { label: due.label, reason: "due", tries: 0 };
+  if (random() < ORDINARY_SHARE) return { label: null, reason: "ordinary", tries: 0 };
+  const ahead = cards.filter(card => card.dueAt > now && !taken.has(card.label)).sort((a, b) => a.dueAt - b.dueAt || a.label.localeCompare(b.label))[0];
+  const seen = new Map(cards.map(card => [card.label, card]));
+  const rare = catalog.filter(info => !taken.has(info.label) && handsSeen(seen.get(info.label) ?? { alpha: 1, beta: 1 }) < RARE_HANDS)
+    .map(info => ({ label: info.label, weight: info.meanGap * Math.sqrt(info.frequency) })).filter(item => item.weight > 0);
+  const pickRare = () => {
+    let point = random() * rare.reduce((sum, item) => sum + item.weight, 0);
+    return rare.find(item => (point -= item.weight) < 0) ?? rare[rare.length - 1];
+  };
+  const preferAhead = random() < 0.5;
+  if (ahead && (preferAhead || !rare.length)) return { label: ahead.label, reason: "ahead", tries: 0 };
+  if (rare.length) return { label: pickRare().label, reason: "rare", tries: 0 };
+  return { label: null, reason: "ordinary", tries: 0 };
+}
+/** A review hand was dealt for `pick`. */
+export function reviewDealt(state: ReviewState, pick: ReviewPick): ReviewState {
+  return {
+    ...state, pending: pick,
+    missed: pick.reason === "retry" ? state.missed.filter(miss => miss.label !== pick.label) : state.missed,
+    dealt: pick.label && !state.dealt.includes(pick.label) ? [...state.dealt, pick.label] : state.dealt,
+  };
+}
+/** The first answer to a review hand, whose best hold was `bestLabel`. A miss comes back later in the session. */
+export function reviewAnswer(state: ReviewState, bestLabel: string, correct: boolean): ReviewState {
+  if (!state.pending) return state;
+  const answered = state.answered + 1, tries = state.pending.reason === "retry" ? state.pending.tries + 1 : 1;
+  const again = !correct && tries <= MAX_RETRIES && !state.missed.some(miss => miss.label === bestLabel);
+  return {
+    ...state, answered, pending: null,
+    missed: again ? [...state.missed, { label: bestLabel, at: answered, tries }] : state.missed,
+    dueReviewed: state.dueReviewed + (state.pending.reason === "due" ? 1 : 0),
+    mistakes: state.mistakes + (correct ? 0 : 1),
   };
 }
 
 /* ---------- What each deal trains ---------- */
-export type Target = { bestLabel: string; chosenLabel: string; weight: number };
+/**
+ * A Weakness Trainer target: a confusion pair (the right hold, and the hold you chose instead), what it has cost
+ * (recency-weighted EV lost), and how many of its hands in a row you've now answered right.
+ */
+export type Target = { bestLabel: string; chosenLabel: string; weight: number; streak: number };
 /** What the next hand should be: a category (and optionally the hold it's confused with), a close call, or any hand. */
-export type DealPick = { labels?: string[]; pairs?: { correct: string; confusedWith: string }[]; closeCallMaxGap?: number; reason: "weakness" | "review" | "random" | "close_call" };
-/** The Weakness Trainer's mix (Tech Spec §6): 70% a weakness pair (by weight), 20% a due review card, 10% any real hand. */
+export type DealPick = { labels?: string[]; pairs?: { correct: string; confusedWith: string }[]; closeCallMaxGap?: number; reason: "weakness" | "review" | "random" | "close_call"; target?: number };
+/** A pair is fixed, and leaves the Weakness Trainer, after this many of its hands in a row answered right. */
+export const PAIR_FIXED_STREAK = 10;
+/** The Weakness Trainer re-reads your costliest mistakes every this many hands. */
+export const TARGETS_REFRESH_HANDS = 25;
+/** The Weakness Trainer's mix: 70% a weakness pair (by weight), 10% a due review card, 20% any real hand. */
+export const WEAKNESS_SHARE = 0.7, WEAKNESS_DUE_SHARE = 0.1;
 export function weaknessPick(targets: readonly Target[], due: Card | null, random: () => number): DealPick {
   const roll = random();
   const total = targets.reduce((sum, target) => sum + target.weight, 0);
-  if (roll < 0.7 && targets.length && total > 0) {
+  if (roll < WEAKNESS_SHARE && targets.length && total > 0) {
     let point = random() * total;
-    const target = targets.find(item => (point -= item.weight) < 0) ?? targets[targets.length - 1];
-    return { labels: [target.bestLabel], pairs: [{ correct: target.bestLabel, confusedWith: target.chosenLabel }], reason: "weakness" };
+    let index = targets.findIndex(item => (point -= item.weight) < 0);
+    if (index < 0) index = targets.length - 1;
+    const target = targets[index];
+    return { labels: [target.bestLabel], pairs: [{ correct: target.bestLabel, confusedWith: target.chosenLabel }], reason: "weakness", target: index };
   }
-  if (roll < 0.9 && due) return { labels: [due.label], reason: "review" };
+  if (roll < WEAKNESS_SHARE + WEAKNESS_DUE_SHARE && due) return { labels: [due.label], reason: "review" };
   return { reason: "random" };
+}
+/**
+ * Targets with their runs as history has them now (`streaks[i]` for target i; undefined keeps the saved run). History
+ * counts answers from every session, so a run saved in a paused session can be out of date. A pair history already
+ * shows as fixed leaves the list.
+ */
+export function reconcileTargets(targets: readonly Target[], streaks: readonly (number | undefined)[]): { targets: Target[]; fixed: Target[] } {
+  const updated = targets.map((target, index) => streaks[index] === undefined ? target : { ...target, streak: streaks[index]! });
+  return { targets: updated.filter(target => target.streak < PAIR_FIXED_STREAK), fixed: updated.filter(target => target.streak >= PAIR_FIXED_STREAK) };
+}
+/**
+ * The first answer to a hand that belongs to targets `indices` (every target whose pair the hand is a hand of, however
+ * it was dealt): right adds to each one's run, a mistake resets it. At PAIR_FIXED_STREAK a pair is fixed and leaves the
+ * list. The same rule as the runs read from history, so the next re-read agrees.
+ */
+export function weaknessAnswer(targets: readonly Target[], indices: readonly number[], correct: boolean): { targets: Target[]; fixed: Target[] } {
+  const hit = new Set(indices.filter(index => index >= 0 && index < targets.length));
+  const updated = targets.map((target, index) => hit.has(index) ? { ...target, streak: correct ? target.streak + 1 : 0 } : target);
+  return { targets: updated.filter(target => target.streak < PAIR_FIXED_STREAK), fixed: updated.filter(target => target.streak >= PAIR_FIXED_STREAK) };
 }

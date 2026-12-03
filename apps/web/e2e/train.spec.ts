@@ -17,7 +17,7 @@ async function drillHand(page: Page, best: boolean) {
 }
 const openSession = async (page: Page) => (await readPlayState(page)).sessions.filter(row => row.status !== "closed").sort((a, b) => b.startedAt - a.startedAt)[0];
 
-test("adaptive training: cards from play, today's review to all caught up, the cap, close calls and the weakness trainer", async ({ page }) => {
+test("adaptive training: cards from play, a review of set length with Another round, close calls and the weakness trainer", async ({ page }) => {
   const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
   // Fake time starts at the real time: the engine worker keeps the real clock, and Statistics ignores "future" hands.
   await page.clock.install();
@@ -26,38 +26,56 @@ test("adaptive training: cards from play, today's review to all caught up, the c
   const mistakes = (await readPlayState(page)).decisions.filter(row => row.evLoss > 1e-9).length;
   expect(mistakes).toBeGreaterThan(0);
 
-  // Every hand made or updated a card; mistakes come back in 10 minutes. Only review sessions use the daily cap.
+  // Every hand made or updated a card; mistakes come back in 10 minutes. The page says which trainer is for what.
   await page.getByRole("link", { name: "Train", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Nothing due now" })).toBeVisible({ timeout: 60_000 }); // the first visit builds the table's training data in the engine
-  await expect(page.getByText("0 of 50 reviewed today (all games)")).toBeVisible();
+  const which = page.getByRole("region", { name: "Do the review daily, then the Weakness Trainer if you have time." });
+  await expect(which).toContainText("Today's review keeps everything fresh.");
+  await expect(which).toContainText("The Weakness Trainer fixes particular mistakes.");
+  await expect(page.getByText(/^A review is 50 hands: the cards due now/)).toBeVisible();
   const cards = page.getByRole("table").last().getByRole("row");
   await expect(cards.nth(1)).toBeVisible();
   await expect(page.getByRole("table").last()).toContainText("In 10 min");
 
-  // The cap is adjustable.
-  await page.getByLabel("Reviews a day").fill("20");
+  // A review's length is adjustable.
+  await page.getByLabel("Hands per review").fill("10");
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText("0 of 20 reviewed today (all games)")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Start review (10 hands)" })).toBeVisible();
 
-  // Eleven minutes later the mistakes are due: review them, right this time, until all caught up.
+  // Eleven minutes later the mistakes are due: the review deals them first, then fills its 10 hands.
   await page.clock.fastForward(11 * 60_000);
   await page.reload();
-  const start = page.getByRole("button", { name: /^Start review \(\d+\)$/ });
-  await expect(start).toBeVisible({ timeout: 60_000 }); // a reload starts the engine afresh: it builds the training data again
-  const due = Number((await start.textContent())!.match(/\d+/)![0]);
-  await start.click();
+  const dueHeading = page.getByRole("heading", { name: /^\d+ due now$/ });
+  await expect(dueHeading).toBeVisible({ timeout: 60_000 }); // a reload starts the engine afresh: it builds the training data again
+  const due = Number((await dueHeading.textContent())!.match(/\d+/)![0]);
+  expect(due).toBeLessThanOrEqual(mistakes);
+  await page.getByRole("button", { name: "Start review (10 hands)" }).click();
   const note = page.getByRole("region", { name: "Training plan" });
   await expect(page.locator(".session-eyebrow")).toContainText("Review");
-  await expect(note).toContainText(`${due} left today`);
-  for (let hand = 0; hand < due; hand++) await drillHand(page, true);
-  await expect(note).toContainText("All caught up");
-  await expect(page.getByRole("button", { name: "Deal hand", exact: true })).toBeEnabled();
+  await expect(note).toContainText("Hand 1 of 10");
+  await expect(note).toContainText(`${due} due ${due === 1 ? "card" : "cards"} left`);
+  for (let hand = 0; hand < due; hand++) {
+    await page.getByRole("button", { name: "Deal hand", exact: true }).click();
+    // Why this hand was dealt, never which hold is best.
+    await expect(note).toContainText("A card that's due.");
+    expect((await openSession(page)).training?.review?.pending?.reason).toBe("due");
+    const state = await openSession(page);
+    await chooseMask(page, state.state.analysis!.best.mask);
+    await page.getByRole("button", { name: "Check answer", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Deal hand", exact: true })).toBeEnabled();
+  }
+  await expect(note).toContainText("No due cards left");
+  for (let hand = due; hand < 10; hand++) await drillHand(page, true);
+  await expect(note).toContainText("Review done: 10 hands");
+  await expect(note).toContainText(`${due} due ${due === 1 ? "card" : "cards"} reviewed, 0 misses.`);
   await page.getByRole("button", { name: "Deal hand", exact: true }).click();
-  await expect(page.getByRole("alert")).toContainText("Nothing else is due for review on this table right now.");
+  await expect(page.getByRole("alert")).toContainText("That's this review's 10 hands.");
+  await note.getByRole("button", { name: "Another round (10 hands)" }).click();
+  await drillHand(page, true);
+  await expect(note).toContainText("Hand 12 of 20");
 
   await page.getByRole("link", { name: "Train", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Nothing due now" })).toBeVisible();
-  await expect(page.getByText(`${due} of 20 reviewed today (all games)`)).toBeVisible();
 
   // Close calls: every hand's best two holds are within the slider's gap (0.10 credits per coin × 5 coins).
   await page.getByRole("button", { name: "Start Close Calls" }).click();
@@ -70,12 +88,13 @@ test("adaptive training: cards from play, today's review to all caught up, the c
     await expect(page.getByRole("button", { name: "Deal hand", exact: true })).toBeEnabled();
   }
 
-  // The Weakness Trainer starts from your costliest mistakes on this table.
+  // The Weakness Trainer starts from your costliest mistakes on this table, each with its run of right answers.
   await page.getByRole("link", { name: "Train", exact: true }).click();
-  await expect(page.getByRole("region", { name: "Your costliest mistakes" }).getByRole("listitem").first()).toBeVisible();
+  await expect(page.getByRole("region", { name: "Your costliest mistakes" }).getByRole("listitem").first()).toContainText(/\d+ of 10 in a row/);
   await page.getByRole("button", { name: "Start Weakness Trainer" }).click();
   await expect(page.locator(".session-eyebrow")).toContainText("Weakness Trainer");
   await expect(page.getByRole("region", { name: "Training plan" })).toContainText("Your costliest mistakes");
+  await expect(page.getByRole("region", { name: "Training plan" })).toContainText(/of 10 in a row/);
   await drillHand(page, true);
   expect((await openSession(page)).training?.targets?.length).toBeGreaterThan(0);
   expect(errors).toEqual([]);

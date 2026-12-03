@@ -13,8 +13,11 @@ import { creditState } from "./money";
 import { betForNextDeal } from "./bet";
 import { recordAnswer, trainingService } from "./training";
 import { ladderAnswer, switcherDealt } from "../training/plans";
+import { PAIR_FIXED_STREAK, reviewAnswer, reviewDealt, weaknessAnswer } from "../training/core";
 
 type PlayEngine = Pick<EngineAPI, "prepareRound" | "resolveRound">;
+type PlayPlan = Pick<typeof trainingService, "nextDeal"> & Partial<Pick<typeof trainingService, "pairHits" | "pairStreaks">>;
+const pairsOf = (list: readonly { bestLabel: string; chosenLabel: string }[]) => JSON.stringify(list.map(target => [target.bestLabel, target.chosenLabel]));
 const transactionTables = () => [db.records("sessions"), db.records("wallets"), db.records("walletLedger"), db.records("decisions"), db.records("categoryMastery")];
 const active = (session: Session) => {
   if (session.status !== "active") throw new Error("Resume this session before playing.");
@@ -26,7 +29,7 @@ const safeCents = (value: number) => {
   return value;
 };
 /** Dependency injection is for deterministic tests; production always uses the real worker and training plans. */
-export function createPlayService(getEngine: () => PlayEngine = engineClient, plan: Pick<typeof trainingService, "nextDeal"> = trainingService): PlayService {
+export function createPlayService(getEngine: () => PlayEngine = engineClient, plan: PlayPlan = trainingService): PlayService {
   return {
     async deal(id: string, expectedHandId: string | null) {
       uuid.parse(id); if (expectedHandId !== null) uuid.parse(expectedHandId);
@@ -37,7 +40,8 @@ export function createPlayService(getEngine: () => PlayEngine = engineClient, pl
       // The bet chosen at the table (or the machine's default) is locked for this hand.
       const coins = betForNextDeal(initial);
       // An adaptive-training session asks its plan what the next hand should be (a due card, a weakness, a close call).
-      const target = initial.training ? await plan.nextDeal(initial, coins) : undefined;
+      const planned = initial.training ? await plan.nextDeal(initial, coins) : undefined;
+      const target = planned?.target;
       const lines = initial.mode === "drill" ? 1 : config.lines;
       // A Pay Table Switcher round deals its later hands on another table of the same game.
       const dealOn = target?.paytableId ?? config.paytableId;
@@ -48,6 +52,9 @@ export function createPlayService(getEngine: () => PlayEngine = engineClient, pl
       const drawDecks = drawDecksSchema.parse(prepared.drawDecks);
       if (drawDecks.length !== (initial.mode === "drill" ? 1 : config.lines) ||
         drawDecks.some(deck => deck.some(card => analysis.hand.includes(card)))) throw new Error("The engine returned inconsistent draw decks.");
+      // The Weakness Trainer: every target this hand belongs to, however it was dealt (its first answer updates each run).
+      const weakness = planned?.weakness;
+      const pendingPairs = weakness ? await (plan.pairHits ?? trainingService.pairHits)(dealOn, coins, analysis.hand, weakness.targets) : undefined;
       return db.transaction("rw", transactionTables(), async () => {
         const session = await requireRecord("sessions", id); active(session);
         if (session.state.handId !== expectedHandId) return session; // A concurrent deal already committed.
@@ -65,6 +72,17 @@ export function createPlayService(getEngine: () => PlayEngine = engineClient, pl
         let training = session.training;
         if (training?.ladder && target?.ladder) training = { ...training, ladder: { ...training.ladder, pending: target.ladder.line } };
         if (training?.switcher && target) training = { ...training, switcher: switcherDealt(training.switcher, analysis.hand, !!target.hand) };
+        // A review remembers why this hand was dealt; the Weakness Trainer, which target it practices (and new targets).
+        if (training?.kind === "review" && planned?.review) training = { ...training, review: reviewDealt(training.review ?? planned.review.state, planned.review.pick) };
+        if (training?.kind === "weakness" && weakness) {
+          // The plan read this session's targets; if they changed meanwhile, its indices could name other pairs.
+          if (pairsOf(training.targets ?? []) !== pairsOf(initial.training?.targets ?? [])) throw new Error("The training targets changed while dealing. Deal again.");
+          training = {
+            ...training, targets: weakness.targets, pendingTarget: weakness.target, pendingPairs,
+            fixed: weakness.fixed.length ? [...(training.fixed ?? []), ...weakness.fixed].slice(-50) : training.fixed,
+            ...(weakness.refreshedAt !== undefined ? { targetsAt: weakness.refreshedAt } : {}),
+          };
+        }
         const next = sessionSchema.parse({
           ...session, updatedAt: now, training,
           summary: { ...session.summary, coinInCents: session.summary.coinInCents + bet, netCents: session.summary.netCents - bet },
@@ -97,6 +115,13 @@ export function createPlayService(getEngine: () => PlayEngine = engineClient, pl
       const outcome = initial.mode === "free_play" && !shouldWarn
         ? outcomeSchema.parse(await getEngine().resolveRound(analysis.hand, mask, initial.state.drawDecks, paytableId, coins)) : null;
       if (outcome && outcome.lines.length !== config.lines) throw new Error("Engine line count does not match this machine.");
+      // The Weakness Trainer: the runs of the pairs this hand belongs to as history has them now, before this answer. The
+      // session may have been paused since the deal, and answers in other sessions count too.
+      const hits = initial.training?.kind === "weakness" && initial.state.attempts === 0
+        ? initial.training.pendingPairs ?? (initial.training.pendingTarget != null ? [initial.training.pendingTarget] : []) : [];
+      const hitTargets = hits.map(index => initial.training?.targets?.[index]).filter(target => !!target);
+      const history = hitTargets.length ? await (plan.pairStreaks ?? trainingService.pairStreaks)(paytableId, coins,
+        hitTargets.map(target => ({ correct: target.bestLabel, confusedWith: target.chosenLabel })), PAIR_FIXED_STREAK) : [];
       return db.transaction("rw", transactionTables(), async () => {
         const session = await requireRecord("sessions", id); active(session);
         if (session.state.handId !== handId) throw new Error("This hand is no longer current.");
@@ -123,6 +148,16 @@ export function createPlayService(getEngine: () => PlayEngine = engineClient, pl
           if (attempts === 0) await recordAnswer({ familyId: analysis.familyId, label: grade.bestLabel, correct: grade.correct, evLossPerCoin: grade.evLoss / coins, at: submittedAt });
           // The Strategy Ladder climbs on first answers to its newest line.
           if (attempts === 0 && training?.ladder) training = { ...training, ladder: ladderAnswer(training.ladder, grade.correct, submittedAt) };
+          // A review counts the hand and brings a miss back later. The Weakness Trainer extends or resets the run of every
+          // target this hand belongs to, targeted or not (a hand dealt before pendingPairs existed: its target only).
+          if (attempts === 0 && training?.review) training = { ...training, review: reviewAnswer(training.review, grade.bestLabel, grade.correct) };
+          if (attempts === 0 && training?.kind === "weakness") {
+            if (pairsOf(training.targets ?? []) !== pairsOf(initial.training?.targets ?? [])) throw new Error("The training targets changed. Submit again.");
+            const known = new Map(hits.filter(index => training!.targets?.[index]).map((index, at) => [index, history[at]]));
+            const current = (training.targets ?? []).map((target, index) => known.get(index) === undefined ? target : { ...target, streak: known.get(index)! });
+            const { targets, fixed } = weaknessAnswer(current, hits, grade.correct);
+            training = { ...training, targets, pendingTarget: null, pendingPairs: [], fixed: fixed.length ? [...(training.fixed ?? []), ...fixed].slice(-50) : training.fixed };
+          }
           attempts++;
         }
         if (shouldWarn) {

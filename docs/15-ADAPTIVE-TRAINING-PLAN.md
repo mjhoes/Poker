@@ -4,6 +4,10 @@ Spec: F4.3–F4.7 in `02-PRODUCT-SPEC.md`; Tech Spec §6 (weakness, mix) and §3
 Status: **Round A done** (mastery, spaced repetition, Weakness Trainer, Close Calls). Round B (Strategy Ladder and Pay
 Table Switcher): `16-ADAPTIVE-TRAINING-ROUND-B.md`.
 
+**Superseded in part by `21-REVIEW-AND-WEAKNESS.md`:** Today's review (A2) is now a set number of hands, not due cards
+under a daily cap. The Weakness Trainer (A3) re-reads its targets every 25 hands, drops a pair after 10 of its hands
+right in a row, and mixes 70/10/20. The sections below describe the original design.
+
 Goal: spend practice where mistakes cost the most, and keep what you've learned from fading.
 
 ## Decisions (from the owner)
