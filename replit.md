@@ -617,12 +617,16 @@ R3 — why one hold beats another:
   - **The session note** says why each hand was dealt, never which hold is best.
   - **No longer used:** `prefs.dailyReviewCap` and `training.keepGoing` (kept for parsing).
 - **Worker:** `labelCatalog(paytableId, coins)` (each best-hold category's frequency and mean gap per coin; replaces
-  `trainableLabels` for review) and `pairStreaks(paytableId, coins, pairs, limit)` (a pair's run of right first
-  answers on its own hands).
+  `trainableLabels` for review), `pairStreaks(paytableId, coins, pairs, limit)` (a pair's run of right first
+  answers on its own hands, raw history plus `pairHistory`) and `pairHits(paytableId, coins, canonicalHandId, pairs)`
+  (which pairs a dealt hand belongs to, by the same rule).
+- **Retention:** archiving decisions also writes `pairHistory` (Dexie v8; the newest 10 first answers per table, bet,
+  analysis and canonical best/runner-up), so a fixed pair stays fixed. It's in backups.
 - **Weakness Trainer:**
   - **Targets:** the top 5 costly pairs, leaving out fixed pairs (10 right in a row on their hands), graduated cards
-    and quiet-session categories.
-  - **In a session:** each target's run is kept (`targets[].streak`, `pendingTarget`); a pair leaves at 10
+    and quiet-session categories. Candidates are read 15 at a time until five unfixed ones are found.
+  - **In a session:** each target's run is kept (`targets[].streak`). Every hand of a pair updates its run, however it
+    was dealt (`pendingPairs`, set on deal); a pair leaves at 10
     (`training.fixed`), and targets are re-read every 25 hands (`targetsAt`).
   - **Mix:** 70% targets, 10% due cards, 20% ordinary hands.
 - **Plumbing:** `trainingService.nextDeal` returns `{ target, review?, weakness? }`, and `services/play.ts` records them

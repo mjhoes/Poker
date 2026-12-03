@@ -53,6 +53,7 @@ export function engineClient() {
       trainableLabels: (...args) => call(() => remote.trainableLabels(...args)),
       labelCatalog: (...args) => call(() => remote.labelCatalog(...args)),
       pairStreaks: (...args) => call(() => remote.pairStreaks(...args)),
+      pairHits: (...args) => call(() => remote.pairHits(...args)),
       ladderChart: (...args) => call(() => remote.ladderChart(...args)),
       switcherDiffer: (...args) => call(() => remote.switcherDiffer(...args)),
       heuristicCategories: (...args) => call(() => remote.heuristicCategories(...args)),

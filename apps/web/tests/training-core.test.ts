@@ -174,12 +174,19 @@ describe("Weakness Trainer", () => {
   });
   it("counts a pair's run of right answers, resets it on a mistake, and drops the pair once it's fixed", () => {
     let list = targets;
-    for (let index = 0; index < PAIR_FIXED_STREAK - 1; index++) list = weaknessAnswer(list, 0, true).targets;
+    for (let index = 0; index < PAIR_FIXED_STREAK - 1; index++) list = weaknessAnswer(list, [0], true).targets;
     expect(list[0].streak).toBe(PAIR_FIXED_STREAK - 1);
-    expect(weaknessAnswer(list, 0, false).targets[0].streak).toBe(0);
-    const done = weaknessAnswer(list, 0, true);
+    expect(weaknessAnswer(list, [0], false).targets[0].streak).toBe(0);
+    const done = weaknessAnswer(list, [0], true);
     expect(done.targets.map(target => target.bestLabel)).toEqual(["B"]);
-    expect(done.fixed).toMatchObject({ bestLabel: "A", chosenLabel: "a", streak: PAIR_FIXED_STREAK });
-    expect(weaknessAnswer(list, 7, true)).toEqual({ targets: list, fixed: null });
+    expect(done.fixed).toMatchObject([{ bestLabel: "A", chosenLabel: "a", streak: PAIR_FIXED_STREAK }]);
+    expect(weaknessAnswer(list, [7], true)).toEqual({ targets: list, fixed: [] });
+    expect(weaknessAnswer(list, [], false)).toEqual({ targets: list, fixed: [] });
+  });
+  it("updates every pair a hand belongs to at once", () => {
+    const both = weaknessAnswer(targets.map(target => ({ ...target, streak: 4 })), [0, 1], false).targets;
+    expect(both.map(target => target.streak)).toEqual([0, 0]);
+    const ready = targets.map(target => ({ ...target, streak: PAIR_FIXED_STREAK - 1 }));
+    expect(weaknessAnswer(ready, [0, 1], true)).toMatchObject({ targets: [], fixed: [{ bestLabel: "A" }, { bestLabel: "B" }] });
   });
 });

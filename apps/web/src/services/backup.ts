@@ -10,7 +10,7 @@ import { countDecisions } from "./retention";
 
 export const backupTables = (Object.keys(recordSchemas) as TableName[]).filter(x => x !== "aiKeys" && x !== "analyses" && x !== "aiExplanations");
 /** Tables a backup from before they existed doesn't have (it restores them empty). */
-const ADDED_LATER: readonly TableName[] = ["coachReports"];
+const ADDED_LATER: readonly TableName[] = ["coachReports", "pairHistory"];
 const envelopeSchema = z.object({
   format: z.literal("perfect-draw-backup"), version: z.literal(1),
   exportedAt: z.number().int().nonnegative(), tables: z.record(z.array(z.unknown())),
@@ -43,7 +43,7 @@ function validateRelations(tables: Record<string, Record<string, unknown>[]>) {
   }
   for (const row of tables.walletLedger) { require("wallets", row.walletId); if (row.sessionId) require("sessions", row.sessionId); }
   for (const row of tables.decisions) { require("sessions", row.sessionId); require("paytables", row.paytableId); }
-  for (const table of ["heuristicCards", "scoutingLog", "dailyAggregates"]) for (const row of tables[table]) require("paytables", row.paytableId);
+  for (const table of ["heuristicCards", "scoutingLog", "dailyAggregates", "pairHistory"]) for (const row of tables[table]) require("paytables", row.paytableId);
   for (const row of tables.trips) require("rewardsPrograms", row.programId);
   for (const row of tables.casinoSessions) {
     require("trips", row.tripId);

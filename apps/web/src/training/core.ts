@@ -216,13 +216,12 @@ export function weaknessPick(targets: readonly Target[], due: Card | null, rando
   return { reason: "random" };
 }
 /**
- * The first answer to a hand dealt for target `index`: right adds to its run, a mistake resets it. At
- * PAIR_FIXED_STREAK the pair is fixed and leaves the list.
+ * The first answer to a hand that belongs to targets `indices` (every target whose pair the hand is a hand of, however
+ * it was dealt): right adds to each one's run, a mistake resets it. At PAIR_FIXED_STREAK a pair is fixed and leaves the
+ * list. The same rule as the runs read from history, so the next re-read agrees.
  */
-export function weaknessAnswer(targets: readonly Target[], index: number, correct: boolean): { targets: Target[]; fixed: Target | null } {
-  const target = targets[index];
-  if (!target) return { targets: [...targets], fixed: null };
-  const streak = correct ? target.streak + 1 : 0;
-  if (streak >= PAIR_FIXED_STREAK) return { targets: targets.filter((_, at) => at !== index), fixed: { ...target, streak } };
-  return { targets: targets.map((item, at) => at === index ? { ...item, streak } : item), fixed: null };
+export function weaknessAnswer(targets: readonly Target[], indices: readonly number[], correct: boolean): { targets: Target[]; fixed: Target[] } {
+  const hit = new Set(indices.filter(index => index >= 0 && index < targets.length));
+  const updated = targets.map((target, index) => hit.has(index) ? { ...target, streak: correct ? target.streak + 1 : 0 } : target);
+  return { targets: updated.filter(target => target.streak < PAIR_FIXED_STREAK), fixed: updated.filter(target => target.streak >= PAIR_FIXED_STREAK) };
 }

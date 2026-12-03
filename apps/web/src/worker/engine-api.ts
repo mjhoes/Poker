@@ -63,6 +63,8 @@ export interface EngineAPI {
   labelCatalog(paytableId: string, coins: number): Promise<{ label: string; frequency: number; meanGap: number }[]>;
   /** The Weakness Trainer: each confusion pair's current run of right answers on its hands, up to `limit`. */
   pairStreaks(paytableId: string, coins: number, pairs: { correct: string; confusedWith: string }[], limit: number): Promise<number[]>;
+  /** The Weakness Trainer: which of these confusion pairs a hand (by canonical id) belongs to. */
+  pairHits(paytableId: string, coins: number, canonicalHandId: number, pairs: { correct: string; confusedWith: string }[]): Promise<boolean[]>;
   /** A table's Beginner, Intermediate or Expert chart, line by line, for the Strategy Ladder. */
   ladderChart(paytableId: string, tier: LadderTier): Promise<LadderChart>;
   /** Heuristics: the hold categories a rule can name on this table at this bet. */

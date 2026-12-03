@@ -16,6 +16,7 @@ import { ladderAnswer, switcherDealt } from "../training/plans";
 import { reviewAnswer, reviewDealt, weaknessAnswer } from "../training/core";
 
 type PlayEngine = Pick<EngineAPI, "prepareRound" | "resolveRound">;
+type PlayPlan = Pick<typeof trainingService, "nextDeal"> & Partial<Pick<typeof trainingService, "pairHits">>;
 const transactionTables = () => [db.records("sessions"), db.records("wallets"), db.records("walletLedger"), db.records("decisions"), db.records("categoryMastery")];
 const active = (session: Session) => {
   if (session.status !== "active") throw new Error("Resume this session before playing.");
@@ -27,7 +28,7 @@ const safeCents = (value: number) => {
   return value;
 };
 /** Dependency injection is for deterministic tests; production always uses the real worker and training plans. */
-export function createPlayService(getEngine: () => PlayEngine = engineClient, plan: Pick<typeof trainingService, "nextDeal"> = trainingService): PlayService {
+export function createPlayService(getEngine: () => PlayEngine = engineClient, plan: PlayPlan = trainingService): PlayService {
   return {
     async deal(id: string, expectedHandId: string | null) {
       uuid.parse(id); if (expectedHandId !== null) uuid.parse(expectedHandId);
@@ -50,6 +51,9 @@ export function createPlayService(getEngine: () => PlayEngine = engineClient, pl
       const drawDecks = drawDecksSchema.parse(prepared.drawDecks);
       if (drawDecks.length !== (initial.mode === "drill" ? 1 : config.lines) ||
         drawDecks.some(deck => deck.some(card => analysis.hand.includes(card)))) throw new Error("The engine returned inconsistent draw decks.");
+      // The Weakness Trainer: every target this hand belongs to, however it was dealt (its first answer updates each run).
+      const weaknessTargets = planned?.weakness ? planned.weakness.refreshed?.targets ?? initial.training?.targets ?? [] : null;
+      const pendingPairs = weaknessTargets ? await (plan.pairHits ?? trainingService.pairHits)(dealOn, coins, analysis.hand, weaknessTargets) : undefined;
       return db.transaction("rw", transactionTables(), async () => {
         const session = await requireRecord("sessions", id); active(session);
         if (session.state.handId !== expectedHandId) return session; // A concurrent deal already committed.
@@ -71,7 +75,10 @@ export function createPlayService(getEngine: () => PlayEngine = engineClient, pl
         if (training?.kind === "review" && planned?.review) training = { ...training, review: reviewDealt(training.review ?? planned.review.state, planned.review.pick) };
         if (training?.kind === "weakness" && planned?.weakness) {
           const refreshed = planned.weakness.refreshed;
-          training = { ...training, pendingTarget: planned.weakness.target, ...(refreshed ? { targets: refreshed.targets, targetsAt: refreshed.at } : {}) };
+          // A refresh that committed meanwhile would change what the indices name: deal again.
+          const pairsOf = (list: readonly { bestLabel: string; chosenLabel: string }[]) => JSON.stringify(list.map(target => [target.bestLabel, target.chosenLabel]));
+          if (!refreshed && pairsOf(training.targets ?? []) !== pairsOf(weaknessTargets ?? [])) throw new Error("The training targets changed while dealing. Deal again.");
+          training = { ...training, pendingTarget: planned.weakness.target, pendingPairs, ...(refreshed ? { targets: refreshed.targets, targetsAt: refreshed.at } : {}) };
         }
         const next = sessionSchema.parse({
           ...session, updatedAt: now, training,
@@ -131,11 +138,13 @@ export function createPlayService(getEngine: () => PlayEngine = engineClient, pl
           if (attempts === 0) await recordAnswer({ familyId: analysis.familyId, label: grade.bestLabel, correct: grade.correct, evLossPerCoin: grade.evLoss / coins, at: submittedAt });
           // The Strategy Ladder climbs on first answers to its newest line.
           if (attempts === 0 && training?.ladder) training = { ...training, ladder: ladderAnswer(training.ladder, grade.correct, submittedAt) };
-          // A review counts the hand and brings a miss back later; the Weakness Trainer extends or resets its target's run.
+          // A review counts the hand and brings a miss back later. The Weakness Trainer extends or resets the run of every
+          // target this hand belongs to, targeted or not (a hand dealt before pendingPairs existed: its target only).
           if (attempts === 0 && training?.review) training = { ...training, review: reviewAnswer(training.review, grade.bestLabel, grade.correct) };
-          if (attempts === 0 && training?.kind === "weakness" && training.pendingTarget != null) {
-            const { targets, fixed } = weaknessAnswer(training.targets ?? [], training.pendingTarget, grade.correct);
-            training = { ...training, targets, pendingTarget: null, fixed: fixed ? [...(training.fixed ?? []), fixed].slice(-50) : training.fixed };
+          if (attempts === 0 && training?.kind === "weakness") {
+            const hits = training.pendingPairs ?? (training.pendingTarget != null ? [training.pendingTarget] : []);
+            const { targets, fixed } = weaknessAnswer(training.targets ?? [], hits, grade.correct);
+            training = { ...training, targets, pendingTarget: null, pendingPairs: [], fixed: fixed.length ? [...(training.fixed ?? []), ...fixed].slice(-50) : training.fixed };
           }
           attempts++;
         }

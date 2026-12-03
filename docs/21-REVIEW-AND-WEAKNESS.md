@@ -73,17 +73,28 @@ so a long session still keeps them moving.
 ## Weakness Trainer (`training/core.ts`: `weaknessPick`, `weaknessAnswer`; `services/training.ts`)
 
 - **Targets** (`trainingService.weaknessTargets`): Statistics' confusion pairs by recency-weighted EV lost (a 14-day
-  half-life), at most five. Left out:
+  half-life), at most five. Candidates are read costliest first, 15 runs at a time, until five unfixed pairs are found
+  or the list runs out (fixing the costliest pairs brings on the next ones). Left out:
   - pairs you've fixed;
   - categories whose card has graduated (under 2% mistakes over 30+ hands);
   - categories answered in an open quiet session.
-- **A pair's run** (`StatsEngine.pairStreaks`): first answers on this table at this bet, newest first, on the pair's own
-  hands, meaning the right hold is best and the other is the runner-up. Where no deal on the table has that runner-up,
-  it uses every hand with that best hold. Right answers in a row count; any mistake on one ends the run.
-  `PAIR_FIXED_STREAK` (10) in a row means fixed.
+- **A pair's run** (`StatsEngine.pairStreaks`): first answers on this table at this bet (any session, however the hand
+  was dealt; never a correction), newest first, on the pair's own hands: by the hand's canonical analysis, the right
+  hold is best and the other is the runner-up. Where no deal on the table has that runner-up, it uses every hand with
+  that best hold. Right answers in a row count; any mistake on one ends the run. `PAIR_FIXED_STREAK` (10) in a row
+  means fixed.
+- **Through history retention:** raw decisions older than 90 days are archived into `dailyAggregates` and deleted
+  (`services/retention.ts`). In the same transaction each archived first answer goes into `pairHistory`: one row per
+  table, bet, analysis and canonical (best hold, runner-up), keeping its newest `PAIR_HISTORY_KEEP` (10) answers
+  (`{at, ok}`, newest first). `pairStreaks` reads these with the raw decisions, so archiving never resets a run (a
+  pair's newest 10 answers are always among its groups' newest 10). `pairHistory` is in backups (a backup from before
+  it existed restores it empty) and the IndexedDB schema is version 8.
 - **In a session:**
-  - Each deal for a target records it (`training.pendingTarget`). Its first answer extends that target's run or resets
-    it (`weaknessAnswer`).
+  - Each deal records every target the hand belongs to (`training.pendingPairs`, from the worker's `pairHits`: the same
+    canonical rule as `pairStreaks`), whether it was dealt for a target, as a due card or as an ordinary hand. Its first
+    answer extends each of those runs or resets them (`weaknessAnswer`). So the live runs and a re-read from history
+    agree. `training.pendingTarget` still records which target the deal was for. Answers in another session open at
+    the same time reach this session's runs at its next re-read.
   - At 10 the pair leaves the list at once and is listed under "Fixed this session" (`training.fixed`).
   - Every `TARGETS_REFRESH_HANDS` (25) hands the targets are re-read (`training.targetsAt`): fixed pairs leave, and
     new costly ones join.
@@ -96,7 +107,8 @@ so a long session still keeps them moving.
   - `target`: what the engine deals;
   - `review`: the pick and the state it came from;
   - `weakness`: the target index, and refreshed targets if they were re-read.
-- `services/play.ts` records these inside the deal's transaction (`reviewDealt`, `pendingTarget`, `targets`), and
+- `services/play.ts` records these inside the deal's transaction (`reviewDealt`, `pendingTarget`, `pendingPairs`,
+  `targets`), and
   updates them inside the first answer's transaction (`reviewAnswer`, `weaknessAnswer`), alongside the card.
 
 ## Tests
@@ -109,6 +121,8 @@ so a long session still keeps them moving.
   - a whole review session, and an older session without review state;
   - table scope;
   - a pair fixed mid-session and the 25-hand re-read;
-  - fixed pairs left out of the targets.
-- `tests/training-tables.test.ts`: the catalog and pair runs on the real NSUD analysis.
+  - a miss on a pair's hand dealt as an ordinary hand ends its run, and right answers on such hands count;
+  - fixed pairs left out of the targets, and reading past 15 fixed pairs to find unfixed ones.
+- `tests/training-tables.test.ts`: the catalog, pair runs and `pairHits` on the real NSUD analysis.
+- `tests/statistics.test.ts`: pair runs kept through retention, in backups, and combined with new answers.
 - `e2e/train.spec.ts`: the Train page explainer, a 10-hand review with Another round, and runs on the Weakness Trainer.

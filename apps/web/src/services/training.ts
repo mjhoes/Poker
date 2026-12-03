@@ -1,4 +1,5 @@
 import Dexie from "dexie";
+import { canonicalizeHand } from "@perfect-draw/engine";
 import { masterySchema, newId, profileSchema, sessionSchema, uuid } from "@perfect-draw/shared";
 import type { GameFamilyId } from "@perfect-draw/engine";
 import type { Session } from "@perfect-draw/shared";
@@ -18,6 +19,9 @@ import { statsService } from "./statistics";
  * Adaptive training (docs/15-ADAPTIVE-TRAINING-PLAN.md): review cards, today's review, and the plans that pick each
  * Rapid Drill hand. The arithmetic lives in training/core.ts.
  */
+
+/** The Weakness Trainer reads this many candidate pairs' runs at a time. */
+const TARGET_BATCH = 15;
 
 /** A review session has dealt all its hands. */
 export class ReviewsDoneError extends Error {
@@ -79,6 +83,12 @@ export const trainingService = {
   /** Each confusion pair's run of right answers on its hands, up to `limit` (the Weakness Trainer). */
   pairStreaks: (paytableId: string, coins: number, pairs: { correct: string; confusedWith: string }[], limit: number) =>
     engineClient().pairStreaks(paytableId, coins, pairs, limit),
+  /** Which Weakness Trainer targets a dealt hand belongs to (by its canonical analysis), as target indices. */
+  async pairHits(paytableId: string, coins: number, hand: readonly number[], targets: readonly Target[]) {
+    if (!targets.length) return [];
+    const hits = await engineClient().pairHits(paytableId, coins, canonicalizeHand([...hand]).id, targets.map(target => ({ correct: target.bestLabel, confusedWith: target.chosenLabel })));
+    return hits.flatMap((hit, index) => hit ? [index] : []);
+  },
   async table(paytableId: string, coins: number): Promise<TrainingTable> {
     const catalog = await trainingService.catalogOn(paytableId, coins);
     return { familyId: await familyOf(paytableId), available: new Set(catalog.map(info => info.label)), catalog };
@@ -108,11 +118,17 @@ export const trainingService = {
     const hidden = await quietLabels(familyId);
     const candidates = report.confusion
       .filter(pair => pair.weightedEvLost > 0 && !hidden.has(pair.bestLabel) && !(cards.get(pair.bestLabel) && graduated(cards.get(pair.bestLabel)!)))
-      .sort((a, b) => b.weightedEvLost - a.weightedEvLost).slice(0, 15);
-    if (!candidates.length) return [];
-    const streaks = await trainingService.pairStreaks(paytableId, coins, candidates.map(pair => ({ correct: pair.bestLabel, confusedWith: pair.chosenLabel })), PAIR_FIXED_STREAK);
-    return candidates.map((pair, index) => ({ bestLabel: pair.bestLabel, chosenLabel: pair.chosenLabel, weight: pair.weightedEvLost, streak: streaks[index] }))
-      .filter(target => target.streak < PAIR_FIXED_STREAK).slice(0, 5);
+      .sort((a, b) => b.weightedEvLost - a.weightedEvLost);
+    // Read runs a batch at a time until five unfixed pairs are found: fixing the costliest pairs brings on the next ones.
+    const targets: Target[] = [];
+    for (let at = 0; at < candidates.length && targets.length < 5; at += TARGET_BATCH) {
+      const batch = candidates.slice(at, at + TARGET_BATCH);
+      const streaks = await trainingService.pairStreaks(paytableId, coins, batch.map(pair => ({ correct: pair.bestLabel, confusedWith: pair.chosenLabel })), PAIR_FIXED_STREAK);
+      batch.forEach((pair, index) => {
+        if (streaks[index] < PAIR_FIXED_STREAK) targets.push({ bestLabel: pair.bestLabel, chosenLabel: pair.chosenLabel, weight: pair.weightedEvLost, streak: streaks[index] });
+      });
+    }
+    return targets.slice(0, 5);
   },
   /** A table's chart for the Strategy Ladder (built the first time for a custom table). */
   ladderChart: (paytableId: string, tier: LadderTier) => engineClient().ladderChart(paytableId, tier),

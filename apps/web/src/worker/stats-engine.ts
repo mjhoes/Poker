@@ -11,6 +11,8 @@ import type { StatsQuery, StatsReportView } from "@perfect-draw/shared";
 import { db, live, requireRecord } from "../data/db";
 import { bestHoldDiffers } from "./strategy-difference";
 
+type PairTarget = { correct: string; confusedWith: string };
+
 /** Derived short-coin analyses need no strategy induction or incompatible asset-schema changes. */
 export class StatsEngine {
   private readonly games = new Map<string, GameAnalysis>();
@@ -147,30 +149,68 @@ export class StatsEngine {
     }
     return catalog;
   }
+  private readonly pairHandsCache = new Map<string, boolean>();
   /**
-   * The Weakness Trainer: for each confusion pair (right hold, the hold chosen instead), how many of its hands in a row
-   * you've answered right, newest first, up to `limit`. Its hands: first answers on this table at this bet where that
-   * hold is best and the other is the runner-up (where the table has no such deal, any hand where that hold is best).
-   * Any mistake on one ends the run.
+   * Which hands belong to a confusion pair (right hold, the hold chosen instead), by their canonical analysis: those
+   * where that hold is best and the other is the runner-up, or, where the table has no such deal, any hand where that
+   * hold is best. Labels match exactly or by their base before "|".
    */
-  async pairStreaks(paytableId: string, coins: number, pairs: { correct: string; confusedWith: string }[], limit: number) {
+  private async pairMatcher(paytableId: string, coins: number) {
     const { key, analysis } = await this.game(paytableId, coins);
     const matches = (label: string, target: string) => label === target || label.split("|")[0] === target;
-    const rows = [...analysis.perHand.values()];
-    const decisions = (await db.records("decisions").where("paytableId").equals(paytableId).toArray())
-      .filter(row => live(row) && row.coins === coins && row.analysisKey === key && !row.isCorrection && (row.attemptIndex ?? 0) === 0)
-      .sort((a, b) => b.createdAt - a.createdAt);
+    const pairHands = (pair: PairTarget) => {
+      const cacheKey = JSON.stringify([key, pair.correct, pair.confusedWith]);
+      let found = this.pairHandsCache.get(cacheKey);
+      if (found === undefined) {
+        found = false;
+        for (const row of analysis.perHand.values()) if (matches(row.bestLabel, pair.correct) && matches(row.secondLabel, pair.confusedWith)) { found = true; break; }
+        this.pairHandsCache.set(cacheKey, found);
+      }
+      return found;
+    };
+    return {
+      key, analysis,
+      /** A hand with these canonical labels is one of the pair's hands. */
+      eligible: (labels: { bestLabel: string; secondLabel: string }, pair: PairTarget) =>
+        matches(labels.bestLabel, pair.correct) && (!pairHands(pair) || matches(labels.secondLabel, pair.confusedWith)),
+    };
+  }
+  /**
+   * The Weakness Trainer: for each confusion pair, how many of its hands in a row you've answered right, newest first,
+   * up to `limit`. Counts every first answer on this table at this bet (any session, any reason it was dealt; never a
+   * correction), from raw history and the first answers retention archived (pairHistory). Any mistake ends the run.
+   */
+  async pairStreaks(paytableId: string, coins: number, pairs: PairTarget[], limit: number) {
+    const { key, analysis, eligible } = await this.pairMatcher(paytableId, coins);
+    const [raw, archived] = await db.transaction("r", [db.records("decisions"), db.records("pairHistory")], () => Promise.all([
+      db.records("decisions").where("paytableId").equals(paytableId).toArray(),
+      db.records("pairHistory").where("paytableId").equals(paytableId).toArray(),
+    ]));
+    const answers: { at: number; ok: boolean; labels: { bestLabel: string; secondLabel: string } }[] = [];
+    for (const row of raw) {
+      if (!live(row) || row.coins !== coins || row.analysisKey !== key || row.isCorrection || (row.attemptIndex ?? 0) !== 0) continue;
+      const labels = analysis.perHand.get(row.canonicalHandId);
+      if (labels) answers.push({ at: row.createdAt, ok: row.evLoss <= 1e-9, labels });
+    }
+    for (const row of archived) {
+      if (!live(row) || row.coins !== coins || row.analysisKey !== key) continue;
+      for (const entry of row.recent) answers.push({ ...entry, labels: row });
+    }
+    answers.sort((a, b) => b.at - a.at);
     return pairs.map(pair => {
-      const pairHands = rows.some(row => matches(row.bestLabel, pair.correct) && matches(row.secondLabel, pair.confusedWith));
       let streak = 0;
-      for (const decision of decisions) {
-        const row = analysis.perHand.get(decision.canonicalHandId);
-        if (!row || !matches(row.bestLabel, pair.correct) || (pairHands && !matches(row.secondLabel, pair.confusedWith))) continue;
-        if (decision.evLoss > 1e-9) break;
-        if (++streak >= limit) break;
+      for (const answer of answers) {
+        if (!eligible(answer.labels, pair)) continue;
+        if (!answer.ok || ++streak >= limit) break;
       }
       return streak;
     });
+  }
+  /** Which of these confusion pairs a hand (by its canonical id) belongs to: its first answer updates each one's run. */
+  async pairHits(paytableId: string, coins: number, canonicalHandId: number, pairs: PairTarget[]) {
+    const { analysis, eligible } = await this.pairMatcher(paytableId, coins);
+    const labels = analysis.perHand.get(canonicalHandId);
+    return pairs.map(pair => !!labels && eligible(labels, pair));
   }
   /**
    * A hand for adaptive training: the target's confused pair, else its categories, else any real hand, always within

@@ -211,6 +211,8 @@ export const trainingSchema = z.object({
   targetsAt: z.number().int().min(0).optional(),
   /** Weakness Trainer: the target the hand in play was dealt for. */
   pendingTarget: z.number().int().min(0).max(4).nullable().optional(),
+  /** Weakness Trainer: every target whose hands include the hand in play (its first answer updates each one's run). */
+  pendingPairs: z.array(z.number().int().min(0).max(4)).max(5).optional(),
   /** Weakness Trainer: pairs fixed in this session (answered right PAIR_FIXED_STREAK times in a row). */
   fixed: z.array(targetSchema).max(50).optional(),
   ladder: ladderStateSchema.optional(),

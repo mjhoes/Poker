@@ -71,6 +71,12 @@ describe("today's review and the Weakness Trainer", () => {
     expect(await engine.pairStreaks(nsud.id, 5, [pair], 2)).toEqual([2]);
     // A pair no deal on this table can show counts every hand with that best hold, so the other hand's mistake ends the run.
     expect(await engine.pairStreaks(nsud.id, 5, [{ correct: pairRow.bestLabel, confusedWith: "NOT_A_HOLD" }], 10)).toEqual([0]);
+    // A dealt hand belongs to the same pairs, by the same rule: what the live run updates is what the run read counts.
+    const fallback = { correct: pairRow.bestLabel, confusedWith: "NOT_A_HOLD" };
+    expect(await engine.pairHits(nsud.id, 5, pairHand, [pair, fallback])).toEqual([true, true]);
+    expect(await engine.pairHits(nsud.id, 5, other[0], [pair, fallback])).toEqual([false, true]);
+    const unrelated = rows.find(([, row]) => row.bestLabel !== pairRow.bestLabel)!;
+    expect(await engine.pairHits(nsud.id, 5, unrelated[0], [pair, fallback])).toEqual([false, false]);
   }, 60_000);
 });
 
