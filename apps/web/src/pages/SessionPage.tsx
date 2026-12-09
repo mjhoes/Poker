@@ -21,6 +21,7 @@ import { HoldReview, MistakeFeedback, OptimalFeedback, gradeLabel } from "../tab
 import { winningMask } from "../table/cards";
 import { BetControls, currentBet } from "../table/BetControls";
 import { fixedBet, handPaytableId } from "../services/bet";
+import { SessionReport } from "../table/SessionReport";
 
 const Ev = ({ value, session }: { value: number; session: Session }) =>
   <CoinAmount amount={value} denominationCents={session.machineSnapshot.denominationCents} digits={3} />;
@@ -30,32 +31,6 @@ const statusBadge = (session: Session) => <Badge tone={session.status === "activ
   {session.status === "paused" ? "Paused" : session.status === "active" ? "In play" : "Closed"}
 </Badge>;
 
-function ClosedSummary({ session }: { session: Session }) {
-  const summary = session.summary;
-  const familyId = findPaytable(session.machineSnapshot.paytableId)?.familyId ?? "jacks_or_better";
-  return <section className="panel panel-pad session-summary">
-    <div className="panel-title"><div><p className="eyebrow">SESSION REPORT</p><h2>How this session went</h2></div></div>
-    <div className="detail-grid">
-      <div className="detail"><label>Hands completed</label><strong className="summary-number">{summary.hands}</strong></div>
-      <div className="detail"><label>Coin-in</label><strong className="summary-number">{money(summary.coinInCents)}</strong></div>
-      <div className="detail"><label>Net</label><strong className={`summary-number ${summary.netCents < 0 ? "negative" : "positive"}`}>{money(summary.netCents)}</strong></div>
-      <div className="detail"><label>Decision errors</label><strong className="summary-number">{summary.errors}</strong></div>
-      <div className="detail"><label>Error rate</label><strong className="summary-number">{summary.hands ? `${((summary.errors / summary.hands) * 100).toFixed(1)}%` : "—"}</strong></div>
-      <div className="detail"><label>EV lost · all lines</label><strong className="summary-number"><Ev value={summary.evLost} session={session} /></strong></div>
-      <div className="detail"><label>Biggest hit</label><strong className="summary-number">{money(summary.biggestWinCents)}</strong></div>
-    </div>
-    <div style={{ marginTop: 18 }}>
-      <p className="eyebrow">MOST REPEATED MISTAKES</p>
-      {summary.topMistakes.length ? summary.topMistakes.map((mistake, index) => {
-        const [best, chosen] = mistake.label.split(" → ");
-        return <div className="list-row" key={`${mistake.label}-${index}`}>
-          <div className="list-main"><strong>{gradeLabel(best ?? mistake.label, familyId)} → {gradeLabel(chosen ?? "", familyId)}</strong><span>{plural(mistake.count, "time")}</span></div>
-        </div>;
-      }) : <p className="settings-copy">No mistakes this session.</p>}
-    </div>
-  </section>;
-}
-
 function SessionHistory({ sessions, onSelect }: { sessions: Session[]; onSelect: (id: string) => void }) {
   return <>{sessions.map(item => <div className="list-row" key={item.id}>
     <div className="list-main"><strong>{item.machineSnapshot.name} · {sessionModeName(item)}</strong><span>{dateTime(item.startedAt)} · {plural(item.summary.hands, "hand")}</span></div>
@@ -63,7 +38,7 @@ function SessionHistory({ sessions, onSelect }: { sessions: Session[]; onSelect:
   </div>)}</>;
 }
 
-export function SessionPage({ session, felt, sessions, analysis, analysisError, analysisLoading, busy, run, playError, onRetryPlay, onPause, onResume, onClose, onSelect, onHold, onSetMask, onDeal, onSubmit, onFeedback, onRetry, onBet, onBetMax }: {
+export function SessionPage({ session, felt, sessions, analysis, analysisError, analysisLoading, busy, run, playError, onRetryPlay, onPause, onResume, onClose, onSelect, onHold, onSetMask, onDeal, onSubmit, onFeedback, onRetry, onBet, onBetMax, onDrill, onPlayAgain, onOpen }: {
   session?: Session; felt: FeltId; sessions: Session[]; analysis: TableSummary | null; analysisError: string; analysisLoading: boolean; busy: boolean; run: Run;
   playError: string; onRetryPlay: () => void;
   onPause: (session: Session) => void; onResume: (session: Session) => void; onClose: (session: Session) => void; onSelect: (id: string) => void;
@@ -71,10 +46,13 @@ export function SessionPage({ session, felt, sessions, analysis, analysisError, 
   onDeal: (session: Session) => void; onSubmit: (session: Session, confirmMistake?: boolean) => void;
   onFeedback: (session: Session, mode: FeedbackMode) => void; onRetry: () => void;
   onBet: (session: Session, coins: number) => void; onBetMax: (session: Session) => void;
+  /** From a closed session's report: a focused drill on a mistake, the same machine again, or another page. */
+  onDrill: (session: Session, label: string) => void; onPlayAgain: (session: Session) => void; onOpen: (path: "/" | "/train" | "/cruise") => void;
 }) {
   const active = session?.status === "active";
   const walletName = useAppStore(store => store.wallets.find(wallet => wallet.id === session?.walletId)?.name) ?? "Deleted wallet";
   const dealSpeed = useAppStore(store => store.dealSpeed);
+  const machine = useAppStore(store => store.machines.find(item => item.id === session?.machineId));
   const canPlay = !!session && active && !busy;
   const state = session?.state;
   const warning = state?.warning ?? null;
@@ -162,12 +140,24 @@ export function SessionPage({ session, felt, sessions, analysis, analysisError, 
   const handKey = state?.handId ?? "preview";
   const bet = currentBet(session).coins;
 
+  const closed = session.status === "closed";
+  // The training plan's note sits above the table while playing; once closed, inside the report.
+  const notes = <>
+    {session.training && <TrainingNote session={session} busy={busy} run={run} />}
+    {session.trainingFocus && <section className="focused-drill-note" aria-label="Focused Rapid Drill">
+      <p className="eyebrow">FOCUSED RAPID DRILL</p>
+      <h2>{closed ? "Practiced this decision" : "Practice this decision"}</h2>
+      <p><strong>{gradeLabel(session.trainingFocus.label, familyId)}</strong></p>
+      <span>{closed ? "Every hand dealt in this drill tested this decision." : "Every hand dealt in this drill tests this decision."}</span>
+    </section>}
+  </>;
+
   return <>
     <header className="session-bar">
       <div>
         <p className="eyebrow session-eyebrow">{sessionModeName(session)} {statusBadge(session)}</p>
         <h1>{config.name}</h1>
-        <p className="session-bar-meta">{state?.handPaytableId ? `${findPaytable(state.handPaytableId)?.name ?? "Another pay table"} (this hand)` : libraryTable?.name ?? "Custom pay table"} · {money(config.denominationCents)} per coin · bet {plural(bet, "coin")}{freePlay ? ` × ${plural(config.lines, "line")}` : " · no wager"}</p>
+        <p className="session-bar-meta">{state?.handPaytableId && !closed ? `${findPaytable(state.handPaytableId)?.name ?? "Another pay table"} (this hand)` : libraryTable?.name ?? "Custom pay table"} · {money(config.denominationCents)} per coin · bet {plural(bet, "coin")}{freePlay ? ` × ${plural(config.lines, "line")}` : " · no wager"}</p>
       </div>
       {session.status !== "closed" && <div className="session-bar-actions">
         {session.status === "active" ? <Button variant="secondary" icon="pause" disabled={busy} onClick={() => onPause(session)}>Pause</Button> : <Button variant="gold" icon="play" disabled={busy} onClick={() => onResume(session)}>Resume</Button>}
@@ -178,15 +168,12 @@ export function SessionPage({ session, felt, sessions, analysis, analysisError, 
     </header>
 
     <div className="session-workspace">
-      {session.training && <TrainingNote session={session} busy={busy} run={run} />}
-      {session.trainingFocus && <section className="focused-drill-note" aria-label="Focused Rapid Drill">
-        <p className="eyebrow">FOCUSED RAPID DRILL</p>
-        <h2>Practice this decision</h2>
-        <p><strong>{gradeLabel(session.trainingFocus.label, familyId)}</strong></p>
-        <span>Every hand dealt in this drill tests this decision.</span>
-      </section>}
+      {!closed && notes}
 
-      <section className="play-console">
+      {closed ? <section className="play-console">
+        <SessionReport session={session} machine={machine} notes={notes} busy={busy}
+          onDrill={label => onDrill(session, label)} onPlayAgain={() => onPlayAgain(session)} onOpen={onOpen} />
+      </section> : <section className="play-console">
         <div className="play-table" data-felt={felt} data-speed={dealSpeed}>
           <div className={`play-topline ${outcome ? "has-result" : ""}`}>
             <span className="play-mode-tag">{sessionModeName(session)}</span>
@@ -228,8 +215,8 @@ export function SessionPage({ session, felt, sessions, analysis, analysisError, 
             </> : <>
               <div className="hand-cards is-empty" aria-hidden="true">{[0, 1, 2, 3, 4].map(index => <span key={index} className="hand-card-slot"><CardBack /></span>)}</div>
               <div className="placeholder-caption">
-                <h2>{session.status === "active" ? "Ready when you are." : session.status === "paused" ? "Session paused." : "Session closed."}</h2>
-                <p>{session.status === "active" ? freePlay ? `Each deal bets ${plural(bet * config.lines, "credit")} (${money(bet * config.lines * config.denominationCents)}).` : "Deal a hand to start drilling." : session.status === "paused" ? "Resume to pick up exactly where you left off." : "This session's report is below."}</p>
+                <h2>{session.status === "active" ? "Ready when you are." : "Session paused."}</h2>
+                <p>{session.status === "active" ? freePlay ? `Each deal bets ${plural(bet * config.lines, "credit")} (${money(bet * config.lines * config.denominationCents)}).` : "Deal a hand to start drilling." : "Resume to pick up exactly where you left off."}</p>
               </div>
             </>}
           </div>
@@ -258,13 +245,12 @@ export function SessionPage({ session, felt, sessions, analysis, analysisError, 
           {session.status !== "closed" && <BetControls session={session} busy={busy} onBet={coins => onBet(session, coins)} />}
           <CreditMeter session={session} betCoins={bet} />
         </div>
-
-        {session.status === "closed" && <ClosedSummary session={session} />}
-      </section>
+      </section>}
 
       <aside className="session-side">
         {session.pace && <PaceMeter session={session} />}
-        <section className="panel panel-pad session-stats">
+        {/* A closed session's report already carries these figures. */}
+        {!closed && <section className="panel panel-pad session-stats">
           <p className="eyebrow">This session</p>
           <div className="metric-row"><span>Credits</span><strong className="coin-amount"><span className="coin-amount-credits">{creditLabel(state ?? { credits: 0 })}</span><span className="coin-amount-dollars">({money(creditsValueCents(session))})</span></strong></div>
           <div className="metric-row"><span>Hands played</span><strong>{session.summary.hands}</strong></div>
@@ -273,7 +259,7 @@ export function SessionPage({ session, felt, sessions, analysis, analysisError, 
           {showGrade && <div className="metric-row"><span>Mistakes</span><strong>{session.summary.errors}</strong></div>}
           {showGrade && <div className="metric-row"><span>EV lost</span><strong><Ev value={session.summary.evLost} session={session} /></strong></div>}
           {!showGrade && <p className="status-note" style={{ marginTop: 10 }}>Grades are hidden until you close the session.</p>}
-        </section>
+        </section>}
         <section className="panel panel-pad session-info">
           <Disclosure summary="Table details">
             <div className="detail-grid">

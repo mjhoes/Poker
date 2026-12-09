@@ -220,6 +220,17 @@ Phase 3 (done) — the session table:
   +N" with several lines. The lit pay-table row and the WIN meter are unchanged. On phones the "Free Play" tag
   (also in the session header) hides while a result shows, and when room runs short the dollars drop out before the
   hand name is shortened. With reduced motion the banner doesn't show at all.
+- **A closed session is a report, not the last hand** (`table/SessionReport.tsx`). Once closed, the report takes
+  the table's place (no pay table, last hand, feedback or credit meter) and the "This session" side panel hides,
+  since the report carries its figures. It leads with one line: hands · misses (error rate) · EV lost · net (Free
+  Play). A training plan's or focused drill's note sits inside the report; Free Play adds coin-in and biggest hit.
+  "Hands you missed" lists the session's first answers that lost EV, costliest first (cost = EV lost on every
+  line, matching the session's EV lost), each with your hold and the best hold as cards and an analyzer link: the
+  5 costliest, then "Show all". Corrections after a warning aren't extra misses. Misses older than the 90-day
+  raw-decision retention aren't listed (the figures still count them). "Most repeated mistakes" shows only
+  mistakes made more than once. "What's next": a focused Rapid Drill on the best hold whose misses cost the most in
+  all (`drillLabel`), then "Play this machine again" (Free Play / Rapid Drill), "Back to Train" (training plans)
+  or "Back to Cruise" (pace sessions), and "Back to machines". Past sessions' "View report" opens the same page.
 - Deal is gold and square-cornered; Draw and Check answer (a hand in progress) use the blue, pill-shaped `draw`
   button variant, so it's clear at a glance whether a hand is finished.
 - `winningMask()` in `table/cards.ts` decides which cards light up for a win. It is display-only and

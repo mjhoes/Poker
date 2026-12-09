@@ -3,6 +3,7 @@ import type { Machine, Paytable, Wallet } from "@perfect-draw/shared";
 import { useAppStore } from "./state/app-store";
 import { machineService } from "./services/machines";
 import { sessionService } from "./services/sessions";
+import { statsService } from "./services/statistics";
 import { walletService } from "./services/wallets";
 import { money } from "./components/UiHelpers";
 import { draftFrom, starterDraft } from "./machines/machine-info";
@@ -162,7 +163,10 @@ function App() {
         onPause={play.pause} onResume={play.resume} onClose={play.close}
         onSelect={id => { if (sessions[id]?.status === "closed") setSessionViewId(id); else void play.activate(id); }}
         onHold={play.toggleHeld} onSetMask={play.setHeldMask} onDeal={play.deal} onSubmit={play.submit} onFeedback={play.setFeedback}
-        onBet={play.setBet} onBetMax={play.betMax} />}
+        onBet={play.setBet} onBetMax={play.betMax}
+        onDrill={(session, label) => void run(async () => { await statsService.train({ machineId: session.machineId, label }); setSessionViewId(null); openRoom(); })}
+        onPlayAgain={session => { const machine = machines.find(item => item.id === session.machineId); if (machine && (session.mode === "free_play" || session.mode === "drill")) void playMachine(machine, session.mode); }}
+        onOpen={navigate} />}
       {route === "/cruise" && <CruisePage machines={machines} wallets={wallets} practiceSessions={Object.values(sessions)} busy={busy} run={run} confirm={confirm}
         onOpenRoom={() => { setSessionViewId(null); openRoom(); }} />}
       <div className="footer-note">{route === "/cruise" ? "REAL-PLAY RECORDS YOU ENTER · NOT FINANCIAL ADVICE · YOUR DATA STAYS ON THIS DEVICE" : "PRACTICE CREDITS ONLY · NO REAL MONEY · YOUR DATA STAYS ON THIS DEVICE"}</div>
