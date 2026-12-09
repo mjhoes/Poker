@@ -22,7 +22,7 @@ function Ev({ value, session }: { value: number; session: Session }) {
 }
 
 /** Five small cards from the original deal with the held ones raised, so a hold reads at a glance. */
-function HoldStrip({ label, description, mask, hand }: { label: string; description: string; mask: number; hand: readonly number[] }) {
+export function HoldStrip({ label, description, mask, hand }: { label: string; description: string; mask: number; hand: readonly number[] }) {
   const held = maskIndexes(mask).map(index => cardName(hand[index]));
   return <div className="hold-strip">
     <div className="hold-strip-text"><span>{label}</span><strong>{description}</strong></div>

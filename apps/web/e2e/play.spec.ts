@@ -161,7 +161,66 @@ test("warnings survive reload, corrections keep the mistake, and silent play rep
   expect(final.sessions[0].summary).toMatchObject({ hands: 2, errors: 2 });
   expect(final.sessions[0].summary.evLost).toBeGreaterThan(0);
   expect(final.decisions).toHaveLength(3);
-  await expect(page.getByText("EV lost · all lines", { exact: true })).toBeVisible();
+  // The report takes the table's place; the correction is not a second miss.
+  const report = page.getByRole("region", { name: "Session report" });
+  await expect(page.locator(".play-table")).toHaveCount(0);
+  await expect(report.locator(".report-headline")).toContainText(/^2 hands2 misses \(100\.0%\)[\d.]+ credits\(\$[\d.]+\) EV lostNet −?-?\$[\d.]+$/);
+  await expect(report.locator(".report-miss")).toHaveCount(2);
+});
+
+// A closed session is a report, not the last hand: it leads with the results, lists the misses costliest first and
+// offers what to do next (a focused drill on the costliest kind of miss, the same machine again, the machines).
+test("a closed session shows its report in the table's place, with its misses and next steps", async ({ page }) => {
+  await createPlayTable(page, { amount: "500" });
+  const deal = page.getByRole("button", { name: "Deal hand", exact: true });
+  const draw = page.getByRole("button", { name: "Draw", exact: true });
+  for (let hand = 0; hand < 7; hand++) {
+    await deal.click();
+    await expect(draw).toBeEnabled();
+    const analysis = (await readPlayState(page)).sessions[0].state.analysis!;
+    const worse = hand === 3 ? null : analysis.results.find(result => result.ev < analysis.best.ev - 1e-9);
+    await chooseMask(page, worse ? worse.mask : analysis.best.mask);
+    await draw.click();
+    if (worse) await page.getByRole("button", { name: "Draw anyway", exact: true }).click();
+    await expect(deal).toBeVisible();
+  }
+  await page.getByRole("button", { name: "Close session", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Close session", exact: true }).click();
+
+  const report = page.getByRole("region", { name: "Session report" });
+  await expect(report.getByRole("heading", { name: "How this session went", exact: true })).toBeVisible();
+  // No table, last hand or duplicate "This session" figures.
+  await expect(page.locator(".play-table, .session-stats")).toHaveCount(0);
+  await expect(report.locator(".report-headline")).toContainText(/^7 hands6 misses \(85\.7%\)[\d.]+ credits/);
+
+  const { decisions } = await readPlayState(page);
+  const misses = decisions.filter(row => !row.isCorrection && row.evLoss > 1e-9).sort((a, b) => b.evLoss - a.evLoss);
+  expect(misses).toHaveLength(6);
+  const rows = report.locator(".report-miss");
+  await expect(rows).toHaveCount(5);
+  await expect(rows.first()).toContainText(`Hand ${String(misses[0].handIndexInSession).padStart(3, "0")}`);
+  await expect(rows.first().getByRole("img", { name: /^Your hold: / })).toBeVisible();
+  await expect(rows.first().getByRole("img", { name: /^Best hold: / })).toBeVisible();
+  await expect(rows.first().getByRole("link", { name: "Open in analyzer" })).toHaveAttribute("href", /#\/analyze\?hand=/);
+  await report.getByRole("button", { name: "Show all 6 misses" }).click();
+  await expect(rows).toHaveCount(6);
+
+  // On a phone the report fits the screen.
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await page.setViewportSize({ width: 1280, height: 900 });
+
+  // The drill targets the best hold whose misses cost the most in all.
+  const totals = new Map<string, number>();
+  for (const miss of misses) totals.set(miss.bestLabel, (totals.get(miss.bestLabel) ?? 0) + miss.evLoss * miss.lines);
+  const target = [...totals].sort((a, b) => b[1] - a[1])[0][0];
+  await expect(report.getByRole("button", { name: "Play this machine again" })).toBeVisible();
+  await expect(report.getByRole("button", { name: "Back to machines" })).toBeVisible();
+  await report.getByRole("button", { name: /^Drill: / }).click();
+  await expect(page.getByRole("region", { name: "Focused Rapid Drill" })).toBeVisible();
+  const drill = (await readPlayState(page)).sessions.find(row => row.status !== "closed")!;
+  expect(drill.mode).toBe("drill");
+  expect(drill.trainingFocus?.label).toBe(target);
 });
 
 test("a draw that pays nothing says so, and Deal and Draw look different", async ({ page }) => {
