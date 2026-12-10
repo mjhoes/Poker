@@ -59,9 +59,11 @@ so a long session still keeps them moving.
   the table at its bet. Each entry has its share of deals (`frequency`) and its mean gap between the best and
   second-best hold, per coin (`meanGap`). Only those are reviewed, and categories hidden by an open quiet session are
   left out.
-- **The session note** shows "Hand n of N", why this hand was dealt (due, a retry, coming due, rarely seen,
-  ordinary) and the due cards left. It never names the best hold before you answer; the old note did, which gave the
-  answer away. At the end it shows a summary and Another round.
+- **The session note** shows "Hand n of N" and the due cards left. Why this hand was dealt (due, a retry, coming
+  due, rarely seen, ordinary) shows only behind "Why this hand?", hidden again on each deal: the reason hints at the
+  hand. A due card in play still counts as left until it's answered, so the count doesn't drop on the deal and give
+  the reason away. It never names the best hold before you answer; the old note did, which gave the answer away. At
+  the end it shows a summary and Another round.
 - **The Train page** shows:
   - the due count;
   - how many are due later today and later this week;

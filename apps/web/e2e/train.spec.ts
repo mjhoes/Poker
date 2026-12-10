@@ -56,13 +56,24 @@ test("adaptive training: cards from play, a review of set length with Another ro
   await expect(note).toContainText(`${due} due ${due === 1 ? "card" : "cards"} left`);
   for (let hand = 0; hand < due; hand++) {
     await page.getByRole("button", { name: "Deal hand", exact: true }).click();
-    // Why this hand was dealt, never which hold is best.
-    await expect(note).toContainText("A card that's due.");
+    await expect(page.getByRole("button", { name: "Check answer", exact: true })).toBeVisible();
     expect((await openSession(page)).training?.review?.pending?.reason).toBe("due");
+    // Nothing says why this hand was dealt unless asked: no reason, and the due count holds until it's answered.
+    const why = note.getByRole("button", { name: "Why this hand?" });
+    await expect(why).toHaveAttribute("aria-expanded", "false");
+    await expect(note).not.toContainText("A card that's due.");
+    await expect(note).toContainText(`${due - hand} due ${due - hand === 1 ? "card" : "cards"} left`);
+    // Asked: why it was dealt, never which hold is best. A new deal hides it again.
+    if (hand < 2) {
+      await why.click();
+      await expect(note.getByRole("note")).toHaveText("A card that's due.");
+      await expect(note.getByRole("button", { name: "Hide why" })).toHaveAttribute("aria-expanded", "true");
+    }
     const state = await openSession(page);
     await chooseMask(page, state.state.analysis!.best.mask);
     await page.getByRole("button", { name: "Check answer", exact: true }).click();
     await expect(page.getByRole("button", { name: "Deal hand", exact: true })).toBeEnabled();
+    await expect(note).toContainText(due - hand - 1 ? `${due - hand - 1} due ${due - hand - 1 === 1 ? "card" : "cards"} left` : "No due cards left");
   }
   await expect(note).toContainText("No due cards left");
   for (let hand = due; hand < 10; hand++) await drillHand(page, true);
