@@ -90,7 +90,8 @@ export function MistakeFeedback({ grade, session, open, onToggle }: { grade: Gra
   const id = `holds-${session.state.handId ?? "hand"}`;
   const { place, of } = placeOf(grade, session);
   return <div className="grade grade-mistake" role="status">
-    <Verdict tone="mistake" title={of ? `${ordinal(place)} best of ${of} holds` : "A different hold was stronger"} sub={<>Best: {bestLine(grade, session)}</>} cost={cost(grade, session)}>
+    <Verdict tone="mistake" title="A different hold was stronger"
+      sub={<>{of > 0 && <span className="verdict-rank">Yours: {ordinal(place)} best of {of} holds</span>}Best: {bestLine(grade, session)}</>} cost={cost(grade, session)}>
       {!open && canCompare(session) && <ShowHolds open={false} onToggle={onToggle} id={id} />}
     </Verdict>
     <Holds grade={grade} session={session} open={open} onToggle={onToggle} id={id} />

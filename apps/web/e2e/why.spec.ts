@@ -18,10 +18,11 @@ test("after a mistake the ranked holds explain why the best hold is better, hand
   await page.getByRole("button", { name: "Draw", exact: true }).click();
   await expect(page.getByRole("button", { name: "Deal hand", exact: true })).toBeVisible();
 
-  // The verdict: where the hold ranked, out of every hold.
+  // The verdict: the stable heading, then where the hold ranked out of every hold.
   const grade = page.locator(".grade-mistake");
   const place = 1 + analysis.results.filter(row => row.ev > worst.ev + 1e-9).length;
-  await expect(grade.getByRole("heading", { level: 3 })).toHaveText(new RegExp(`^${place}(st|nd|rd|th) best of ${analysis.results.length} holds$`));
+  await expect(grade.getByRole("heading", { level: 3 })).toHaveText("A different hold was stronger");
+  await expect(grade.locator(".verdict-rank")).toHaveText(new RegExp(`^Yours: ${place}(st|nd|rd|th) best of ${analysis.results.length} holds$`));
   await expect(grade.getByRole("img", { name: /^Dealt .+\. The best hold keeps .+\. You kept / })).toBeVisible();
 
   // The top five, then the player's own hold below a gap; it opens by itself with the why.

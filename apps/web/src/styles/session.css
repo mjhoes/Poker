@@ -199,6 +199,7 @@
 .verdict-text { flex: 1 1 150px; min-width: 0; }
 .verdict h3 { font-size: 15px; line-height: 1.25; }
 .verdict p { margin: 2px 0 0; color: #5a6459; font-size: var(--text-sm); line-height: 1.4; }
+.verdict-rank { display: block; color: var(--ink); font-weight: 650; }
 .grade-optimal .grade-mark { background: #2f7a45; color: #fff; }
 .grade-mistake .grade-mark { background: #f6ded4; color: var(--danger); }
 .grade-review .grade-mark { background: #f7dcb8; color: #8a4b12; }

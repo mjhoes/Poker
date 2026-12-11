@@ -236,7 +236,8 @@ Phase 3 (done) — the session table:
 - `winningMask()` in `table/cards.ts` decides which cards light up for a win. It is display-only and
   unit-tested; payouts always come from the engine.
 - Feedback (`table/Feedback.tsx` + `table/HoldOptions.tsx`), one compact panel in three states:
-  - a miss: "3rd best of 32 holds", the best hold and the cost (all lines on a multi-line machine), open;
+  - a miss: "A different hold was stronger", then "Yours: 3rd best of 32 holds", the best hold and the
+    cost (all lines on a multi-line machine), open;
   - optimal: a brief "Optimal" stamp and one line, closed behind "Compare holds";
   - warn-before-draw: the best hold outlined on the table, "Use best hold" / "Draw anyway" on top, open.
   Open, it shows the dealt hand marked against the best hold (raised gold = best hold keeps it; red =
