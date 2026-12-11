@@ -14,6 +14,7 @@ async function updatePrefs(changes: Partial<Prefs>) {
 export const preferencesService = {
   async setDeckColors(deckColors: "two" | "four") { await updatePrefs({ deckColors }); },
   async setDealSpeed(dealSpeed: "relaxed" | "normal" | "fast") { await updatePrefs({ dealSpeed }); },
+  async setFullBreakdown(fullBreakdown: boolean) { await updatePrefs({ fullBreakdown }); },
   /** Puts a hand first in the analyzer's recent list (the same cards, table and bet are not listed twice); keeps 20. */
   async addRecentHand(entry: Omit<RecentHand, "at">) {
     const next = recentHandSchema.parse({ ...entry, at: Date.now() });

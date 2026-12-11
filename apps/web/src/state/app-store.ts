@@ -21,12 +21,13 @@ export interface AppState {
   storageStatus: StorageStatus; decisionCount: number; backupDue: boolean; lastBackupAt: number | null;
   deckColors: "two" | "four";
   dealSpeed: "relaxed" | "normal" | "fast";
+  fullBreakdown: boolean;
   recentHands: RecentHand[];
 }
 export const useAppStore = create<AppState>(() => ({
   ready: false, error: null, machines: [], wallets: [], paytables: [], sessions: {}, activeSessionId: null,
   retentionError: null,
-  storageStatus: "checking", decisionCount: 0, backupDue: false, lastBackupAt: null, deckColors: "two", dealSpeed: "normal", recentHands: [],
+  storageStatus: "checking", decisionCount: 0, backupDue: false, lastBackupAt: null, deckColors: "two", dealSpeed: "normal", fullBreakdown: false, recentHands: [],
 }));
 let started = false;
 export async function startAppStore() {
@@ -49,7 +50,7 @@ export async function startAppStore() {
       return {
         machines, wallets, paytables, sessions, activeSessionId: active && sessions[active] && sessions[active].status !== "closed" ? active : null,
         decisionCount, backupDue: decisionCount - profile.prefs.lastBackupDecisionCount >= 500,
-        lastBackupAt: profile.prefs.lastBackupAt, deckColors: profile.prefs.deckColors, dealSpeed: profile.prefs.dealSpeed, recentHands: profile.prefs.recentHands, ready: true, error: null,
+        lastBackupAt: profile.prefs.lastBackupAt, deckColors: profile.prefs.deckColors, dealSpeed: profile.prefs.dealSpeed, fullBreakdown: profile.prefs.fullBreakdown, recentHands: profile.prefs.recentHands, ready: true, error: null,
       };
     }).subscribe({
       next: state => useAppStore.setState(state),

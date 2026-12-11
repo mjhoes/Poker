@@ -1,9 +1,5 @@
-import { handPaytableId } from "../services/bet";
-import { useState } from "react";
-import type { Session } from "@perfect-draw/shared";
 import { dollarsFor } from "../components/ui";
-import { CardFace } from "./CardFace";
-import { cardName, maskIndexes, shortCard } from "./cards";
+import { maskIndexes, shortCard } from "./cards";
 import { gradeLabel } from "./Feedback";
 import { compareHolds, comparisonSummary, oneIn } from "./hold-breakdown";
 import type { HandAnalysis } from "./hold-breakdown";
@@ -12,10 +8,8 @@ import { ExplainPanel } from "../ai/ExplainPanel";
 import { familyName } from "../components/UiHelpers";
 import { findPaytable } from "../paytables/catalog";
 
-type Grade = NonNullable<Session["state"]["feedback"]>;
-
 /** Colour family for a final hand, shared by the bars and the table. */
-function category(rank: string) {
+export function category(rank: string) {
   if (rank.includes("ROYAL")) return "royal";
   if (rank === "STRAIGHT_FLUSH" || rank === "FIVE_KIND") return "sflush";
   if (rank.startsWith("FOUR_")) return "quads";
@@ -23,7 +17,7 @@ function category(rank: string) {
 }
 
 /** What a hold's expected value is made of: one segment per final hand, sized by its share of value. */
-function EvBar({ label, comparison, side, scale }: { label: string; comparison: Comparison; side: "a" | "b"; scale: number }) {
+export function EvBar({ label, comparison, side, scale }: { label: string; comparison: Comparison; side: "a" | "b"; scale: number }) {
   const hold = comparison[side];
   return <div className="ev-bar-row">
     <span className="ev-bar-label">{label}</span>
@@ -35,15 +29,16 @@ function EvBar({ label, comparison, side, scale }: { label: string; comparison: 
   </div>;
 }
 
-/** After a hand: the best hold against the player's hold (or the runner-up when the player was right). */
-export function HoldComparison({ session, grade }: { session: Session; grade: Grade }) {
-  const analysis = session.state.analysis;
-  const runnerUp = analysis ? runnerUpMask(analysis.results, grade.bestMask) : null;
-  const [other, setOther] = useState(grade.correct ? runnerUp ?? grade.chosenMask : grade.chosenMask);
-  if (!analysis || analysis.hand.length !== 5) return null;
-  return <HoldComparisonPanel analysis={analysis} bestMask={grade.bestMask} other={other} onOther={setOther}
-    mine={grade.correct ? null : grade.chosenMask} denominationCents={session.machineSnapshot.denominationCents}
-    context={{ paytableId: handPaytableId(session), coins: session.state.handCoins ?? session.machineSnapshot.coins }} />;
+const GENERIC: Record<string, string> = { royal: "Royal", sflush: "Straight flush", quads: "Four of a kind", full: "Full house", flush: "Flush", straight: "Straight", trips: "Three of a kind", twopair: "Two pair", pair: "High pair" };
+
+/** One swatch per colour in the bars, named as the pay table names the hand when only one hand has that colour. */
+export function EvLegend({ comparison }: { comparison: Comparison }) {
+  const rows = comparison.rows.filter(row => row.a.ev > 0.005 || row.b.ev > 0.005);
+  const keys = [...new Set(rows.map(row => category(row.rank)))];
+  return <p className="ev-legend">{keys.map(key => {
+    const named = rows.filter(row => category(row.rank) === key);
+    return <span key={key}><i className={`ev-swatch seg-${key}`} />{named.length === 1 ? named[0].name : GENERIC[key]}</span>;
+  })}</p>;
 }
 
 /** The strongest hold worth strictly less than the best. */
@@ -55,16 +50,14 @@ export function runnerUpMask(results: readonly { mask: number; ev: number }[], b
 
 /**
  * Side-by-side breakdown of two holds: for each final hand, how likely it is and what it contributes to expected value
- * (chance × pay). `other` is controlled, so the analyzer's ranked list and the "Compare another hold" controls agree.
+ * (chance × pay). The analyzer picks `other` from its ranked list.
  */
-export function HoldComparisonPanel({ analysis, bestMask, other, onOther, mine, denominationCents, explore = true, context }: {
-  analysis: HandAnalysis & { hand: readonly number[] }; bestMask: number; other: number; onOther: (mask: number) => void;
+export function HoldComparisonPanel({ analysis, bestMask, other, mine, denominationCents, context }: {
+  analysis: HandAnalysis & { hand: readonly number[] }; bestMask: number; other: number;
   /** The player's own hold, named "Your hold" when compared. */ mine: number | null;
   /** Dollars are shown beside credits when known. */ denominationCents: number | null;
-  /** Card toggles and top-five shortcuts; the analyzer has its own ranked list instead. */ explore?: boolean;
   /** The table and bet, which the AI explanation names; without it there is no Explain. */ context?: { paytableId: string; coins: number };
 }) {
-  const ranked = [...analysis.results].sort((x, y) => y.ev - x.ev);
   const runnerUp = runnerUpMask(analysis.results, bestMask);
   const familyId = analysis.familyId;
   const comparison = compareHolds(analysis, bestMask, other);
@@ -73,8 +66,6 @@ export function HoldComparisonPanel({ analysis, bestMask, other, onOther, mine, 
   const scale = Math.max(comparison.a.ev, comparison.b.ev, 1e-9);
   const dollars = (value: number) => denominationCents === null ? "" : ` (${dollarsFor(value, denominationCents)})`;
   const heldShort = (mask: number) => maskIndexes(mask).map(index => shortCard(analysis.hand[index])).join(" ") || "Draw five";
-  const holdCards = (mask: number) => maskIndexes(mask).map(index => cardName(analysis.hand[index])).join(", ") || "nothing (draw five)";
-  const chosen = mine === null ? undefined : analysis.results.find(row => row.mask === mine);
 
   return <section className="why" aria-label="Why the best hold is better">
     <p className="why-summary">{comparisonSummary(comparison, { a: "The best hold", b: otherName })}</p>
@@ -82,8 +73,7 @@ export function HoldComparisonPanel({ analysis, bestMask, other, onOther, mine, 
     <div className="ev-bars">
       <EvBar label="Best hold" comparison={comparison} side="a" scale={scale} />
       <EvBar label={bShort} comparison={comparison} side="b" scale={scale} />
-      <p className="ev-legend">{[...new Set(comparison.rows.filter(row => row.a.ev > 0.005 || row.b.ev > 0.005).map(row => category(row.rank)))].map(key =>
-        <span key={key}><i className={`ev-swatch seg-${key}`} />{{ royal: "Royal", sflush: "Straight flush", quads: "Four of a kind", full: "Full house", flush: "Flush", straight: "Straight", trips: "Three of a kind", twopair: "Two pair", pair: "High pair" }[key]}</span>)}</p>
+      <EvLegend comparison={comparison} />
     </div>
 
     <div className="why-table-wrap">
@@ -114,28 +104,5 @@ export function HoldComparisonPanel({ analysis, bestMask, other, onOther, mine, 
       comparison, summary: comparisonSummary(comparison, { a: "The best hold", b: otherName }),
     }} />}
 
-    {explore && <div className="why-explore">
-      <p className="field-label">Compare another hold</p>
-      <div className="why-cards" role="group" aria-label="Build a hold to compare">
-        {analysis.hand.map((card, index) => {
-          const held = (other & (1 << index)) !== 0;
-          return <button key={`${card}-${index}`} type="button" className={`why-card ${held ? "is-held" : ""}`} aria-pressed={held}
-            aria-label={`${cardName(card)}, ${held ? "held" : "not held"}`} onClick={() => onOther(other ^ (1 << index))}>
-            <span className="mini-card"><CardFace card={card} variant="compact" /></span>
-          </button>;
-        })}
-        <span className="why-cards-note">Holding {holdCards(other)}</span>
-      </div>
-      <div className="why-top" role="group" aria-label="Top holds">
-        {ranked.slice(0, 5).map((row, index) => <button key={row.mask} type="button" className={`choice ${row.mask === other ? "selected" : ""}`} aria-pressed={row.mask === other} onClick={() => onOther(row.mask)}>
-          <span className="choice-label">{index + 1}. {heldShort(row.mask)}</span>
-          <span className="choice-hint">{gradeLabel(row.label, familyId)} · {row.ev.toFixed(3)} credits</span>
-        </button>)}
-        {chosen && !ranked.slice(0, 5).some(row => row.mask === chosen.mask) && <button type="button" className={`choice ${chosen.mask === other ? "selected" : ""}`} aria-pressed={chosen.mask === other} onClick={() => onOther(chosen.mask)}>
-          <span className="choice-label">Your hold · {heldShort(chosen.mask)}</span>
-          <span className="choice-hint">{gradeLabel(chosen.label, familyId)} · {chosen.ev.toFixed(3)} credits</span>
-        </button>}
-      </div>
-    </div>}
   </section>;
 }

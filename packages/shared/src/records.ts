@@ -26,6 +26,8 @@ export const profileSchema = z.object({
     deckColors: z.enum(["two", "four"]).default("two"),
     /** Deal and draw animation pace, chosen at the table; applies to every machine. */
     dealSpeed: z.enum(["relaxed", "normal", "fast"]).default("normal"),
+    /** The hold feedback shows the full chances table instead of the biggest differences; stays as the player left it. */
+    fullBreakdown: z.boolean().default(false),
     /** The Hand Analyzer's recent hands, newest first. */
     recentHands: z.array(recentHandSchema).max(20).default([]),
     /** No longer used: reviews had a daily cap before they had a set number of hands (`reviewLength`). Kept so older data parses. */
