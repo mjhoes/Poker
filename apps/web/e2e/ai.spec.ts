@@ -170,9 +170,9 @@ test("after a mistake at the table, the drawer offers the explanation", async ({
   for (let hand = 0; hand < 8; hand++) {
     await page.getByRole("button", { name: "Deal hand", exact: true }).click();
     await page.getByRole("button", { name: "Draw", exact: true }).click(); // drawing five is almost always a mistake
-    if (await page.getByText("Why is the best hold better?").count()) break;
+    if (await page.locator(".grade-mistake").count()) break;
   }
-  await page.getByText("Why is the best hold better?").click();
+  await page.getByRole("button", { name: "Explain with AI" }).click();
   const explain = page.getByRole("group", { name: "Explain in plain English" });
   await expect(explain.getByRole("button", { name: /^Explain with Claude Opus 5\.5 · about \$0\.0\d\d$/ })).toBeVisible();
 });

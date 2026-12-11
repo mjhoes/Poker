@@ -126,12 +126,12 @@ test("warnings survive reload, corrections keep the mistake, and silent play rep
   const wrong = analysis.results.find(result => result.ev < analysis.best.ev - 1e-9)!.mask;
   await chooseMask(page, wrong);
   await page.getByRole("button", { name: "Draw", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Hold review", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "A different hold was stronger", exact: true })).toBeVisible();
   expect((await readPlayState(page)).decisions).toHaveLength(1);
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Hold review", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "A different hold was stronger", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Use best hold", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Hold review", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "A different hold was stronger", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Draw", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Optimal hold", exact: true })).toBeVisible();
   const corrected = await readPlayState(page);
@@ -148,8 +148,8 @@ test("warnings survive reload, corrections keep the mistake, and silent play rep
   await chooseMask(page, analysis.results.find(result => result.ev < analysis.best.ev - 1e-9)!.mask);
   await page.getByRole("button", { name: "Draw", exact: true }).click();
   await expect(page.getByRole("button", { name: "Deal hand", exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Hold review", exact: true })).toHaveCount(0);
-  await expect(page.getByText("Your hold · expected value", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "A different hold was stronger", exact: true })).toHaveCount(0);
+  await expect(page.locator(".hold-options")).toHaveCount(0);
   await expect(page.getByText("Decision errors", { exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Close session", exact: true }).click();
   const closeDialog = page.getByRole("dialog");

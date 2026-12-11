@@ -1,8 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { chooseMask, createPlayTable, readPlayState } from "./play-helpers";
 
-test("after a mistake the details explain why the best hold is better, hand by hand", async ({ page }) => {
+test("after a mistake the ranked holds explain why the best hold is better, hand by hand", async ({ page }) => {
   const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
+  await page.setViewportSize({ width: 390, height: 844 });
   await createPlayTable(page, { amount: "100" });
   await page.getByRole("button", { name: "Table settings", exact: true }).click();
   await page.getByRole("button", { name: "Show after draw", exact: true }).click();
@@ -11,27 +12,69 @@ test("after a mistake the details explain why the best hold is better, hand by h
   await page.getByRole("button", { name: "Deal hand", exact: true }).click();
   await expect(page.getByRole("button", { name: "Draw", exact: true })).toBeEnabled();
   const analysis = (await readPlayState(page)).sessions[0].state.analysis!;
-  const worst = [...analysis.results].sort((x, y) => x.ev - y.ev)[0];
+  const ranked = [...analysis.results].sort((x, y) => y.ev - x.ev);
+  const worst = ranked[ranked.length - 1];
   await chooseMask(page, worst.mask);
   await page.getByRole("button", { name: "Draw", exact: true }).click();
   await expect(page.getByRole("button", { name: "Deal hand", exact: true })).toBeVisible();
 
-  // The details drawer is open after a mistake; the comparison is one click further.
-  await page.getByText("Why is the best hold better?").click();
-  const why = page.getByRole("region", { name: "Why the best hold is better" });
-  await expect(why.locator(".why-summary")).toContainText(/more credits per line/);
-  await expect(why.getByRole("img", { name: /^Best hold: / })).toBeVisible();
-  await expect(why.getByRole("img", { name: /^Your hold: / })).toBeVisible();
-  await expect(why.locator("tbody tr.is-decisive").first()).toBeVisible();
-  const total = analysis.best.ev - worst.ev;
-  await expect(why.locator("tfoot tr").last().locator("td").last()).toHaveText(`+${total.toFixed(3)}`);
+  // The verdict: the stable heading, then where the hold ranked out of every hold.
+  const grade = page.locator(".grade-mistake");
+  const place = 1 + analysis.results.filter(row => row.ev > worst.ev + 1e-9).length;
+  await expect(grade.getByRole("heading", { level: 3 })).toHaveText("A different hold was stronger");
+  await expect(grade.locator(".verdict-rank")).toHaveText(new RegExp(`^Yours: ${place}(st|nd|rd|th) best of ${analysis.results.length} holds$`));
+  await expect(grade.getByRole("img", { name: /^Dealt .+\. The best hold keeps .+\. You kept / })).toBeVisible();
 
-  // Pick the best hold itself from the top holds: the two are the same.
-  await why.getByRole("group", { name: "Top holds" }).getByRole("button").first().click();
-  await expect(why.locator(".why-summary")).toContainText("exactly the same");
-  // Toggle a card to build any hold.
-  const cards = why.getByRole("group", { name: "Build a hold to compare" }).getByRole("button");
-  await cards.first().click();
-  await expect(why.locator(".why-cards-note")).toContainText("Holding");
+  // The top five, then the player's own hold below a gap; it opens by itself with the why.
+  const list = grade.getByRole("list", { name: "Top holds, best first" });
+  await expect(list.locator(".hold-option")).toHaveCount(6);
+  await expect(list.locator(".hold-option.is-mine")).toContainText("yours");
+  const why = grade.getByRole("region", { name: "Why the best hold beats your hold" });
+  await expect(why.locator(".hold-option-why")).toContainText(/more credits per line/);
+  await expect(why.getByRole("img", { name: /^Best: / })).toBeVisible();
+  await expect(why.getByRole("img", { name: /^Yours: / })).toBeVisible();
+  await expect(why.getByRole("list", { name: "Biggest differences, for the best hold" }).getByRole("listitem").first()).toBeVisible();
+  await expect(list.locator(".hold-option.is-mine .hold-option-gap")).toHaveText(`−${(ranked[0].ev - worst.ev).toFixed(3)}`);
+
+  // The full table replaces the chips and stays open on later hands.
+  await why.getByRole("button", { name: "Full breakdown: chances for every hand" }).click();
+  await expect(why.locator(".hold-table tbody tr.is-decisive").first()).toBeVisible();
+  await expect.poll(async () => (await page.evaluate(async () => {
+    const { useAppStore } = await import("/src/state/app-store.ts" as string) as typeof import("../src/state/app-store");
+    return useAppStore.getState().fullBreakdown;
+  }))).toBe(true);
+
+  // Another row opens in its place; one open row at a time.
+  await list.locator(".hold-option").nth(1).getByRole("button").click();
+  await expect(grade.getByRole("region")).toHaveCount(1);
+  await expect(grade.getByRole("region", { name: /^Why the best hold beats (this hold|the runner-up)$/ }).locator(".hold-table")).toBeVisible();
+
+  // Nothing is wider than the phone.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+
+  // Hide folds it to the verdict; "Compare holds" brings it back.
+  await grade.getByRole("button", { name: "Hide", exact: true }).click();
+  await expect(grade.locator(".hold-options")).toHaveCount(0);
+  await grade.getByRole("button", { name: "Compare holds" }).click();
+  await expect(grade.locator(".hold-options")).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test("an optimal hold starts closed and compares itself with the runner-up", async ({ page }) => {
+  await createPlayTable(page, { amount: "100" });
+  await page.getByRole("button", { name: "Table settings", exact: true }).click();
+  await page.getByRole("button", { name: "Show after draw", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Deal hand", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Draw", exact: true })).toBeEnabled();
+  const analysis = (await readPlayState(page)).sessions[0].state.analysis!;
+  await chooseMask(page, analysis.best.mask);
+  await page.getByRole("button", { name: "Draw", exact: true }).click();
+  const grade = page.locator(".grade-optimal");
+  await expect(grade.getByRole("heading", { name: "Optimal hold", exact: true })).toBeVisible();
+  await expect(grade.locator(".hold-options")).toHaveCount(0);
+  await grade.getByRole("button", { name: "Compare holds" }).click();
+  await expect(grade.getByText(`Best of ${analysis.results.length} holds`)).toBeVisible();
+  await expect(grade.getByRole("region", { name: "Why the best hold beats the runner-up" })).toBeVisible();
+  await expect(grade.getByRole("img", { name: /^Dealt / })).not.toHaveAccessibleName(/You kept/);
 });

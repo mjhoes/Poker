@@ -235,10 +235,18 @@ Phase 3 (done) — the session table:
   button variant, so it's clear at a glance whether a hand is finished.
 - `winningMask()` in `table/cards.ts` decides which cards light up for a win. It is display-only and
   unit-tested; payouts always come from the engine.
-- Feedback: an optimal hold shows a brief "Optimal" stamp and a small pill (details closed); a weaker
-  hold shows a one-line bar with the cost and the details drawer open; warn-before-draw outlines the
-  best hold on the table and swaps the Draw button for "Use best hold" / "Draw anyway". Keep the
-  `h3` texts "Optimal hold", "A different hold was stronger" and "Hold review": e2e tests use them.
+- Feedback (`table/Feedback.tsx` + `table/HoldOptions.tsx`), one compact panel in three states:
+  - a miss: "A different hold was stronger", then "Yours: 3rd best of 32 holds", the best hold and the
+    cost (all lines on a multi-line machine), open;
+  - optimal: a brief "Optimal" stamp and one line, closed behind "Compare holds";
+  - warn-before-draw: the best hold outlined on the table, "Use best hold" / "Draw anyway" on top, open.
+  Open, it shows the dealt hand marked against the best hold (raised gold = best hold keeps it; red =
+  your hold differed on it; faded = neither keeps it) and the top five holds ranked, with your own hold
+  below "⋯" when lower. One row is open at a time (yours after a miss, the runner-up after an optimal
+  hold): summary sentence, value bars, the five biggest differences as chips, or the full chances table
+  once "Full breakdown" is chosen (remembered in `prefs.fullBreakdown`). Short hold names come from
+  `table/hold-names.ts`. Keep the `h3` texts "Optimal hold" and "A different hold was stronger": e2e
+  tests use them.
 - Deal/draw animations: cards are keyed by hand id, position and card, so only new cards animate.
   Timing comes from the machine's speed (`data-speed` on `.play-table`); reduced motion disables it.
 - Feedback-timing buttons are inside the "Table settings" popover; tests open it first.
@@ -329,9 +337,9 @@ R2 — changing the bet at the table:
 R3 — why one hold beats another:
 - `table/hold-breakdown.ts` (pure, unit-tested) rebuilds each hold's EV from the engine's per-hold
   `rankCounts`/`rankDist` × the value vector (a "win" is a final hand paying more than zero), compares two holds row by row, picks the deciding hands,
-  and writes a plain summary sentence. `table/HoldComparison.tsx` renders it inside the details drawer
-  ("Why is the best hold better?"): summary, value bars, a per-hand table (stacked cards on phones),
-  and "Compare another hold" (toggle cards or pick from the top five).
+  and writes a plain summary sentence. At the table, `table/HoldOptions.tsx` shows it in each open row
+  of the ranked holds; the analyzer uses `HoldComparisonPanel` in `table/HoldComparison.tsx` (summary,
+  value bars, a per-hand table stacked on phones).
 - The future AI coach (roadmap) should explain these same rows in words, never compute its own numbers.
 
 ## Hand Analyzer (docs/10-HAND-ANALYZER-PLAN.md)
