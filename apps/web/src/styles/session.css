@@ -32,7 +32,17 @@
 .play-topline { display: flex; align-items: center; gap: 12px; color: var(--felt-muted); font: 650 10px var(--font-ui); letter-spacing: .11em; text-transform: uppercase; }
 .play-mode-tag { display: inline-flex; flex: none; align-items: center; gap: 8px; white-space: nowrap; }
 .play-mode-tag:before { width: 7px; height: 7px; border-radius: 50%; background: var(--felt-accent); content: ""; }
-.hand-counter { margin-left: auto; }
+.hand-counter, .topline-spacer { margin-left: auto; }
+/* A review's place and due hands left ("6/50 · 2 due"), and "?" for why this hand was dealt. */
+.review-tag { display: inline-flex; align-items: baseline; gap: .55em; color: var(--felt-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.review-tag-due { color: var(--felt-accent); }
+.review-tag-due:before { margin-right: .55em; color: var(--felt-muted); content: "·"; }
+.why-button { display: inline-grid; width: 26px; height: 26px; place-items: center; padding: 0; border: 1px solid color-mix(in srgb, var(--felt-ink) 38%, transparent); border-radius: 50%; background: transparent; color: var(--felt-ink); font: 700 13px var(--font-ui); letter-spacing: 0; cursor: pointer; }
+.why-button.is-open { border-color: var(--felt-accent); background: var(--felt-accent); color: #2a2208; }
+.why-button:focus-visible { outline: 2px solid #fff4c9; outline-offset: 2px; }
+.why-this-hand { display: flex; align-items: baseline; gap: 8px; margin: 0; padding: 6px 6px 6px 10px; border: 1px solid color-mix(in srgb, var(--felt-accent) 45%, transparent); border-radius: 7px; background: color-mix(in srgb, var(--felt-accent) 14%, transparent); color: var(--felt-ink); font-size: var(--text-md); line-height: 1.4; animation: fade-in var(--dur-base) ease both; }
+.why-this-hand b { flex: none; color: var(--felt-accent); font: 700 9.5px var(--font-ui); letter-spacing: .1em; text-transform: uppercase; }
+.why-this-hand-close { display: inline-flex; flex: none; align-self: center; margin-left: auto; padding: 3px; border: 0; background: none; color: var(--felt-muted); cursor: pointer; }
 /* A finished hand's result, where the hand number was: gold for a win, quiet for none. */
 .hand-result { display: flex; flex: 0 1000 auto; justify-content: flex-end; align-items: baseline; gap: .4em; min-width: 0; overflow: hidden; margin-left: auto; color: var(--felt-ink); font-size: 11.5px; font-weight: 800; letter-spacing: .06em; white-space: nowrap; animation: fade-in .3s ease backwards; animation-delay: calc(5 * var(--deal-step)); }
 .hand-result.is-win { color: var(--felt-accent); }
@@ -114,7 +124,8 @@
 .hand-cards { display: flex; align-items: flex-start; justify-content: center; gap: clamp(6px, 1.6vw, 14px); width: 100%; }
 .hand-card { position: relative; width: clamp(54px, 10.5vw, 104px); padding: 0; border: 0; background: transparent; color: inherit; transition: transform var(--dur-fast) var(--ease-out); animation: card-in var(--deal-duration) var(--ease-out) backwards; animation-delay: calc(var(--i, 0) * var(--deal-step)); }
 .card-shell { position: relative; display: block; border-radius: 8px; box-shadow: 0 12px 24px color-mix(in srgb, var(--felt-shadow) 55%, transparent); transition: box-shadow var(--dur-base) ease, opacity var(--dur-base) ease, outline-color var(--dur-base) ease; outline: 3px solid transparent; outline-offset: 2px; }
-.hand-card:not(:disabled):hover { transform: translateY(-4px); }
+/* Touch screens keep :hover on the last card tapped, which left it 4px up; only a real pointer lifts on hover. */
+@media (hover: hover) and (pointer: fine) { .hand-card:not(:disabled):hover { transform: translateY(-4px); } }
 .hand-card.held, .hand-card.held:not(:disabled):hover { transform: translateY(-10px); }
 .hand-card.held .card-shell { outline-color: var(--felt-accent); box-shadow: 0 16px 28px color-mix(in srgb, var(--felt-shadow) 60%, transparent), 0 0 0 1px var(--felt-accent); }
 .hand-card:disabled { opacity: 1; cursor: default; }

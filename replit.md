@@ -641,7 +641,8 @@ R3 — why one hold beats another:
     each), then 15% ordinary hands and the rest split between the card coming due soonest and holds had fewer than 5
     times (weighted by `meanGap × √frequency`).
   - **Schedules:** early right answers don't move a schedule.
-  - **The session note** says why each hand was dealt, never which hold is best.
+  - **In the table's top line** (`ReviewTag`, `useReviewProgress` in `training/TrainingNote.tsx`): "6/50 · 2 due";
+    "?" beside the gear says why the hand was dealt, never which hold is best. Only the end-of-review summary is a box.
   - **No longer used:** `prefs.dailyReviewCap` and `training.keepGoing` (kept for parsing).
 - **Worker:** `labelCatalog(paytableId, coins)` (each best-hold category's frequency and mean gap per coin; replaces
   `trainableLabels` for review), `pairStreaks(paytableId, coins, pairs, limit)` (a pair's run of right first
