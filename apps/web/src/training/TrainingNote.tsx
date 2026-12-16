@@ -1,6 +1,6 @@
-import { useState } from "react";
 import type { Session } from "@perfect-draw/shared";
 import { Button } from "../components/ui";
+import { Icon } from "../components/Icons";
 import type { Run } from "../hooks/useActionRunner";
 import { gradeLabel } from "../table/Feedback";
 import { trainingService } from "../services/training";
@@ -12,57 +12,85 @@ import { LadderNote, SwitcherNote } from "./RoundB";
 const number = (value: number, digits = 0) => value.toLocaleString(undefined, { maximumFractionDigits: digits, minimumFractionDigits: digits });
 
 const REASONS = {
-  due: "A card that's due.",
+  due: "A hand that's due for review.",
   retry: "One you missed a few hands ago, again.",
-  ahead: "A card coming due soon, a little early. Its schedule only changes if you miss it.",
+  ahead: "A hand coming due soon, a little early. Its schedule only changes if you miss it.",
   rare: "A hold you've rarely been dealt.",
   ordinary: "An ordinary hand, so you spot holds among normal deals.",
 } as const;
 
-function WhyThisHand({ reason }: { reason: string }) {
-  const [open, setOpen] = useState(false);
-  return <div className="why-this-hand">
-    <button type="button" className="text-button" aria-expanded={open} onClick={() => setOpen(value => !value)}>{open ? "Hide why" : "Why this hand?"}</button>
-    {open && <span role="note">{reason}</span>}
-  </div>;
-}
+export type ReviewProgress = NonNullable<ReturnType<typeof useReviewProgress>>;
 
 /**
- * What a training session is practicing. A review shows where it is (hand n of N), why this hand was dealt only when asked
- * ("Why this hand?": the reason hints at the hand; never which hold is best) and, once its hands are done, a summary with Another round. The
- * Weakness Trainer shows its pairs with their runs of right answers, and the pairs fixed this session.
+ * Where a review session stands, for the table's top line: hand n of N, due hands not yet dealt, and why the hand in play
+ * was dealt (shown only when asked: it hints at the hand; never which hold is best).
  */
-export function TrainingNote({ session, busy, run }: { session: Session; busy: boolean; run: Run }) {
-  const training = session.training;
-  const familyId = useFamily(session.machineSnapshot.paytableId);
-  const table = useTrainingTable(training?.kind === "review" ? session.machineSnapshot.paytableId : undefined, betForNextDeal(session));
+export function useReviewProgress(session: Session | undefined) {
+  const isReview = session?.training?.kind === "review";
+  const table = useTrainingTable(isReview ? session!.machineSnapshot.paytableId : undefined, isReview ? betForNextDeal(session!) : undefined);
   const review = useReview(table?.table ?? null);
-  if (!training) return null;
+  if (!session || !isReview) return null;
+  const state = session.training!.review;
   const queue = review?.queue;
-  const label = (value: string) => gradeLabel(value, familyId ?? "");
-  const state = training.review;
-  // Due cards this session hasn't dealt yet. A due card in play still counts until it's answered: the count dropping
+  // Due hands this session hasn't dealt yet. A due hand in play still counts until it's answered: the count dropping
   // on the deal would say why the hand was dealt.
   const inPlay = state?.pending?.reason === "due" ? state.pending.label : null;
   const dueLeft = queue ? queue.due.filter(card => card.label === inPlay || !state?.dealt.includes(card.label)).length : null;
+  const length = state?.length ?? queue?.length ?? 0;
+  return {
+    length, place: Math.min((state?.answered ?? 0) + 1, length || 1), dueLeft,
+    reason: state?.pending ? REASONS[state.pending.reason] : null,
+    done: !!state && state.answered >= state.length && !state.pending,
+    answered: state?.answered ?? 0, dueReviewed: state?.dueReviewed ?? 0, mistakes: state?.mistakes ?? 0, nextLength: queue?.length ?? null,
+  };
+}
+
+/** The review's place and due hands left, in the table's top line: "6/50 · 2 due". */
+export function ReviewTag({ review }: { review: ReviewProgress }) {
+  const due = review.dueLeft ? `${number(review.dueLeft)} due` : "";
+  return <span className="review-tag" aria-label={`Hand ${number(review.done ? review.length : review.place)} of ${number(review.length)}${review.dueLeft ? `, ${number(review.dueLeft)} due ${review.dueLeft === 1 ? "hand" : "hands"} left` : ""}`}>
+    <span aria-hidden="true">{number(review.done ? review.length : review.place)}/{number(review.length)}</span>
+    {due && <span className="review-tag-due" aria-hidden="true">{due}</span>}
+  </span>;
+}
+
+/** "?" in the top line: why this hand was dealt, on request only. */
+export function WhyButton({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+  return <button type="button" className={`why-button ${open ? "is-open" : ""}`} aria-expanded={open} aria-controls="why-this-hand"
+    aria-label={open ? "Hide why this hand was dealt" : "Why this hand?"} title="Why this hand?" onClick={onToggle}>?</button>;
+}
+
+/** The answer to "?", one line under the top line; closed on each new deal. */
+export function WhyThisHand({ reason, onClose }: { reason: string; onClose: () => void }) {
+  return <p className="why-this-hand" id="why-this-hand" role="note">
+    <b>Why this hand</b><span>{reason}</span>
+    <button type="button" className="why-this-hand-close" aria-label="Hide why" onClick={onClose}><Icon name="x" size={14} /></button>
+  </p>;
+}
+
+/**
+ * What a training session is practicing. A review in progress shows in the table's top line instead (`ReviewTag`); once its
+ * hands are done, it gets a summary with Another round here. The
+ * Weakness Trainer shows its pairs with their runs of right answers, and the pairs fixed this session.
+ */
+export function TrainingNote({ session, review, busy, run }: { session: Session; review: ReviewProgress | null; busy: boolean; run: Run }) {
+  const training = session.training;
+  const familyId = useFamily(session.machineSnapshot.paytableId);
+  if (!training) return null;
+  // A review in progress lives in the table's top line; only its summary, once done, takes a box.
+  if (training.kind === "review" && !review?.done) return null;
+  const label = (value: string) => gradeLabel(value, familyId ?? "");
   return <section className="focused-drill-note training-note" aria-label="Training plan">
     {training.kind === "ladder" ? <LadderNote session={session} />
     : training.kind === "switcher" ? <SwitcherNote session={session} />
-    : training.kind === "review" ? <>
+    : training.kind === "review" ? review?.done ? <>
       <p className="eyebrow">TODAY'S REVIEW</p>
-      {state && state.answered >= state.length && !state.pending ? <>
-        <h2>Review done: {number(state.answered)} hands</h2>
-        <span>{number(state.dueReviewed)} due {state.dueReviewed === 1 ? "card" : "cards"} reviewed, {number(state.mistakes)} {state.mistakes === 1 ? "miss" : "misses"}.
-          {dueLeft ? ` ${number(dueLeft)} more ${dueLeft === 1 ? "is" : "are"} due.` : ""} </span>
-        {session.status !== "closed" && queue && <Button variant="gold" size="sm" icon="play" disabled={busy} onClick={() => void run(() => trainingService.anotherRound(session.id))}>Another round ({number(queue.length)} hands)</Button>}
-      </> : <>
-        <h2>Hand {number(Math.min((state?.answered ?? 0) + 1, state?.length ?? queue?.length ?? 1))} of {number(state?.length ?? queue?.length ?? 0)}</h2>
-        <span>{state?.pending ? "" : "Due cards first, then cards coming due and holds you've rarely had. "}
-          {dueLeft !== null ? `${dueLeft ? `${number(dueLeft)} due ${dueLeft === 1 ? "card" : "cards"} left` : "No due cards left"}${state?.mistakes ? `, ${number(state.mistakes)} missed so far` : ""}.` : ""}</span>
-        {/* Why this hand was dealt, only on request: it hints at the hand's nature. Hidden again on each deal. */}
-        {state?.pending && <WhyThisHand key={session.state.handId ?? state.answered} reason={REASONS[state.pending.reason]} />}
-      </>}
-    </> : training.kind === "weakness" ? <>
+      <h2>Review done: {number(review.answered)} hands</h2>
+      <span>{number(review.dueReviewed)} due {review.dueReviewed === 1 ? "hand" : "hands"} reviewed, {number(review.mistakes)} {review.mistakes === 1 ? "miss" : "misses"}.
+        {review.dueLeft ? ` ${number(review.dueLeft)} more ${review.dueLeft === 1 ? "is" : "are"} due.` : ""} </span>
+      {session.status !== "closed" && review.nextLength !== null && <Button variant="gold" size="sm" icon="play" disabled={busy} onClick={() => void run(() => trainingService.anotherRound(session.id))}>Another round ({number(review.nextLength)} hands)</Button>}
+    </> : null
+    : training.kind === "weakness" ? <>
       <p className="eyebrow">WEAKNESS TRAINER</p>
       <h2>{training.targets?.length ? "Your costliest mistakes" : "Reviews and ordinary hands"}</h2>
       {training.targets?.length ? <span>{training.targets.map(target => `${label(target.bestLabel)} (not ${label(target.chosenLabel)}): ${target.streak} of ${PAIR_FIXED_STREAK} in a row`).join(" · ")}</span>

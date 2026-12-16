@@ -52,38 +52,44 @@ test("adaptive training: cards from play, a review of set length with Another ro
   await page.getByRole("button", { name: "Start review (10 hands)" }).click();
   const note = page.getByRole("region", { name: "Training plan" });
   await expect(page.locator(".session-eyebrow")).toContainText("Review");
-  await expect(note).toContainText("Hand 1 of 10");
-  await expect(note).toContainText(`${due} due ${due === 1 ? "card" : "cards"} left`);
+  // A review in progress lives in the table's top line ("1/10 · 2 due"), not in a box above the table.
+  const tag = page.locator(".play-topline .review-tag");
+  const dueText = (count: number) => count ? `, ${count} due ${count === 1 ? "hand" : "hands"} left` : "";
+  await expect(note).toHaveCount(0);
+  await expect(tag).toHaveAttribute("aria-label", `Hand 1 of 10${dueText(due)}`);
+  await expect(tag).toHaveText(`1/10${due ? `${due} due` : ""}`);
   for (let hand = 0; hand < due; hand++) {
     await page.getByRole("button", { name: "Deal hand", exact: true }).click();
     await expect(page.getByRole("button", { name: "Check answer", exact: true })).toBeVisible();
     expect((await openSession(page)).training?.review?.pending?.reason).toBe("due");
     // Nothing says why this hand was dealt unless asked: no reason, and the due count holds until it's answered.
-    const why = note.getByRole("button", { name: "Why this hand?" });
+    const why = page.getByRole("button", { name: "Why this hand?" });
     await expect(why).toHaveAttribute("aria-expanded", "false");
-    await expect(note).not.toContainText("A card that's due.");
-    await expect(note).toContainText(`${due - hand} due ${due - hand === 1 ? "card" : "cards"} left`);
+    await expect(page.getByRole("note")).toHaveCount(0);
+    await expect(tag).toHaveAttribute("aria-label", `Hand ${hand + 1} of 10${dueText(due - hand)}`);
     // Asked: why it was dealt, never which hold is best. A new deal hides it again.
     if (hand < 2) {
       await why.click();
-      await expect(note.getByRole("note")).toHaveText("A card that's due.");
-      await expect(note.getByRole("button", { name: "Hide why" })).toHaveAttribute("aria-expanded", "true");
+      await expect(page.getByRole("note")).toContainText("A hand that's due for review.");
+      await expect(page.getByRole("button", { name: "Hide why this hand was dealt" })).toHaveAttribute("aria-expanded", "true");
     }
     const state = await openSession(page);
     await chooseMask(page, state.state.analysis!.best.mask);
     await page.getByRole("button", { name: "Check answer", exact: true }).click();
     await expect(page.getByRole("button", { name: "Deal hand", exact: true })).toBeEnabled();
-    await expect(note).toContainText(due - hand - 1 ? `${due - hand - 1} due ${due - hand - 1 === 1 ? "card" : "cards"} left` : "No due cards left");
+    await expect(tag).toHaveAttribute("aria-label", `Hand ${hand + 2} of 10${dueText(due - hand - 1)}`);
   }
-  await expect(note).toContainText("No due cards left");
+  // No due hands left: the count leaves the top line.
+  await expect(tag.locator(".review-tag-due")).toHaveCount(0);
   for (let hand = due; hand < 10; hand++) await drillHand(page, true);
   await expect(note).toContainText("Review done: 10 hands");
-  await expect(note).toContainText(`${due} due ${due === 1 ? "card" : "cards"} reviewed, 0 misses.`);
+  await expect(note).toContainText(`${due} due ${due === 1 ? "hand" : "hands"} reviewed, 0 misses.`);
+  await expect(tag).toHaveAttribute("aria-label", "Hand 10 of 10");
   await page.getByRole("button", { name: "Deal hand", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("That's this review's 10 hands.");
   await note.getByRole("button", { name: "Another round (10 hands)" }).click();
   await drillHand(page, true);
-  await expect(note).toContainText("Hand 12 of 20");
+  await expect(tag).toHaveAttribute("aria-label", /^Hand 12 of 20/);
 
   await page.getByRole("link", { name: "Train", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Nothing due now" })).toBeVisible();
