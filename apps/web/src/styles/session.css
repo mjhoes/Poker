@@ -114,7 +114,8 @@
 .hand-cards { display: flex; align-items: flex-start; justify-content: center; gap: clamp(6px, 1.6vw, 14px); width: 100%; }
 .hand-card { position: relative; width: clamp(54px, 10.5vw, 104px); padding: 0; border: 0; background: transparent; color: inherit; transition: transform var(--dur-fast) var(--ease-out); animation: card-in var(--deal-duration) var(--ease-out) backwards; animation-delay: calc(var(--i, 0) * var(--deal-step)); }
 .card-shell { position: relative; display: block; border-radius: 8px; box-shadow: 0 12px 24px color-mix(in srgb, var(--felt-shadow) 55%, transparent); transition: box-shadow var(--dur-base) ease, opacity var(--dur-base) ease, outline-color var(--dur-base) ease; outline: 3px solid transparent; outline-offset: 2px; }
-.hand-card:not(:disabled):hover { transform: translateY(-4px); }
+/* Touch screens keep :hover on the last card tapped, which left it 4px up; only a real pointer lifts on hover. */
+@media (hover: hover) and (pointer: fine) { .hand-card:not(:disabled):hover { transform: translateY(-4px); } }
 .hand-card.held, .hand-card.held:not(:disabled):hover { transform: translateY(-10px); }
 .hand-card.held .card-shell { outline-color: var(--felt-accent); box-shadow: 0 16px 28px color-mix(in srgb, var(--felt-shadow) 60%, transparent), 0 0 0 1px var(--felt-accent); }
 .hand-card:disabled { opacity: 1; cursor: default; }
