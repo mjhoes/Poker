@@ -107,6 +107,7 @@ so a long session still keeps them moving.
   - `pairStreaks` reads newest first and stops once every run is settled (raw decisions by `createdAt`, then the
     archive), so these reads stay quick with a long history.
   - At 10 the pair leaves the list at once and is kept as fixed (`training.fixed`).
+  - `training.fixed` holds each pair once (`addFixed`, keyed by best hold and hold chosen). A pair that comes back after a later mistake shows only on the list, with its new run, until it's fixed again; then its one entry is updated, not repeated (`fixedPairs`).
   - **Where it shows:** in play there's no box above the table. The table's top line reads "Weakness 4 pairs · 2 fixed"
     (`WeaknessTag`: pairs still to fix, pairs fixed this session), in place of the hand number. A list button beside
     the gear opens the pairs on the felt under the top line (`WeaknessStrip`), and they stay open from hand to hand

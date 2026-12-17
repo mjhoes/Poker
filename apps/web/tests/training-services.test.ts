@@ -13,6 +13,7 @@ import { walletService } from "../src/services/wallets";
 import { sessionService } from "../src/services/sessions";
 import { createPlayService } from "../src/services/play";
 import { trainingService } from "../src/services/training";
+import { fixedPairs } from "../src/training/core";
 import { statsService } from "../src/services/statistics";
 import { paytableService } from "../src/services/paytables";
 import { draftFromLibrary, quickFill } from "../src/paytables/model";
@@ -216,6 +217,27 @@ describe("training plans", () => {
     for (let index = 0; index < 15; index++) await answer(play, session.id, 0b01111);
     expect(reads).toHaveBeenCalledTimes(2);
     expect(await training()).toMatchObject({ targetsAt: 25, targets: [{ bestLabel: "Two pair", weight: 1 }] });
+  });
+  it("lists a pair once when it comes back after a mistake and is fixed again (PR #25 review)", async () => {
+    const { machine, fixedPlay } = await setup();
+    const play = fixedPlay(0.1);
+    const pair = { bestLabel: RF4, chosenLabel: "DRAW5", weight: 2 };
+    // Fixed at hand 10; the re-read at hand 26 has it back (history: the miss at hand 25).
+    vi.spyOn(trainingService, "weaknessTargets").mockResolvedValue([{ ...pair, streak: 0 }]);
+    const session = await trainingService.start({ machineId: machine.id, kind: "weakness" });
+    const training = async () => (await sessionService.list()).find(row => row.id === session.id)!.training!;
+    for (let index = 0; index < 10; index++) await answer(play, session.id, 0b01111);
+    expect(await training()).toMatchObject({ targets: [], fixed: [{ bestLabel: RF4, chosenLabel: "DRAW5" }] });
+    for (let index = 0; index < 14; index++) await answer(play, session.id, 0b01111);
+    await answer(play, session.id, 0); // hand 25: a miss
+    await answer(play, session.id, 0b01111); // hand 26, from the re-read: the pair is back
+    expect(await training()).toMatchObject({ targetsAt: 25, targets: [{ bestLabel: RF4, streak: 1 }] });
+    expect(fixedPairs(await training())).toEqual([]);
+    for (let index = 0; index < 9; index++) await answer(play, session.id, 0b01111);
+    const after = await training();
+    expect(after.targets).toEqual([]);
+    expect(after.fixed).toHaveLength(1);
+    expect(after.fixed![0]).toMatchObject({ bestLabel: RF4, chosenLabel: "DRAW5", streak: 10 });
   });
   it("counts every hand of a pair toward its run, however it was dealt (PR #18 review)", async () => {
     const { machine, fixedPlay } = await setup();

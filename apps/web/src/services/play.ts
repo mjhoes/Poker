@@ -13,7 +13,7 @@ import { creditState } from "./money";
 import { betForNextDeal } from "./bet";
 import { recordAnswer, trainingService } from "./training";
 import { ladderAnswer, switcherDealt } from "../training/plans";
-import { PAIR_FIXED_STREAK, reviewAnswer, reviewDealt, weaknessAnswer } from "../training/core";
+import { addFixed, PAIR_FIXED_STREAK, reviewAnswer, reviewDealt, weaknessAnswer } from "../training/core";
 
 type PlayEngine = Pick<EngineAPI, "prepareRound" | "resolveRound">;
 type PlayPlan = Pick<typeof trainingService, "nextDeal"> & Partial<Pick<typeof trainingService, "pairHits" | "pairStreaks">>;
@@ -79,7 +79,7 @@ export function createPlayService(getEngine: () => PlayEngine = engineClient, pl
           if (pairsOf(training.targets ?? []) !== pairsOf(initial.training?.targets ?? [])) throw new Error("The training targets changed while dealing. Deal again.");
           training = {
             ...training, targets: weakness.targets, pendingTarget: weakness.target, pendingPairs,
-            fixed: weakness.fixed.length ? [...(training.fixed ?? []), ...weakness.fixed].slice(-50) : training.fixed,
+            fixed: weakness.fixed.length ? addFixed(training.fixed, weakness.fixed) : training.fixed,
             ...(weakness.refreshedAt !== undefined ? { targetsAt: weakness.refreshedAt } : {}),
           };
         }
@@ -156,7 +156,7 @@ export function createPlayService(getEngine: () => PlayEngine = engineClient, pl
             const known = new Map(hits.filter(index => training!.targets?.[index]).map((index, at) => [index, history[at]]));
             const current = (training.targets ?? []).map((target, index) => known.get(index) === undefined ? target : { ...target, streak: known.get(index)! });
             const { targets, fixed } = weaknessAnswer(current, hits, grade.correct);
-            training = { ...training, targets, pendingTarget: null, pendingPairs: [], fixed: fixed.length ? [...(training.fixed ?? []), ...fixed].slice(-50) : training.fixed };
+            training = { ...training, targets, pendingTarget: null, pendingPairs: [], fixed: fixed.length ? addFixed(training.fixed, fixed) : training.fixed };
           }
           attempts++;
         }

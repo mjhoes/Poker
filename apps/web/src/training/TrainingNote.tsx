@@ -7,7 +7,7 @@ import { shortHoldName } from "../table/hold-names";
 import { trainingService } from "../services/training";
 import { betForNextDeal } from "../services/bet";
 import { useFamily, useReview, useTrainingTable } from "./useTraining";
-import { PAIR_FIXED_STREAK, TARGETS_REFRESH_HANDS } from "./core";
+import { fixedPairs, PAIR_FIXED_STREAK, TARGETS_REFRESH_HANDS } from "./core";
 import { LadderNote, SwitcherNote } from "./RoundB";
 
 const number = (value: number, digits = 0) => value.toLocaleString(undefined, { maximumFractionDigits: digits, minimumFractionDigits: digits });
@@ -74,7 +74,7 @@ const plural = (count: number, noun: string) => `${number(count)} ${noun}${count
 
 /** The Weakness Trainer in the table's top line: "4 pairs · 2 fixed" (pairs still to fix, pairs fixed this session). */
 export function WeaknessTag({ training }: { training: Training }) {
-  const pairs = training.targets?.length ?? 0, fixed = training.fixed?.length ?? 0;
+  const pairs = training.targets?.length ?? 0, fixed = fixedPairs(training).length;
   return <span className="review-tag weakness-tag" aria-label={`${plural(pairs, "pair")} to fix${fixed ? `, ${number(fixed)} fixed this session` : ""}`}>
     <span aria-hidden="true">{plural(pairs, "pair")}</span>
     {!!fixed && <span className="weakness-tag-fixed" aria-hidden="true">{number(fixed)} fixed</span>}
@@ -113,7 +113,7 @@ function RunMeter({ streak }: { streak: number }) {
 export function WeaknessStrip({ session, onClose }: { session: Session; onClose: () => void }) {
   const familyId = useFamily(session.machineSnapshot.paytableId) ?? "";
   const training = session.training!;
-  const targets = training.targets ?? [], fixed = training.fixed ?? [];
+  const targets = training.targets ?? [], fixed = fixedPairs(training);
   return <section className="weakness-strip" id="weakness-strip" aria-label="Your costliest mistakes">
     <div className="weakness-strip-head"><b>Your costliest mistakes</b><span>right in a row, of {PAIR_FIXED_STREAK}</span>
       <button type="button" className="why-this-hand-close" aria-label="Hide your costliest mistakes" onClick={onClose}><Icon name="x" size={14} /></button></div>
@@ -145,6 +145,7 @@ export function TrainingNote({ session, review, busy, run }: { session: Session;
   // So does a Weakness Trainer in play (its pairs behind the list button); its closed report keeps the full list.
   if (training.kind === "weakness" && session.status !== "closed") return null;
   const label = (value: string) => gradeLabel(value, familyId ?? "");
+  const fixed = fixedPairs(training);
   return <section className="focused-drill-note training-note" aria-label="Training plan">
     {training.kind === "ladder" ? <LadderNote session={session} />
     : training.kind === "switcher" ? <SwitcherNote session={session} />
@@ -161,12 +162,12 @@ export function TrainingNote({ session, review, busy, run }: { session: Session;
       {training.targets?.length ? <span>Get each one right {PAIR_FIXED_STREAK} times in a row to fix it.</span>
         : <span>No costly mistakes left on this table, so hands are due reviews and ordinary deals. The list is re-read every {TARGETS_REFRESH_HANDS} hands.</span>}
       {/* One pair per row: the best hold, the hold you tend to choose, and its run of right answers (or a check once fixed). */}
-      {!!(training.targets?.length || training.fixed?.length) && <ul className="weakness-pairs">
+      {!!(training.targets?.length || fixed.length) && <ul className="weakness-pairs">
         {training.targets?.map((target, index) => <li key={`t${index}`}>
           <div><strong>{label(target.bestLabel)}</strong><span>your hold: {label(target.chosenLabel)}</span></div>
           <b className="weakness-run" aria-label={`${target.streak} of ${PAIR_FIXED_STREAK} right in a row`}>{target.streak}/{PAIR_FIXED_STREAK}</b>
         </li>)}
-        {training.fixed?.map((target, index) => <li key={`f${index}`} className="is-fixed">
+        {fixed.map((target, index) => <li key={`f${index}`} className="is-fixed">
           <div><strong>{label(target.bestLabel)}</strong><span>your hold: {label(target.chosenLabel)}</span></div>
           <b className="weakness-run"><Icon name="check" size={14} />Fixed</b>
         </li>)}
