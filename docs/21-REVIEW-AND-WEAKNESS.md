@@ -106,7 +106,10 @@ so a long session still keeps them moving.
     history always agree.
   - `pairStreaks` reads newest first and stops once every run is settled (raw decisions by `createdAt`, then the
     archive), so these reads stay quick with a long history.
-  - At 10 the pair leaves the list at once and is listed under "Fixed this session" (`training.fixed`).
+  - At 10 the pair leaves the list at once and is kept as fixed (`training.fixed`).
+  - **The session note** (`TrainingNote`) is a short list, one row per pair: the best hold in bold, "your hold: …"
+    under it, and its run on the right ("9/10", read out as "9 of 10 right in a row"). Pairs fixed this session follow
+    in green with "✓ Fixed". The same list shows in the closed session's report.
   - Every `TARGETS_REFRESH_HANDS` (25) hands the targets are re-read (`training.targetsAt`): fixed pairs leave, and
     new costly ones join.
 - **Mix:** 70% a target (chosen by weight), 10% a due card, 20% an ordinary hand. The ordinary share went up from 10%,

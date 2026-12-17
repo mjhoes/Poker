@@ -39,7 +39,14 @@
 .switcher-compare li.is-wrong { border-left-color: var(--danger); }
 .switcher-compare li span { color: var(--muted); }
 @media (max-width: 960px) { .train-grid { grid-template-columns: 1fr; } }
-.training-note .training-fixed { display: block; margin-top: 4px; color: var(--success, #2f6b45); }
+/* The Weakness Trainer note: one pair per row, its run of right answers on the right. */
+.weakness-pairs { display: grid; gap: 0; margin: 8px 0 0; padding: 0; list-style: none; }
+.weakness-pairs li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid #e4dcc0; }
+.weakness-pairs li > div { min-width: 0; }
+.weakness-pairs strong { display: block; color: var(--ink); font-size: var(--text-sm); font-weight: 650; line-height: 1.3; }
+.focused-drill-note .weakness-pairs span { display: block; line-height: 1.35; }
+.weakness-run { display: inline-flex; flex: none; align-items: center; gap: 3px; color: #786a3f; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.weakness-pairs li.is-fixed strong, .weakness-pairs li.is-fixed .weakness-run { color: var(--success, #2f6b45); }
 .train-which { margin-bottom: 16px; }
 .train-which ul { display: grid; gap: 6px; margin: 8px 0 0; padding-left: 18px; font-size: var(--text-sm); line-height: 1.5; }
 .train-counts { font-size: var(--text-xs); }

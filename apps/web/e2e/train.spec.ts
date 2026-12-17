@@ -111,7 +111,10 @@ test("adaptive training: cards from play, a review of set length with Another ro
   await page.getByRole("button", { name: "Start Weakness Trainer" }).click();
   await expect(page.locator(".session-eyebrow")).toContainText("Weakness Trainer");
   await expect(page.getByRole("region", { name: "Training plan" })).toContainText("Your costliest mistakes");
-  await expect(page.getByRole("region", { name: "Training plan" })).toContainText(/of 10 in a row/);
+  // One row per pair: the best hold, your hold and its run of right answers.
+  const pairs = page.getByRole("region", { name: "Training plan" }).getByRole("listitem");
+  await expect(pairs.first()).toContainText("your hold: ");
+  await expect(pairs.first().getByLabel(/^\d+ of 10 right in a row$/)).toHaveText(/^\d+\/10$/);
   await drillHand(page, true);
   expect((await openSession(page)).training?.targets?.length).toBeGreaterThan(0);
   expect(errors).toEqual([]);

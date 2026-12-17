@@ -658,6 +658,8 @@ R3 — why one hold beats another:
     each first answer, so answers in other sessions count (a paused trainer can't "fix" a pair history doesn't); a
     pair leaves at 10
     (`training.fixed`), and targets are re-read every 25 hands (`targetsAt`).
+  - **Session note:** a short list (`.weakness-pairs`), one row per pair: best hold, "your hold: …", and "9/10" on the
+    right; pairs fixed this session follow in green with "✓ Fixed".
   - **Mix:** 70% targets, 10% due cards, 20% ordinary hands.
 - **Plumbing:** `trainingService.nextDeal` returns `{ target, review?, weakness? }`, and `services/play.ts` records them
   on deal and on the first answer.

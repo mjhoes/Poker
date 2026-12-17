@@ -93,9 +93,19 @@ export function TrainingNote({ session, review, busy, run }: { session: Session;
     : training.kind === "weakness" ? <>
       <p className="eyebrow">WEAKNESS TRAINER</p>
       <h2>{training.targets?.length ? "Your costliest mistakes" : "Reviews and ordinary hands"}</h2>
-      {training.targets?.length ? <span>{training.targets.map(target => `${label(target.bestLabel)} (not ${label(target.chosenLabel)}): ${target.streak} of ${PAIR_FIXED_STREAK} in a row`).join(" · ")}</span>
+      {training.targets?.length ? <span>Get each one right {PAIR_FIXED_STREAK} times in a row to fix it.</span>
         : <span>No costly mistakes left on this table, so hands are due reviews and ordinary deals. The list is re-read every {TARGETS_REFRESH_HANDS} hands.</span>}
-      {!!training.fixed?.length && <span className="training-fixed">Fixed this session: {training.fixed.map(target => `${label(target.bestLabel)} over ${label(target.chosenLabel)}`).join(" · ")}</span>}
+      {/* One pair per row: the best hold, the hold you tend to choose, and its run of right answers (or a check once fixed). */}
+      {!!(training.targets?.length || training.fixed?.length) && <ul className="weakness-pairs">
+        {training.targets?.map((target, index) => <li key={`t${index}`}>
+          <div><strong>{label(target.bestLabel)}</strong><span>your hold: {label(target.chosenLabel)}</span></div>
+          <b className="weakness-run" aria-label={`${target.streak} of ${PAIR_FIXED_STREAK} right in a row`}>{target.streak}/{PAIR_FIXED_STREAK}</b>
+        </li>)}
+        {training.fixed?.map((target, index) => <li key={`f${index}`} className="is-fixed">
+          <div><strong>{label(target.bestLabel)}</strong><span>your hold: {label(target.chosenLabel)}</span></div>
+          <b className="weakness-run"><Icon name="check" size={14} />Fixed</b>
+        </li>)}
+      </ul>}
     </> : <>
       <p className="eyebrow">CLOSE CALLS</p>
       <h2>Best two holds within {number(training.closeCallPerCoin ?? 0.1, 2)} credits per coin</h2>
