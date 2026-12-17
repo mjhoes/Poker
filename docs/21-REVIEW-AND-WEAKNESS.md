@@ -107,9 +107,14 @@ so a long session still keeps them moving.
   - `pairStreaks` reads newest first and stops once every run is settled (raw decisions by `createdAt`, then the
     archive), so these reads stay quick with a long history.
   - At 10 the pair leaves the list at once and is kept as fixed (`training.fixed`).
-  - **The session note** (`TrainingNote`) is a short list, one row per pair: the best hold in bold, "your hold: …"
-    under it, and its run on the right ("9/10", read out as "9 of 10 right in a row"). Pairs fixed this session follow
-    in green with "✓ Fixed". The same list shows in the closed session's report.
+  - **Where it shows:** in play there's no box above the table. The table's top line reads "Weakness 4 pairs · 2 fixed"
+    (`WeaknessTag`: pairs still to fix, pairs fixed this session), in place of the hand number. A list button beside
+    the gear opens the pairs on the felt under the top line (`WeaknessStrip`), and they stay open from hand to hand
+    until closed. One compact row per pair: short hold names ("Unsuited KJ not Discard all five cards"; the full names
+    wherever shortening would make a pair's holds, or two pairs, read the same) and a 10-step run meter with "7/10"
+    (read out as "7 of 10 right in a row"). Pairs fixed this session fold into one line: "✓ 2 fixed · …".
+  - **In the closed session's report** (`TrainingNote`), the full list: one row per pair, the best hold in bold, "your
+    hold: …" under it and its run on the right; pairs fixed this session follow in green with "✓ Fixed".
   - Every `TARGETS_REFRESH_HANDS` (25) hands the targets are re-read (`training.targetsAt`): fixed pairs leave, and
     new costly ones join.
 - **Mix:** 70% a target (chosen by weight), 10% a due card, 20% an ordinary hand. The ordinary share went up from 10%,

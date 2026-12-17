@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { getGameFamily } from "@perfect-draw/engine";
 import { PaceChip, PaceMeter } from "../cruise/PaceMeter";
-import { ReviewTag, TrainingNote, WhyButton, WhyThisHand, useReviewProgress } from "../training/TrainingNote";
+import { ReviewTag, TrainingNote, WeaknessButton, WeaknessStrip, WeaknessTag, WhyButton, WhyThisHand, useReviewProgress } from "../training/TrainingNote";
 import type { Run } from "../hooks/useActionRunner";
 import { findPaytable } from "../paytables/catalog";
 import type { FeedbackMode, Session } from "@perfect-draw/shared";
@@ -75,6 +75,8 @@ export function SessionPage({ session, felt, sessions, analysis, analysisError, 
   // "Why this hand?" stays open for the hand it was asked on only.
   const [whyFor, setWhyFor] = useState<string | null>(null);
   const whyOpen = !!review?.reason && !!state?.handId && whyFor === state.handId;
+  // The Weakness Trainer's pairs, opened from the top line; they stay open from hand to hand until closed.
+  const [pairsOpen, setPairsOpen] = useState(false);
   const detailsOpen = detailsChoice?.key === gradeKey ? detailsChoice.open : !shownGrade?.correct;
   const toggleDetails = () => setDetailsChoice({ key: gradeKey, open: !detailsOpen });
 
@@ -146,6 +148,7 @@ export function SessionPage({ session, felt, sessions, analysis, analysisError, 
   const bet = currentBet(session).coins;
 
   const closed = session.status === "closed";
+  const weakness = session.training?.kind === "weakness" && !closed;
   // The training plan's note sits above the table while playing; once closed, inside the report.
   const notes = <>
     {session.training && <TrainingNote session={session} review={review} busy={busy} run={run} />}
@@ -181,8 +184,9 @@ export function SessionPage({ session, felt, sessions, analysis, analysisError, 
       </section> : <section className="play-console">
         <div className="play-table" data-felt={felt} data-speed={dealSpeed}>
           <div className={`play-topline ${outcome ? "has-result" : ""}`}>
-            <span className="play-mode-tag">{sessionModeName(session)}</span>
+            <span className="play-mode-tag">{weakness ? "Weakness" : sessionModeName(session)}</span>
             {review && <ReviewTag review={review} />}
+            {weakness && <WeaknessTag training={session.training!} />}
             {session.pace && <PaceChip session={session} />}
             {/* After a draw the hand's result takes the hand number's place: the banner over the cards only flashes. */}
             {outcome && <span className={`hand-result ${noWin ? "is-no-win" : "is-win"}`} role="status" style={{ minWidth: `calc(3.4em + ${resultCredits.length}ch)` }}>
@@ -192,12 +196,14 @@ export function SessionPage({ session, felt, sessions, analysis, analysisError, 
               <span className="hand-result-dollars">{"\u200b"}<span>({noWin ? "−" : "+"}{dollarsFor(noWin ? handBet : outcome.totalPayoutCoins, config.denominationCents)})</span></span>
             </span>}
             {/* A review shows its place ("6/50") instead of the hand number. */}
-            {!outcome && (review ? <span className="topline-spacer" /> : <span className="hand-counter">Hand {state?.handIndex ? String(state.handIndex).padStart(3, "0") : "—"}</span>)}
+            {!outcome && (review || weakness ? <span className="topline-spacer" /> : <span className="hand-counter">Hand {state?.handIndex ? String(state.handIndex).padStart(3, "0") : "—"}</span>)}
             {review?.reason && state?.handId && <WhyButton open={whyOpen} onToggle={() => setWhyFor(whyOpen ? null : state.handId)} />}
+            {weakness && <WeaknessButton open={pairsOpen} onToggle={() => setPairsOpen(open => !open)} />}
             {session.status !== "closed" && <TableSettings session={session} busy={busy} onFeedback={mode => onFeedback(session, mode)} />}
           </div>
 
           {whyOpen && review?.reason && <WhyThisHand reason={review.reason} onClose={() => setWhyFor(null)} />}
+          {weakness && pairsOpen && <WeaknessStrip session={session} onClose={() => setPairsOpen(false)} />}
           <PayTable paytableId={handPaytableId(session)} coins={bet} hits={hits} />
           <LineRows session={session} familyId={familyId} />
 

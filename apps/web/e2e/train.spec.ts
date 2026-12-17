@@ -110,13 +110,29 @@ test("adaptive training: cards from play, a review of set length with Another ro
   await expect(page.getByRole("region", { name: "Your costliest mistakes" }).getByRole("listitem").first()).toContainText(/\d+ of 10 in a row/);
   await page.getByRole("button", { name: "Start Weakness Trainer" }).click();
   await expect(page.locator(".session-eyebrow")).toContainText("Weakness Trainer");
-  await expect(page.getByRole("region", { name: "Training plan" })).toContainText("Your costliest mistakes");
-  // One row per pair: the best hold, your hold and its run of right answers.
+  // In play it lives in the table's top line ("4 pairs"), no box above the table; the list button opens its pairs.
+  await expect(page.getByRole("region", { name: "Training plan" })).toHaveCount(0);
+  await expect(page.locator(".play-topline .weakness-tag")).toHaveAttribute("aria-label", /^\d+ pairs? to fix$/);
+  const listButton = page.getByRole("button", { name: "Your costliest mistakes", exact: true });
+  await listButton.click();
+  const strip = page.getByRole("region", { name: "Your costliest mistakes" });
+  const firstPair = strip.getByRole("listitem").first();
+  await expect(firstPair).toContainText(" not ");
+  await expect(firstPair.getByRole("img", { name: /^\d+ of 10 right in a row$/ })).toContainText(/\d+\/10$/);
+  // It stays open from hand to hand until closed.
+  await drillHand(page, true);
+  expect((await openSession(page)).training?.targets?.length).toBeGreaterThan(0);
+  await expect(strip).toBeVisible();
+  await page.getByRole("button", { name: "Hide your costliest mistakes", exact: true }).first().click();
+  await expect(strip).toHaveCount(0);
+  await expect(listButton).toHaveAttribute("aria-expanded", "false");
+
+  // The closed session's report lists each pair in full: the best hold, your hold and its run.
+  await page.getByRole("button", { name: "Close session", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Close session", exact: true }).click();
   const pairs = page.getByRole("region", { name: "Training plan" }).getByRole("listitem");
   await expect(pairs.first()).toContainText("your hold: ");
   await expect(pairs.first().getByLabel(/^\d+ of 10 right in a row$/)).toHaveText(/^\d+\/10$/);
-  await drillHand(page, true);
-  expect((await openSession(page)).training?.targets?.length).toBeGreaterThan(0);
   expect(errors).toEqual([]);
 });
 

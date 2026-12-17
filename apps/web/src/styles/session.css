@@ -43,6 +43,27 @@
 .why-this-hand { display: flex; align-items: baseline; gap: 8px; margin: 0; padding: 6px 6px 6px 10px; border: 1px solid color-mix(in srgb, var(--felt-accent) 45%, transparent); border-radius: 7px; background: color-mix(in srgb, var(--felt-accent) 14%, transparent); color: var(--felt-ink); font-size: var(--text-md); line-height: 1.4; animation: fade-in var(--dur-base) ease both; }
 .why-this-hand b { flex: none; color: var(--felt-accent); font: 700 9.5px var(--font-ui); letter-spacing: .1em; text-transform: uppercase; }
 .why-this-hand-close { display: inline-flex; flex: none; align-self: center; margin-left: auto; padding: 3px; border: 0; background: none; color: var(--felt-muted); cursor: pointer; }
+.why-button .icon { display: block; }
+.weakness-tag-fixed { color: #8fd3a5; }
+.weakness-tag-fixed:before { margin-right: .55em; color: var(--felt-muted); content: "·"; }
+/* The Weakness Trainer's pairs on the felt, under the top line. */
+.weakness-strip { padding: 2px 10px 6px; border: 1px solid color-mix(in srgb, var(--felt-accent) 40%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--felt-accent) 10%, transparent); color: var(--felt-ink); animation: fade-in var(--dur-base) ease both; }
+.weakness-strip-head { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+.weakness-strip-head b { color: var(--felt-accent); font: 700 9.5px var(--font-ui); letter-spacing: .1em; text-transform: uppercase; }
+.weakness-strip-head span { margin-left: auto; color: var(--felt-muted); font-size: var(--text-xs); }
+.weakness-strip-head .why-this-hand-close { margin-left: 0; }
+.weakness-strip p { margin: 4px 0; font-size: var(--text-sm); line-height: 1.4; }
+.weakness-rows { margin: 0; padding: 0; list-style: none; }
+.weakness-rows li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 5px 0; border-top: 1px solid color-mix(in srgb, var(--felt-ink) 13%, transparent); font-size: var(--text-sm); line-height: 1.3; }
+.weakness-row-names strong { font-weight: 650; }
+.weakness-row-names > span { color: var(--felt-muted); }
+.weakness-rows li.is-fixed, .weakness-rows li.is-fixed .weakness-row-names > span { color: #8fd3a5; }
+.weakness-rows li.is-fixed .icon { display: inline-block; margin-right: 4px; vertical-align: -2px; }
+.run-meter { display: inline-flex; align-items: center; gap: 6px; }
+.run-meter-steps { display: inline-flex; gap: 2px; }
+.run-meter-steps i { width: 4px; height: 9px; border-radius: 1.5px; background: color-mix(in srgb, var(--felt-ink) 18%, transparent); }
+.run-meter-steps i.is-on { background: var(--felt-accent); }
+.run-meter em { min-width: 3.4ch; color: var(--felt-muted); font: 650 var(--text-xs) var(--font-ui); font-style: normal; font-variant-numeric: tabular-nums; text-align: right; }
 /* A finished hand's result, where the hand number was: gold for a win, quiet for none. */
 .hand-result { display: flex; flex: 0 1000 auto; justify-content: flex-end; align-items: baseline; gap: .4em; min-width: 0; overflow: hidden; margin-left: auto; color: var(--felt-ink); font-size: 11.5px; font-weight: 800; letter-spacing: .06em; white-space: nowrap; animation: fade-in .3s ease backwards; animation-delay: calc(5 * var(--deal-step)); }
 .hand-result.is-win { color: var(--felt-accent); }
