@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getGameFamily } from "@perfect-draw/engine";
+import { evaluateHand } from "@perfect-draw/engine";
 import { PaceChip, PaceMeter } from "../cruise/PaceMeter";
 import { ReviewTag, TrainingNote, WeaknessButton, WeaknessStrip, WeaknessTag, WhyButton, WhyThisHand, useReviewProgress } from "../training/TrainingNote";
 import type { Run } from "../hooks/useActionRunner";
@@ -38,13 +38,13 @@ function SessionHistory({ sessions, onSelect }: { sessions: Session[]; onSelect:
   </div>)}</>;
 }
 
-export function SessionPage({ session, felt, sessions, analysis, analysisError, analysisLoading, busy, run, playError, onRetryPlay, onPause, onResume, onClose, onSelect, onHold, onSetMask, onDeal, onSubmit, onFeedback, onRetry, onBet, onBetMax, onDrill, onPlayAgain, onOpen }: {
+export function SessionPage({ session, felt, sessions, analysis, analysisError, analysisLoading, busy, run, playError, onRetryPlay, onPause, onResume, onClose, onSelect, onHold, onSetMask, onDeal, onSubmit, onFeedback, onHighlightDealtWin, onRetry, onBet, onBetMax, onDrill, onPlayAgain, onOpen }: {
   session?: Session; felt: FeltId; sessions: Session[]; analysis: TableSummary | null; analysisError: string; analysisLoading: boolean; busy: boolean; run: Run;
   playError: string; onRetryPlay: () => void;
   onPause: (session: Session) => void; onResume: (session: Session) => void; onClose: (session: Session) => void; onSelect: (id: string) => void;
   onHold: (session: Session, index: number) => void; onSetMask: (session: Session, mask: number) => void;
   onDeal: (session: Session) => void; onSubmit: (session: Session, confirmMistake?: boolean) => void;
-  onFeedback: (session: Session, mode: FeedbackMode) => void; onRetry: () => void;
+  onFeedback: (session: Session, mode: FeedbackMode) => void; onHighlightDealtWin: (session: Session, on: boolean) => void; onRetry: () => void;
   onBet: (session: Session, coins: number) => void; onBetMax: (session: Session) => void;
   /** From a closed session's report: a focused drill on a mistake, the same machine again, or another page. */
   onDrill: (session: Session, label: string) => void; onPlayAgain: (session: Session) => void; onOpen: (path: "/" | "/train" | "/cruise") => void;
@@ -134,15 +134,14 @@ export function SessionPage({ session, felt, sessions, analysis, analysisError, 
   const mainLine = outcome?.lines[0];
   const mainWinning = mainLine && mainLine.payoutCoins > 0 ? winningMask(mainLine.hand, mainLine.rank, familyId) : 0;
   const hits = new Set(outcome?.lines.filter(line => line.payoutCoins > 0).map(line => line.rank) ?? []);
+  // A dealt hand that already pays lights its pay table row, as on most machines; nothing is held for you.
+  const dealtRank = state?.phase === "holding" && state.handId && config.highlightDealtWin && cardSet.length === 5 ? evaluateHand(cardSet, familyId) : null;
+  const dealtHit = dealtRank && dealtRank !== "NOTHING" ? dealtRank : null;
   // A draw that pays nothing says so, with what the hand cost: the table shouldn't look the same as before a deal.
   const noWin = !!outcome && outcome.totalPayoutCoins === 0;
   const handBet = (state?.handCoins ?? config.coins) * config.lines;
-  // Four of a kind and better (every hand ranked above a full house) earns a longer flash.
-  const ranks = getGameFamily(familyId).handRanks;
-  const bigWin = !!mainLine && mainLine.payoutCoins > 0 && ranks.indexOf(mainLine.rank as never) < ranks.indexOf("FULL_HOUSE");
   // The result's credits are never cut: its minimum width is a shortened hand name plus every character of them.
   const resultCredits = noWin ? `−${grouped(handBet)}` : `+${grouped(outcome?.totalPayoutCoins ?? 0)}`;
-  const bannerTiming = `${bigWin ? "is-big" : ""} ${finalGrade?.correct ? "after-stamp" : ""}`.trim();
   const suggestedMask = reviewing && warning ? warning.bestMask : 0;
   const handKey = state?.handId ?? "preview";
   const bet = currentBet(session).coins;
@@ -199,12 +198,12 @@ export function SessionPage({ session, felt, sessions, analysis, analysisError, 
             {!outcome && (review || weakness ? <span className="topline-spacer" /> : <span className="hand-counter">Hand {state?.handIndex ? String(state.handIndex).padStart(3, "0") : "—"}</span>)}
             {review?.reason && state?.handId && <WhyButton open={whyOpen} onToggle={() => setWhyFor(whyOpen ? null : state.handId)} />}
             {weakness && <WeaknessButton open={pairsOpen} onToggle={() => setPairsOpen(open => !open)} />}
-            {session.status !== "closed" && <TableSettings session={session} busy={busy} onFeedback={mode => onFeedback(session, mode)} />}
+            {session.status !== "closed" && <TableSettings session={session} busy={busy} onFeedback={mode => onFeedback(session, mode)} onHighlightDealtWin={on => onHighlightDealtWin(session, on)} />}
           </div>
 
           {whyOpen && review?.reason && <WhyThisHand reason={review.reason} onClose={() => setWhyFor(null)} />}
           {weakness && pairsOpen && <WeaknessStrip session={session} onClose={() => setPairsOpen(false)} />}
-          <PayTable paytableId={handPaytableId(session)} coins={bet} hits={hits} />
+          <PayTable paytableId={handPaytableId(session)} coins={bet} hits={hits} dealt={dealtHit} />
           <LineRows session={session} familyId={familyId} />
 
           <div className={`hand-zone ${noWin ? "is-no-win" : ""}`}>
@@ -218,14 +217,6 @@ export function SessionPage({ session, felt, sessions, analysis, analysisError, 
                     suggested={!!(suggestedMask & bit)} onClick={() => onHold(session, index)} />;
                 })}
               </div>
-              {/* A brief flash over the cards, after the Optimal stamp when there is one; the top line keeps the result. */}
-              {mainLine && mainLine.payoutCoins > 0 && <div className={`hand-banner ${bannerTiming}`} aria-hidden="true">
-                {config.lines > 1 ? "Line 1 · " : ""}{shortRankName(mainLine.rank)} · <CoinAmount amount={mainLine.payoutCoins} denominationCents={config.denominationCents} />
-              </div>}
-              {noWin && <div className={`hand-banner is-no-win ${bannerTiming}`} aria-hidden="true">
-                No win · <CoinAmount amount={-handBet} denominationCents={config.denominationCents} signed />
-              </div>}
-              {mainLine && mainLine.payoutCoins === 0 && !noWin && <div className={`hand-banner is-no-win ${bannerTiming}`} aria-hidden="true">Line 1 · No win</div>}
               {finalGrade?.correct && <div className="optimal-stamp" aria-hidden="true"><Icon name="check" size={18} />Optimal</div>}
             </> : <>
               <div className="hand-cards is-empty" aria-hidden="true">{[0, 1, 2, 3, 4].map(index => <span key={index} className="hand-card-slot"><CardBack /></span>)}</div>

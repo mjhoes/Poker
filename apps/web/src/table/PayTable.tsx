@@ -14,13 +14,14 @@ export const shortRankName = (rank: string) => SHORT_NAMES[rank] ?? rank.replace
 
 /**
  * The machine's pay table, as printed on the glass: one row per paying hand, one column per coin bet. The column for
- * the current bet is lit, and rows hit by the last draw glow. Split into two panels so it stays short.
+ * the current bet is lit, and rows hit by the last draw glow. A dealt hand that already pays outlines its row (`dealt`)
+ * until the draw. Split into two panels so it stays short.
  */
-type PayTableProps = { paytableId: string; coins: number; hits: ReadonlySet<string> };
+type PayTableProps = { paytableId: string; coins: number; hits: ReadonlySet<string>; dealt?: string | null };
 const sameHits = (a: ReadonlySet<string>, b: ReadonlySet<string>) => a.size === b.size && [...a].every(rank => b.has(rank));
 /** Re-renders only when the table, the bet or the lit rows change: not on every hold, deal or answer. */
-export const PayTable = memo(PayTableView, (a, b) => a.paytableId === b.paytableId && a.coins === b.coins && sameHits(a.hits, b.hits));
-function PayTableView({ paytableId, coins, hits }: PayTableProps) {
+export const PayTable = memo(PayTableView, (a, b) => a.paytableId === b.paytableId && a.coins === b.coins && a.dealt === b.dealt && sameHits(a.hits, b.hits));
+function PayTableView({ paytableId, coins, hits, dealt }: PayTableProps) {
   const table = findPaytable(paytableId);
   if (!table) return null;
   const ranks = getGameFamily(table.familyId).handRanks.filter(rank => rank !== "NOTHING");
@@ -30,8 +31,8 @@ function PayTableView({ paytableId, coins, hits }: PayTableProps) {
     {panels.map((rows, panel) => <table key={panel} className="paytable-panel">
       <caption className="visually-hidden">{table.name} pays, part {panel + 1} of 2</caption>
       <thead><tr><th scope="col">Hand</th>{[1, 2, 3, 4, 5].map(column => <th key={column} scope="col" className={column === coins ? "is-bet" : ""}>{column}<span className="visually-hidden"> coin{column === 1 ? "" : "s"}</span></th>)}</tr></thead>
-      <tbody>{rows.map(rank => <tr key={rank} className={hits.has(rank) ? "is-hit" : ""}>
-        <th scope="row">{shortRankName(rank)}</th>
+      <tbody>{rows.map(rank => <tr key={rank} className={hits.has(rank) ? "is-hit" : dealt === rank ? "is-dealt" : ""}>
+        <th scope="row">{shortRankName(rank)}{dealt === rank && <span className="visually-hidden"> (dealt)</span>}</th>
         {[1, 2, 3, 4, 5].map(column => <td key={column} className={column === coins ? "is-bet" : ""}>{grouped(table.pays[rank]?.[column - 1] ?? 0)}</td>)}
       </tr>)}</tbody>
     </table>)}

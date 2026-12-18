@@ -162,7 +162,7 @@ function App() {
         busy={busy} playError={play.playError} onRetryPlay={play.retryPlay}
         onPause={play.pause} onResume={play.resume} onClose={play.close}
         onSelect={id => { if (sessions[id]?.status === "closed") setSessionViewId(id); else void play.activate(id); }}
-        onHold={play.toggleHeld} onSetMask={play.setHeldMask} onDeal={play.deal} onSubmit={play.submit} onFeedback={play.setFeedback}
+        onHold={play.toggleHeld} onSetMask={play.setHeldMask} onDeal={play.deal} onSubmit={play.submit} onFeedback={play.setFeedback} onHighlightDealtWin={play.setHighlightDealtWin}
         onBet={play.setBet} onBetMax={play.betMax}
         onDrill={(session, label) => void run(async () => { await statsService.train({ machineId: session.machineId, label }); setSessionViewId(null); openRoom(); })}
         onPlayAgain={session => { const machine = machines.find(item => item.id === session.machineId); if (machine && (session.mode === "free_play" || session.mode === "drill")) void playMachine(machine, session.mode); }}

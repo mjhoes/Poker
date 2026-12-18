@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { canonicalizeHand } from "@perfect-draw/engine";
+import { canonicalizeHand, evaluateHand } from "@perfect-draw/engine";
 import { decisionSchema } from "@perfect-draw/shared";
 import { chooseMask, createPlayTable, preparePlaySession, readPlayState } from "./play-helpers";
 
@@ -142,6 +142,7 @@ test("warnings survive reload, corrections keep the mistake, and silent play rep
   await page.getByRole("button", { name: "Silent report", exact: true }).click();
   await expect(page.getByRole("button", { name: "Silent report", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("heading", { name: "Optimal hold", exact: true })).toHaveCount(0);
+  await page.keyboard.press("Escape"); // the settings cover the Deal button
   await page.getByRole("button", { name: "Deal hand", exact: true }).click();
   await expect(page.getByRole("button", { name: "Draw", exact: true })).toBeEnabled();
   session = (await readPlayState(page)).sessions[0]; analysis = session.state.analysis!;
@@ -227,7 +228,7 @@ test("a draw that pays nothing says so, and Deal and Draw look different", async
   await createPlayTable(page, { amount: "500" });
   const deal = page.getByRole("button", { name: "Deal hand", exact: true });
   const draw = page.getByRole("button", { name: "Draw", exact: true });
-  const noWin = page.locator(".hand-banner.is-no-win");
+  const noWin = page.locator(".play-topline .hand-result.is-no-win");
   // Play the best hold until a hand pays nothing (about half of them do).
   for (let hand = 0; hand < 20 && !(await noWin.count()); hand++) {
     await deal.click();
@@ -243,10 +244,8 @@ test("a draw that pays nothing says so, and Deal and Draw look different", async
     // A win: the top line names the hand and what it paid, in place of the hand number.
     if (paid > 0) await expect(page.locator(".play-topline .hand-result.is-win")).toContainText(`+${paid.toLocaleString("en-US")}`);
   }
-  // The banner over the cards only flashes, then fades away so the final hand shows; the top line keeps the result.
-  await expect(noWin).toHaveText(/^No win · −5 credits\s*\(−\$1\.25\)$/); // the dollars sit apart by CSS
-  await expect(noWin).toHaveAttribute("aria-hidden", "true");
-  await expect(noWin).toBeHidden({ timeout: 5000 });
+  // The top line has the result; nothing flashes over the cards.
+  await expect(page.locator(".hand-banner")).toHaveCount(0);
   const result = page.locator(".play-topline .hand-result");
   await expect(result).toHaveAttribute("role", "status");
   await expect(result).toHaveClass(/\bis-no-win\b/);
@@ -301,4 +300,54 @@ test("mobile Rapid Drill saves immediate keyboard feedback without wallet moveme
   expect(audit.ledger).toHaveLength(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
   await page.screenshot({ path: "../../generated-artifacts/screenshots/rapid-drill-mobile.jpg" });
+});
+
+test("a dealt hand that already pays lights its pay table row, holds nothing, and the machine can turn it off", async ({ page }) => {
+  await createPlayTable(page, { amount: "1000" });
+  const deal = page.getByRole("button", { name: "Deal hand", exact: true });
+  const draw = page.getByRole("button", { name: "Draw", exact: true });
+  const dealtRow = page.locator(".paytable tr.is-dealt");
+  const rowNames: Record<string, string> = { JACKS_OR_BETTER: "Jacks or Better", TWO_PAIR: "Two Pair", THREE_KIND: "3 of a Kind", STRAIGHT: "Straight", FLUSH: "Flush", FULL_HOUSE: "Full House", FOUR_KIND: "4 of a Kind", STRAIGHT_FLUSH: "Straight Flush", ROYAL_FLUSH: "Royal Flush" };
+  /** Deal one hand, check the pay table against the dealt hand's rank, then draw the best hold. Returns that rank. */
+  const playOne = async (lit: boolean) => {
+    await deal.click();
+    await expect(draw).toBeEnabled();
+    const state = (await readPlayState(page)).sessions.find(row => row.status !== "closed")!.state;
+    const rank = evaluateHand(state.hand!, "jacks_or_better");
+    if (rank !== "NOTHING" && lit) {
+      await expect(dealtRow).toHaveCount(1);
+      await expect(dealtRow.locator("th")).toContainText(rowNames[rank]);
+      expect(state.heldMask).toBe(0); // lit, never held for you
+      await expect(page.getByRole("group", { name: "Current poker hand. Select cards to hold." }).getByRole("button", { pressed: true })).toHaveCount(0);
+    } else await expect(dealtRow).toHaveCount(0);
+    await chooseMask(page, state.analysis!.best.mask);
+    await draw.click();
+    await expect(deal).toBeEnabled();
+    await expect(dealtRow).toHaveCount(0); // after the draw only the paid row is lit
+    // No result banner over the cards: the top line has it.
+    await expect(page.locator(".play-topline .hand-result")).toBeVisible();
+    await expect(page.locator(".hand-zone .hand-banner")).toHaveCount(0);
+    return rank;
+  };
+  let paying = 0;
+  for (let hand = 0; hand < 40 && paying < 1; hand++) if (await playOne(true) !== "NOTHING") paying++;
+  expect(paying).toBe(1);
+
+  // Off in the table settings: saved on the session's machine and the machine itself.
+  await page.getByRole("button", { name: "Table settings" }).click();
+  const toggle = page.getByRole("checkbox", { name: /Light up a winning deal/ });
+  await expect(toggle).toBeChecked();
+  await toggle.click(); // saved, then shown
+  await expect(toggle).not.toBeChecked();
+  await page.keyboard.press("Escape");
+  expect((await readPlayState(page)).sessions[0].machineSnapshot.highlightDealtWin).toBe(false);
+  paying = 0;
+  for (let hand = 0; hand < 40 && paying < 1; hand++) if (await playOne(false) !== "NOTHING") paying++;
+  expect(paying).toBe(1);
+
+  // The machine's settings show it off too.
+  await page.getByRole("link", { name: "Machines", exact: true }).click();
+  await page.getByRole("button", { name: "More actions for Play test table" }).click();
+  await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
+  await expect(page.getByRole("checkbox", { name: /Light up a winning deal on the pay table/ })).not.toBeChecked();
 });

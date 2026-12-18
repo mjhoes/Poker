@@ -96,7 +96,6 @@ test("on a phone, a win's result beside the pace chip keeps the table's controls
   }
   await expect(result).toBeVisible();
   await expect(chip).toHaveText(/^[\d,]+ \/ 1,250 per hr$/); // measured: the chip at its widest
-  await expect(page.locator(".hand-banner")).toBeHidden({ timeout: 5000 });
   const box = async (locator: ReturnType<Page["locator"]>) => (await locator.boundingBox())!;
   const credits = result.locator(".hand-result-credits");
   await expect(credits).toHaveText(/^\+[\d,]+$/);
