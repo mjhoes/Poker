@@ -19,7 +19,7 @@ import { announceSave } from "./PayTableDialogs";
 
 type MachineForm = {
   name: string; paytableId: string; denomination: string; coins: string; lines: string;
-  theme: Machine["theme"]; speed: Machine["speed"];
+  theme: Machine["theme"]; speed: Machine["speed"]; highlightDealtWin: boolean;
   defaultWalletId: string; casinoName: string; location: string; notes: string;
 };
 
@@ -29,11 +29,11 @@ const FAMILIES = [...new Set(PAY_TABLE_LIBRARY.map(table => table.familyId))];
 
 const formFor = (machine: Machine | undefined, wallets: Wallet[]): MachineForm => machine ? {
   name: machine.name, paytableId: machine.paytableId, denomination: (machine.denominationCents / 100).toFixed(2),
-  coins: String(machine.coins), lines: String(machine.lines), theme: machine.theme, speed: machine.speed,
+  coins: String(machine.coins), lines: String(machine.lines), theme: machine.theme, speed: machine.speed, highlightDealtWin: machine.highlightDealtWin,
   defaultWalletId: machine.defaultWalletId, casinoName: machine.casinoName, location: machine.location, notes: machine.notes,
 } : {
   name: "", paytableId: PAY_TABLE_LIBRARY[0]?.id ?? "", denomination: "0.25", coins: "5", lines: "1",
-  theme: "felt", speed: "normal", defaultWalletId: wallets[0]?.id ?? "", casinoName: "", location: "", notes: "",
+  theme: "felt", speed: "normal", highlightDealtWin: true, defaultWalletId: wallets[0]?.id ?? "", casinoName: "", location: "", notes: "",
 };
 
 /** Form state, validation and save for one machine. A blank name becomes a descriptive default. */
@@ -55,7 +55,7 @@ export function useMachineEditor({ machine, wallets, run, onSaved }: {
       name: form.name.trim() || defaultName, paytableId: form.paytableId,
       variant: { kind: "standard", config: {} }, denominationCents,
       coins: Number(form.coins), lines: Number(form.lines),
-      theme: form.theme, speed: form.speed, defaultWalletId: form.defaultWalletId,
+      theme: form.theme, speed: form.speed, highlightDealtWin: form.highlightDealtWin, defaultWalletId: form.defaultWalletId,
       casinoName: form.casinoName, location: form.location, notes: form.notes,
     });
     if (!parsed.success) { setError(parsed.error.issues[0]?.message ?? "Check the machine settings."); return; }
@@ -179,6 +179,10 @@ export function MachineDialog({ machine, wallets, busy, run, onClose }: {
                 choices={["1", "3", "5", "10"].map(value => ({ value, label: value, name: `${value} line${value === "1" ? "" : "s"}` }))} /></div>
           </div>
           {denominationCents ? <p className="sheet-hint">Each hand bets {money(denominationCents * Number(form.coins) * Number(form.lines))} by default; you can change the bet at the table{Number(form.coins) < 5 ? ". Most machines pay a bonus on the royal only at 5 coins." : "."}</p> : null}
+          <label className="check-field">
+            <input type="checkbox" checked={form.highlightDealtWin} onChange={event => update("highlightDealtWin", event.target.checked)} />
+            <span><strong>Light up a winning deal on the pay table</strong> Most machines do. No cards are held for you.</span>
+          </label>
         </section>
 
         <section className="sheet-step">

@@ -114,6 +114,8 @@ export const machineDraftSchema = z.object({
   lines: z.union([z.literal(1), z.literal(3), z.literal(5), z.literal(10)]).default(1),
   theme: z.enum(["felt", "midnight", "classic", "royal", "ocean", "onyx"]).default("felt"),
   speed: z.enum(["relaxed", "normal", "fast"]).default("normal"),
+  /** Light the pay table's row when the dealt hand already pays (no cards are held for you), as most machines do. */
+  highlightDealtWin: z.boolean().default(true),
   defaultWalletId: uuid, casinoName: z.string().max(120).default(""),
   location: z.string().max(200).default(""), notes: z.string().max(2000).default(""),
 });

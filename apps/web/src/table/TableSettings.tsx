@@ -16,7 +16,9 @@ const FEEDBACK_MODES: { value: FeedbackMode; label: string; hint: string }[] = [
 ];
 
 /** Gear on the felt that opens the table's settings. Closes on Escape or a click elsewhere. */
-export function TableSettings({ session, busy, onFeedback }: { session: Session; busy: boolean; onFeedback: (mode: FeedbackMode) => void }) {
+export function TableSettings({ session, busy, onFeedback, onHighlightDealtWin }: {
+  session: Session; busy: boolean; onFeedback: (mode: FeedbackMode) => void; onHighlightDealtWin: (on: boolean) => void;
+}) {
   const [open, setOpen] = useState(false);
   const panelId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -45,6 +47,11 @@ export function TableSettings({ session, busy, onFeedback }: { session: Session;
       <p className="popover-title popover-section">Deal speed</p>
       <Segmented label="Deal speed" options={SPEEDS} value={dealSpeed} onChange={setSpeed} />
       <p className="popover-note">For every machine. Takes effect on the next deal.</p>
+      <p className="popover-title popover-section">Pay table</p>
+      <label className="check-field popover-check">
+        <input type="checkbox" checked={session.machineSnapshot.highlightDealtWin} disabled={!active || busy} onChange={event => onHighlightDealtWin(event.target.checked)} />
+        <span><strong>Light up a winning deal</strong> Saved with this machine.</span>
+      </label>
     </div>}
   </div>;
 }

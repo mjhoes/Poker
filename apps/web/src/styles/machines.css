@@ -115,3 +115,9 @@ article.cabinet:hover, article.cabinet:focus-within { transform: translateY(-3px
 .popular-build-icon { display: grid; width: 46px; height: 46px; place-items: center; border-radius: 50%; background: var(--felt); color: #fff8e2; }
 .popular-build strong { font: 700 17px var(--display); }
 .popular-build span { max-width: 240px; color: var(--muted); font-size: var(--text-sm); line-height: 1.45; }
+
+/* A yes/no machine setting: a checkbox with its name and a short line under it. */
+.check-field { display: flex; align-items: flex-start; gap: 10px; margin-top: 14px; font-size: var(--text-sm); cursor: pointer; }
+.check-field input { flex: none; margin-top: 3px; width: 16px; height: 16px; accent-color: var(--felt); }
+.check-field span { color: var(--muted); }
+.check-field strong { display: block; color: var(--ink); }

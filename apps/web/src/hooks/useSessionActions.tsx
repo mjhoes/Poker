@@ -83,5 +83,7 @@ export function useSessionActions({ runner, confirm, shownSessionId, onShowSessi
     },
     setFeedback: (session: Session, feedbackMode: FeedbackMode) => void runPlay(() =>
       sessionService.applyAction(session.id, { type: "feedback", feedbackMode })),
+    setHighlightDealtWin: (session: Session, on: boolean) => void runPlay(() =>
+      sessionService.applyAction(session.id, { type: "highlightDealtWin", on })),
   };
 }

@@ -208,18 +208,20 @@ Phase 3 (done) — the session table:
   suit for every rank, no pips or court figures, so hands read at a glance), `PlayingCard` (hold toggle; keeps the accessible names tests rely on),
   `PayTable` (library pay table with the bet column lit and winning rows highlighted), `LineRows`
   (lines 2…N of multi-line play), `CreditMeter` (bet / win / credits, or drill progress),
-  `Feedback` (three grade levels) and `TableSettings` (gear popover holding feedback timing).
-- After a draw that pays nothing, the table says so: a slate "No win · −N credits" banner (what the hand cost),
-  the hand faded and grayed, and the credit meter's Win reading "0 · No win" (never the "—" of a hand not yet
-  played). With several lines, a losing line 1 when others paid reads "Line 1 · No win".
-- **The result never stays over the cards.** After a draw the banner over the cards ("FULL HOUSE · 40 credits",
-  "No win · −5 credits") only flashes (`banner-flash` in `styles/session.css`): about 1.5 s, 2.5 s for four of a
-  kind and better (every hand ranked above a full house), starting after the Optimal stamp when there is one, then
-  it fades away (`aria-hidden`). The result stays in the table's top line instead, in place of the hand number until
-  the next deal (`.hand-result`, `role="status"`): "Full House · +40 ($40.00)", "No win · −5 ($1.25)", or "Win ·
-  +N" with several lines. The lit pay-table row and the WIN meter are unchanged. On phones the "Free Play" tag
-  (also in the session header) hides while a result shows, and when room runs short the dollars drop out before the
-  hand name is shortened. With reduced motion the banner doesn't show at all.
+  `Feedback` (three grade levels) and `TableSettings` (gear popover: feedback timing, deal speed, the winning-deal light).
+- After a draw that pays nothing, the table says so: "No win · −N" in the top line (what the hand cost), the hand
+  faded and grayed, and the credit meter's Win reading "0 · No win" (never the "—" of a hand not yet played).
+- **Nothing over the cards after a draw.** The result shows once, in the table's top line, in place of the hand
+  number until the next deal (`.hand-result`, `role="status"`): "Full House · +40 ($40.00)", "No win · −5
+  ($1.25)", or "Win · +N" with several lines; with the lit pay-table row and the WIN meter. (The banner that used to
+  flash over the cards was removed as a duplicate.) Only the Optimal stamp still shows over the cards. On phones
+  the "Free Play" tag (also in the session header) hides while a result shows, and when room runs short the dollars
+  drop out before the hand name is shortened.
+- **A winning deal lights its pay table row** (`PayTable` `dealt`, `tr.is-dealt`): when the dealt hand already pays
+  (`evaluateHand` on the dealt cards), its row is lit softer than a paid win until the draw, as on most machines.
+  No cards are held for you. A machine setting, on by default (`highlightDealtWin` on the machine and the session's
+  `machineSnapshot`): a checkbox in the machine's Edit sheet, and in ⚙ Table settings under "Pay table", which saves
+  it on the session's copy and on the machine (session action `highlightDealtWin`).
 - **A closed session is a report, not the last hand** (`table/SessionReport.tsx`). Once closed, the report takes
   the table's place (no pay table, last hand, feedback or credit meter) and the "This session" side panel hides,
   since the report carries its figures. It leads with one line: hands · misses (error rate) · EV lost · net (Free

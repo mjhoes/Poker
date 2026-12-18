@@ -40,13 +40,13 @@ export function starterDraft(slug: string, walletId: string): MachineDraft | nul
   return {
     name: defaultMachineName(table.id, 25, 1), paytableId: table.id, variant: { kind: "standard", config: {} },
     denominationCents: 25, coins: 5, lines: 1, theme: STARTER_MACHINES.find(starter => starter.slug === slug)?.theme ?? "felt",
-    speed: "normal", defaultWalletId: walletId, casinoName: "", location: "", notes: "",
+    speed: "normal", highlightDealtWin: true, defaultWalletId: walletId, casinoName: "", location: "", notes: "",
   };
 }
 
 export function draftFrom(machine: Machine, overrides: Partial<MachineDraft> = {}): MachineDraft {
-  const { name, paytableId, variant, denominationCents, coins, lines, theme, speed, defaultWalletId, casinoName, location, notes } = machine;
-  return { name, paytableId, variant, denominationCents, coins, lines, theme, speed, defaultWalletId, casinoName, location, notes, ...overrides };
+  const { name, paytableId, variant, denominationCents, coins, lines, theme, speed, highlightDealtWin, defaultWalletId, casinoName, location, notes } = machine;
+  return { name, paytableId, variant, denominationCents, coins, lines, theme, speed, highlightDealtWin, defaultWalletId, casinoName, location, notes, ...overrides };
 }
 
 let returnsPromise: Promise<Map<string, number>> | null = null;

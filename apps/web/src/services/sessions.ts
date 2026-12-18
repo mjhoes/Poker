@@ -42,9 +42,17 @@ export const sessionService: SessionService = {
   async close(id: string) { return changeStatus(id, "closed"); },
   async applyAction(id: string, input: unknown) {
     uuid.parse(id); const action = sessionActionSchema.parse(input);
-    return db.transaction("rw", db.records("sessions"), async () => {
+    return db.transaction("rw", [db.records("sessions"), db.records("machines")], async () => {
       const current = await requireRecord("sessions", id);
       if (current.status !== "active") throw new Error("Resume the session before changing it.");
+      if (action.type === "highlightDealtWin") {
+        // A machine setting: this session's copy of the machine, and the machine itself for its next sessions.
+        const next = sessionSchema.parse({ ...current, updatedAt: Date.now(), machineSnapshot: { ...current.machineSnapshot, highlightDealtWin: action.on } });
+        await db.records("sessions").put(next);
+        const machine = await db.records("machines").get(current.machineId);
+        if (machine && !machine.deletedAt) await db.records("machines").put({ ...machine, highlightDealtWin: action.on, updatedAt: Date.now() });
+        return next;
+      }
       if (action.type === "feedback") {
         const next = sessionSchema.parse({ ...current, updatedAt: Date.now(), state: { ...current.state, feedbackMode: action.feedbackMode, warning: null } });
         await db.records("sessions").put(next); return next;
