@@ -657,7 +657,10 @@ R3 — why one hold beats another:
     was dealt (`pendingPairs`, set on deal). Saved runs are brought up to date from history on every deal and before
     each first answer, so answers in other sessions count (a paused trainer can't "fix" a pair history doesn't); a
     pair leaves at 10
-    (`training.fixed`), and targets are re-read every 25 hands (`targetsAt`).
+    (`training.fixed`, one entry per pair: `addFixed`), and targets are re-read every 25 hands (`targetsAt`).
+  - **In play:** in the table's top line ("Weakness 4 pairs · 2 fixed", `WeaknessTag`); the list button beside the gear
+    opens compact rows on the felt (`WeaknessStrip`: short hold names, a 10-step run meter, fixed pairs on one line).
+    The closed report keeps the full list (`.weakness-pairs`: best hold, "your hold: …", "9/10"; fixed in green).
   - **Mix:** 70% targets, 10% due cards, 20% ordinary hands.
 - **Plumbing:** `trainingService.nextDeal` returns `{ target, review?, weakness? }`, and `services/play.ts` records them
   on deal and on the first answer.

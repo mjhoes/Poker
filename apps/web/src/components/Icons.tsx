@@ -8,6 +8,7 @@ const paths = {
   door: <><path d="M14 4H6.5v16H14" /><path d="M11 12h9M17 8.8l3.2 3.2-3.2 3.2" /></>,
   restore: <><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3" /><path d="M4.2 4.5v4.2h4.2" /></>,
   plus: <path d="M12 5v14M5 12h14" />,
+  list: <path d="M5.5 7h13M5.5 12h13M5.5 17h13" />,
   edit: <><path d="M4.5 19.5l1-4.2L15.8 5a2.1 2.1 0 0 1 3 3L8.6 18.4z" /><path d="M13.8 7l3.1 3.1" /></>,
   play: <path d="M8 5.5v13l10.5-6.5z" />,
   pause: <path d="M8.5 5.5v13M15.5 5.5v13" />,

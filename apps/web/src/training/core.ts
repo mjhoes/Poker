@@ -215,6 +215,30 @@ export function weaknessPick(targets: readonly Target[], due: Card | null, rando
   if (roll < WEAKNESS_SHARE + WEAKNESS_DUE_SHARE && due) return { labels: [due.label], reason: "review" };
   return { reason: "random" };
 }
+/** At most this many fixed pairs are kept on a session. */
+export const FIXED_KEEP = 50;
+/**
+ * The session's fixed pairs with `added` (pairs just fixed) included: one entry per pair (best hold, hold chosen). A pair
+ * can come back after a later mistake and be fixed again; it keeps one entry, its latest, moved to the end. Also reads
+ * a list saved before this rule as distinct pairs (`addFixed(saved)`).
+ */
+export function addFixed(existing: readonly Target[] | null = [], added: readonly Target[] = []): Target[] {
+  const latest = new Map<string, Target>();
+  for (const target of [...(existing ?? []), ...added]) {
+    const key = JSON.stringify([target.bestLabel, target.chosenLabel]);
+    latest.delete(key);
+    latest.set(key, target);
+  }
+  return [...latest.values()].slice(-FIXED_KEEP);
+}
+/**
+ * The pairs to show as fixed this session: each pair once, and not one that is back on the target list after a later
+ * mistake (it shows there, with its new run, until it's fixed again).
+ */
+export function fixedPairs(training: { targets?: readonly Target[] | null; fixed?: readonly Target[] | null }): Target[] {
+  const open = new Set((training.targets ?? []).map(target => JSON.stringify([target.bestLabel, target.chosenLabel])));
+  return addFixed(training.fixed ?? []).filter(target => !open.has(JSON.stringify([target.bestLabel, target.chosenLabel])));
+}
 /**
  * Targets with their runs as history has them now (`streaks[i]` for target i; undefined keeps the saved run). History
  * counts answers from every session, so a run saved in a paused session can be out of date. A pair history already

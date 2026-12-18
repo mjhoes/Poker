@@ -3,10 +3,11 @@ import { Button } from "../components/ui";
 import { Icon } from "../components/Icons";
 import type { Run } from "../hooks/useActionRunner";
 import { gradeLabel } from "../table/Feedback";
+import { shortHoldName } from "../table/hold-names";
 import { trainingService } from "../services/training";
 import { betForNextDeal } from "../services/bet";
 import { useFamily, useReview, useTrainingTable } from "./useTraining";
-import { PAIR_FIXED_STREAK, TARGETS_REFRESH_HANDS } from "./core";
+import { fixedPairs, PAIR_FIXED_STREAK, TARGETS_REFRESH_HANDS } from "./core";
 import { LadderNote, SwitcherNote } from "./RoundB";
 
 const number = (value: number, digits = 0) => value.toLocaleString(undefined, { maximumFractionDigits: digits, minimumFractionDigits: digits });
@@ -68,10 +69,72 @@ export function WhyThisHand({ reason, onClose }: { reason: string; onClose: () =
   </p>;
 }
 
+type Training = NonNullable<Session["training"]>;
+const plural = (count: number, noun: string) => `${number(count)} ${noun}${count === 1 ? "" : "s"}`;
+
+/** The Weakness Trainer in the table's top line: "4 pairs · 2 fixed" (pairs still to fix, pairs fixed this session). */
+export function WeaknessTag({ training }: { training: Training }) {
+  const pairs = training.targets?.length ?? 0, fixed = fixedPairs(training).length;
+  return <span className="review-tag weakness-tag" aria-label={`${plural(pairs, "pair")} to fix${fixed ? `, ${number(fixed)} fixed this session` : ""}`}>
+    <span aria-hidden="true">{plural(pairs, "pair")}</span>
+    {!!fixed && <span className="weakness-tag-fixed" aria-hidden="true">{number(fixed)} fixed</span>}
+  </span>;
+}
+
+/** The list button beside the gear: opens the Weakness Trainer's pairs on the felt. */
+export function WeaknessButton({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+  return <button type="button" className={`why-button ${open ? "is-open" : ""}`} aria-expanded={open} aria-controls="weakness-strip"
+    aria-label={open ? "Hide your costliest mistakes" : "Your costliest mistakes"} title="Your costliest mistakes" onClick={onToggle}><Icon name="list" size={14} /></button>;
+}
+
+type Pair = { bestLabel: string; chosenLabel: string };
+/**
+ * Short names for each pair ("Unsuited KJ not Discard all five cards"), or the full ones where shortening would make a
+ * pair's two holds, or two pairs, read the same (the chart's refinements are what tell them apart).
+ */
+function pairNames(pairs: readonly Pair[], familyId: string) {
+  const short = pairs.map(pair => ({ best: shortHoldName(pair.bestLabel, familyId), chosen: shortHoldName(pair.chosenLabel, familyId) }));
+  const key = (names: { best: string; chosen: string }) => `${names.best}\n${names.chosen}`;
+  const counts = new Map<string, number>();
+  for (const names of short) counts.set(key(names), (counts.get(key(names)) ?? 0) + 1);
+  return short.map((names, index) => names.best === names.chosen || counts.get(key(names))! > 1
+    ? { best: gradeLabel(pairs[index].bestLabel, familyId), chosen: gradeLabel(pairs[index].chosenLabel, familyId) } : names);
+}
+
+/** A pair's run of right answers: ten steps and "7/10". */
+function RunMeter({ streak }: { streak: number }) {
+  return <span className="run-meter" role="img" aria-label={`${streak} of ${PAIR_FIXED_STREAK} right in a row`}>
+    <span className="run-meter-steps" aria-hidden="true">{Array.from({ length: PAIR_FIXED_STREAK }, (_, index) => <i key={index} className={index < streak ? "is-on" : ""} />)}</span>
+    <em aria-hidden="true">{streak}/{PAIR_FIXED_STREAK}</em>
+  </span>;
+}
+
+/** The Weakness Trainer's pairs on the felt, under the top line: one compact row each; pairs fixed this session on one line. */
+export function WeaknessStrip({ session, onClose }: { session: Session; onClose: () => void }) {
+  const familyId = useFamily(session.machineSnapshot.paytableId) ?? "";
+  const training = session.training!;
+  const targets = training.targets ?? [], fixed = fixedPairs(training);
+  return <section className="weakness-strip" id="weakness-strip" aria-label="Your costliest mistakes">
+    <div className="weakness-strip-head"><b>Your costliest mistakes</b><span>right in a row, of {PAIR_FIXED_STREAK}</span>
+      <button type="button" className="why-this-hand-close" aria-label="Hide your costliest mistakes" onClick={onClose}><Icon name="x" size={14} /></button></div>
+    {targets.length || fixed.length ? <ul className="weakness-rows">
+      {pairNames(targets, familyId).map((names, index) => {
+        const target = targets[index];
+        return <li key={index} title={`${gradeLabel(target.bestLabel, familyId)}, not ${gradeLabel(target.chosenLabel, familyId)}`}>
+          <span className="weakness-row-names"><strong>{names.best}</strong> <span>not {names.chosen}</span></span>
+          <RunMeter streak={target.streak} />
+        </li>;
+      })}
+      {!!fixed.length && <li className="is-fixed"><span className="weakness-row-names"><Icon name="check" size={13} /><strong>{number(fixed.length)} fixed</strong>{" "}
+        <span>· {[...new Set(pairNames(fixed, familyId).map(names => names.best))].join(", ")}</span></span></li>}
+    </ul> : <p>No costly mistakes left on this table, so hands are due reviews and ordinary deals. The list is re-read every {TARGETS_REFRESH_HANDS} hands.</p>}
+  </section>;
+}
+
 /**
  * What a training session is practicing. A review in progress shows in the table's top line instead (`ReviewTag`); once its
- * hands are done, it gets a summary with Another round here. The
- * Weakness Trainer shows its pairs with their runs of right answers, and the pairs fixed this session.
+ * hands are done, it gets a summary with Another round here. A Weakness Trainer in play is in the top line too
+ * (`WeaknessTag`, `WeaknessStrip`); its closed report lists its pairs with their runs, and the pairs fixed this session.
  */
 export function TrainingNote({ session, review, busy, run }: { session: Session; review: ReviewProgress | null; busy: boolean; run: Run }) {
   const training = session.training;
@@ -79,7 +142,10 @@ export function TrainingNote({ session, review, busy, run }: { session: Session;
   if (!training) return null;
   // A review in progress lives in the table's top line; only its summary, once done, takes a box.
   if (training.kind === "review" && !review?.done) return null;
+  // So does a Weakness Trainer in play (its pairs behind the list button); its closed report keeps the full list.
+  if (training.kind === "weakness" && session.status !== "closed") return null;
   const label = (value: string) => gradeLabel(value, familyId ?? "");
+  const fixed = fixedPairs(training);
   return <section className="focused-drill-note training-note" aria-label="Training plan">
     {training.kind === "ladder" ? <LadderNote session={session} />
     : training.kind === "switcher" ? <SwitcherNote session={session} />
@@ -93,9 +159,19 @@ export function TrainingNote({ session, review, busy, run }: { session: Session;
     : training.kind === "weakness" ? <>
       <p className="eyebrow">WEAKNESS TRAINER</p>
       <h2>{training.targets?.length ? "Your costliest mistakes" : "Reviews and ordinary hands"}</h2>
-      {training.targets?.length ? <span>{training.targets.map(target => `${label(target.bestLabel)} (not ${label(target.chosenLabel)}): ${target.streak} of ${PAIR_FIXED_STREAK} in a row`).join(" · ")}</span>
+      {training.targets?.length ? <span>Get each one right {PAIR_FIXED_STREAK} times in a row to fix it.</span>
         : <span>No costly mistakes left on this table, so hands are due reviews and ordinary deals. The list is re-read every {TARGETS_REFRESH_HANDS} hands.</span>}
-      {!!training.fixed?.length && <span className="training-fixed">Fixed this session: {training.fixed.map(target => `${label(target.bestLabel)} over ${label(target.chosenLabel)}`).join(" · ")}</span>}
+      {/* One pair per row: the best hold, the hold you tend to choose, and its run of right answers (or a check once fixed). */}
+      {!!(training.targets?.length || fixed.length) && <ul className="weakness-pairs">
+        {training.targets?.map((target, index) => <li key={`t${index}`}>
+          <div><strong>{label(target.bestLabel)}</strong><span>your hold: {label(target.chosenLabel)}</span></div>
+          <b className="weakness-run" aria-label={`${target.streak} of ${PAIR_FIXED_STREAK} right in a row`}>{target.streak}/{PAIR_FIXED_STREAK}</b>
+        </li>)}
+        {fixed.map((target, index) => <li key={`f${index}`} className="is-fixed">
+          <div><strong>{label(target.bestLabel)}</strong><span>your hold: {label(target.chosenLabel)}</span></div>
+          <b className="weakness-run"><Icon name="check" size={14} />Fixed</b>
+        </li>)}
+      </ul>}
     </> : <>
       <p className="eyebrow">CLOSE CALLS</p>
       <h2>Best two holds within {number(training.closeCallPerCoin ?? 0.1, 2)} credits per coin</h2>

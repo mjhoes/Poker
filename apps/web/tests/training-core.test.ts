@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  applyAnswer, errorRate, fsrsSchedule, graduated, MAX_RETRIES, newReviewState, PAIR_FIXED_STREAK, priority, RETRY_AFTER, retrievability,
+  addFixed, applyAnswer, errorRate, fixedPairs, fsrsSchedule, graduated, MAX_RETRIES, newReviewState, PAIR_FIXED_STREAK, priority, RETRY_AFTER, retrievability,
   reviewAnswer, reviewDealt, reviewPick, reviewQueue, weaknessAnswer, weaknessPick,
 } from "../src/training/core";
 import type { Answer, Card, LabelInfo, ReviewState, Target } from "../src/training/core";
@@ -188,5 +188,19 @@ describe("Weakness Trainer", () => {
     expect(both.map(target => target.streak)).toEqual([0, 0]);
     const ready = targets.map(target => ({ ...target, streak: PAIR_FIXED_STREAK - 1 }));
     expect(weaknessAnswer(ready, [0, 1], true)).toMatchObject({ targets: [], fixed: [{ bestLabel: "A" }, { bestLabel: "B" }] });
+  });
+  it("keeps one fixed entry per pair, even when a pair comes back and is fixed again (PR #25 review)", () => {
+    const fix = (best: string, chosen: string, weight = 1): Target => ({ bestLabel: best, chosenLabel: chosen, weight, streak: PAIR_FIXED_STREAK });
+    let fixed = addFixed([], [fix("A", "a")]);
+    fixed = addFixed(fixed, [fix("B", "b")]);
+    // A comes back after a mistake and is fixed again: still one A, now the latest; same best hold, other mistake stays apart.
+    fixed = addFixed(fixed, [fix("A", "a", 5)]);
+    expect(fixed.map(target => [target.bestLabel, target.chosenLabel, target.weight])).toEqual([["B", "b", 1], ["A", "a", 5]]);
+    expect(addFixed(fixed, [fix("A", "x")]).map(target => target.chosenLabel)).toEqual(["b", "a", "x"]);
+    // A list saved with repeats reads as distinct pairs; at most 50 are kept.
+    expect(addFixed([fix("A", "a"), fix("B", "b"), fix("A", "a")]).map(target => target.bestLabel)).toEqual(["B", "A"]);
+    expect(addFixed([], Array.from({ length: 60 }, (_, index) => fix(`P${index}`, "p")))).toHaveLength(50);
+    // A pair back on the list isn't shown as fixed until it's fixed again.
+    expect(fixedPairs({ targets: [{ ...fix("A", "a"), streak: 3 }], fixed: [fix("A", "a"), fix("B", "b"), fix("A", "a")] }).map(target => target.bestLabel)).toEqual(["B"]);
   });
 });
