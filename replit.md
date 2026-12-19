@@ -26,6 +26,10 @@ the web client; production publishing uses a Static Deployment from
 - `CLAUDE.md` holds the short version of these notes for Claude Code sessions.
 - `REVIEW.md` is the checklist for reviewing PRs: what counts as Important here, where to look harder, and what to
   skip because CI covers it.
+- The footer on every screen shows the running build: `BUILD <commit> · <build time>` (or `DEV SERVER`). The commit
+  gets `+changes` when the working tree had edits. After a merge, the published app should show the merge commit or
+  later; if a Home Screen install still shows an older one, close and reopen it so the service worker updates. The
+  screenshot suite hides the stamp (`e2e/visual-hide.css`) so baselines don't change with each commit.
 
 ## Analysis assets
 

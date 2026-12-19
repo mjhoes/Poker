@@ -2,6 +2,19 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 import type { Plugin } from "vite";
+import { execFileSync } from "node:child_process";
+
+/*
+ * Which build is running, shown at the bottom of every screen so a Home Screen install can be checked against what's
+ * merged (a cached service worker or an unpublished deployment both look like "the fix didn't work").
+ */
+function gitCommit() {
+  try {
+    const sha = execFileSync("git", ["rev-parse", "--short=7", "HEAD"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    const dirty = execFileSync("git", ["status", "--porcelain", "--untracked-files=no"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return dirty ? `${sha}+changes` : sha;
+  } catch { return "unknown"; } // No git in the build environment.
+}
 
 /*
  * Content-Security-Policy for the deployed app (Tech Spec §7.1): only this site's own scripts, and network calls only to
@@ -27,7 +40,11 @@ const contentSecurityPolicy: Plugin = {
   transformIndexHtml: () => [{ tag: "meta", attrs: { "http-equiv": "Content-Security-Policy", content: CSP }, injectTo: "head-prepend" }],
 };
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
+  define: {
+    __BUILD_COMMIT__: JSON.stringify(gitCommit()),
+    __BUILD_TIME__: JSON.stringify(command === "build" ? new Date().toISOString() : ""),
+  },
   plugins: [
     react(),
     contentSecurityPolicy,
@@ -87,4 +104,4 @@ export default defineConfig({
     outDir: "dist",
     sourcemap: true,
   },
-});
+}));
