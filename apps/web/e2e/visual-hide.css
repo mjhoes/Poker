@@ -1,0 +1,2 @@
+/* The build stamp changes with every commit; hide it (keeping its space) so screenshot baselines stay stable. */
+.app-version { visibility: hidden !important; }

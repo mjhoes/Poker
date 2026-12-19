@@ -34,6 +34,7 @@ import { AnalyzePage } from "./pages/AnalyzePage";
 import { CruisePage } from "./pages/CruisePage";
 import { TrainPage } from "./pages/TrainPage";
 import { HeuristicsPage } from "./pages/HeuristicsPage";
+import { BuildStamp } from "./components/BuildStamp";
 
 type Dialog =
   | { kind: "machine"; machine?: Machine }
@@ -170,6 +171,7 @@ function App() {
       {route === "/cruise" && <CruisePage machines={machines} wallets={wallets} practiceSessions={Object.values(sessions)} busy={busy} run={run} confirm={confirm}
         onOpenRoom={() => { setSessionViewId(null); openRoom(); }} />}
       <div className="footer-note">{route === "/cruise" ? "REAL-PLAY RECORDS YOU ENTER · NOT FINANCIAL ADVICE · YOUR DATA STAYS ON THIS DEVICE" : "PRACTICE CREDITS ONLY · NO REAL MONEY · YOUR DATA STAYS ON THIS DEVICE"}</div>
+      <BuildStamp />
     </main>
     <ToastViewport />
     {confirmDialog}
