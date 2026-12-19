@@ -18,6 +18,14 @@ export default defineConfig({
     launchOptions: { executablePath: systemChromium(), args: ["--no-sandbox"] },
   },
   reporter: "list",
+  // Starts the Vite dev server on port 5000, or reuses one that's already running. Replit runs its own workflow and
+  // points the tests at it through REPLIT_DEV_DOMAIN, so there's nothing to start there.
+  webServer: process.env.REPLIT_DEV_DOMAIN ? undefined : {
+    command: "pnpm dev",
+    url: "http://127.0.0.1:5000",
+    reuseExistingServer: true,
+    timeout: 120_000,
+  },
   /*
    * The responsiveness check (tagged @timing: drill feedback under 50 ms) runs by itself in a fresh worker after the
    * rest of the suite, so its measurement isn't skewed by a browser that has already run ~30 tests. If another test

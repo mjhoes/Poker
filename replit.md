@@ -13,6 +13,18 @@ The web app is served by Vite on port 5000. The Replit development workflow runs
 the web client; production publishing uses a Static Deployment from
 `apps/web/dist`.
 
+## Checks and CI
+
+- `bash scripts/check.sh` runs the pre-PR checks (precompute check, typecheck, unit tests, web build).
+- GitHub Actions (`.github/workflows/ci.yml`) runs it on every PR, plus the e2e suite and the screenshot suite in
+  the `mcr.microsoft.com/playwright:v1.65.1-noble` image. The `@timing` test runs there as a separate, non-blocking
+  step.
+- Screenshot baselines are made in that image, so a different machine (this Repl included) can see small
+  font-rendering differences. Trust the CI `visual` job over a local run; `.claude/skills/verify/SKILL.md` shows how
+  to regenerate baselines in the image.
+- Playwright starts the dev server itself unless `REPLIT_DEV_DOMAIN` is set, in which case it uses the Repl's.
+- `CLAUDE.md` holds the short version of these notes for Claude Code sessions.
+
 ## Analysis assets
 
 The source library has eight pay tables. `pnpm precompute` deterministically
