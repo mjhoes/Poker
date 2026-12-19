@@ -57,13 +57,15 @@ test("after a mistake the ranked holds explain why the best hold is better, hand
   // Nothing is wider than the phone.
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   // The open row clips what overflows it, so check inside it too, down to the narrowest iPhone (320 with Display Zoom).
-  const clipped = () => page.evaluate(() => {
-    const body = document.querySelector(".hold-option-body") as HTMLElement;
-    return body.scrollWidth - body.clientWidth;
-  });
+  const clipped = (selector: string) => page.evaluate(selector => {
+    const box = document.querySelector(selector) as HTMLElement;
+    return box.scrollWidth - box.clientWidth;
+  }, selector);
   for (const width of [390, 375, 320]) {
     await page.setViewportSize({ width, height: 844 });
-    expect(await clipped(), `breakdown overflow at ${width}px`).toBe(0);
+    expect(await clipped(".hold-option-body"), `breakdown overflow at ${width}px`).toBe(0);
+    // The machine clips the pay table too (it cut off the right-hand pays at 320).
+    expect(await clipped(".paytable"), `pay table overflow at ${width}px`).toBe(0);
   }
   await page.setViewportSize({ width: 390, height: 844 });
 

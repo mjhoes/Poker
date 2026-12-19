@@ -22,6 +22,8 @@ import { winningMask } from "../table/cards";
 import { BetControls, currentBet } from "../table/BetControls";
 import { fixedBet, handPaytableId } from "../services/bet";
 import { SessionReport } from "../table/SessionReport";
+import { phoneSessionMeta } from "../table/session-title";
+import { denominationLabel } from "../machines/machine-info";
 
 const Ev = ({ value, session }: { value: number; session: Session }) =>
   <CoinAmount amount={value} denominationCents={session.machineSnapshot.denominationCents} digits={3} />;
@@ -145,6 +147,10 @@ export function SessionPage({ session, felt, sessions, analysis, analysisError, 
   const suggestedMask = reviewing && warning ? warning.bestMask : 0;
   const handKey = state?.handId ?? "preview";
   const bet = currentBet(session).coins;
+  const shortMeta = phoneSessionMeta(config.name, {
+    paytable: libraryTable?.name ?? "Custom pay table", denomination: denominationLabel(config.denominationCents),
+    switchedPaytable: state?.handPaytableId && session.status !== "closed" ? findPaytable(state.handPaytableId)?.name ?? "Another pay table" : undefined,
+  });
 
   const closed = session.status === "closed";
   const weakness = session.training?.kind === "weakness" && !closed;
@@ -161,16 +167,17 @@ export function SessionPage({ session, felt, sessions, analysis, analysisError, 
 
   return <>
     <header className="session-bar">
-      <div>
-        <p className="eyebrow session-eyebrow">{sessionModeName(session)} {statusBadge(session)}</p>
+      <div className="session-bar-title">
+        <p className={`eyebrow session-eyebrow ${session.status === "active" ? "is-routine" : ""}`}>{sessionModeName(session)} {statusBadge(session)}</p>
         <h1>{config.name}</h1>
+        {shortMeta && <p className="session-bar-meta-short">{shortMeta}</p>}
         <p className="session-bar-meta">{state?.handPaytableId && !closed ? `${findPaytable(state.handPaytableId)?.name ?? "Another pay table"} (this hand)` : libraryTable?.name ?? "Custom pay table"} · {money(config.denominationCents)} per coin · bet {plural(bet, "coin")}{freePlay ? ` × ${plural(config.lines, "line")}` : " · no wager"}</p>
       </div>
       {session.status !== "closed" && <div className="session-bar-actions">
-        {session.status === "active" ? <Button variant="secondary" icon="pause" disabled={busy} onClick={() => onPause(session)}>Pause</Button> : <Button variant="gold" icon="play" disabled={busy} onClick={() => onResume(session)}>Resume</Button>}
+        {session.status === "active" ? <Button variant="secondary" icon="pause" title="Pause" disabled={busy} onClick={() => onPause(session)}><span className="btn-label">Pause</span></Button> : <Button variant="gold" icon="play" title="Resume" disabled={busy} onClick={() => onResume(session)}><span className="btn-label">Resume</span></Button>}
         {blockedClose
-          ? <Tooltip text="Finish this hand first. Its bet is already placed." focusable align="end"><Button variant="danger" icon="door" disabled>Close session</Button></Tooltip>
-          : <Button variant="danger" icon="door" disabled={busy} onClick={() => onClose(session)}>Close session</Button>}
+          ? <Tooltip text="Finish this hand first. Its bet is already placed." focusable align="end"><Button variant="danger" icon="door" disabled><span className="btn-label">Close session</span></Button></Tooltip>
+          : <Button variant="danger" icon="door" title="Close session" disabled={busy} onClick={() => onClose(session)}><span className="btn-label">Close session</span></Button>}
       </div>}
     </header>
 

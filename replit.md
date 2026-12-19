@@ -718,6 +718,10 @@ R3 — why one hold beats another:
     once the share succeeds (`export()` does both, for downloads). A cancelled or failed share records nothing.
   - **PDF:** a prepared PDF is tied to its machine, chart and paper; changing any of them drops it and any running build
     (signal `print:build-dropped`).
+- **Session header on phones** (≤680 px): one row, with the machine name and Pause/Resume and Close session as 44 px icon
+  buttons. Their text is clipped, not removed, so the names stay. The detail line shows only what a custom name leaves
+  out (`table/session-title.ts`); the mode eyebrow shows only when paused; the open-sessions rail hides on the session
+  screen when that session is the only one open. Below 360 px the pay table tightens its padding so 320 px fits.
 - **Tests:** `e2e/iphone.spec.ts` (iPhone 13 size, touch and user agent in Chromium, with a stubbed share sheet).
 
 ## Performance notes

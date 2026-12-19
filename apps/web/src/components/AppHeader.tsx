@@ -16,8 +16,10 @@ const NAV: { route: Route; label: string }[] = [
   { route: "/settings", label: "Settings" },
 ];
 
-export function AppHeader({ route, openSessions, activeSessionId, onSelectSession, bankrollCents }: {
+export function AppHeader({ route, openSessions, activeSessionId, shownSessionId, onSelectSession, bankrollCents }: {
   route: Route; openSessions: Session[]; activeSessionId: string | null; onSelectSession: (id: string) => void;
+  /** The session the session screen is showing, if any: with only that one open, the rail repeats its title on phones. */
+  shownSessionId?: string;
   /** Total across wallets; null before the first wallet exists. */ bankrollCents: number | null;
 }) {
   return <header className="app-header">
@@ -30,7 +32,7 @@ export function AppHeader({ route, openSessions, activeSessionId, onSelectSessio
         <Icon name="wallet" size={16} /><span className="bankroll-label">Bankroll</span><strong>{money(bankrollCents)}</strong>
       </a>}
     </div>
-    {openSessions.length > 0 && <div className="session-rail" aria-label="Open sessions">
+    {openSessions.length > 0 && <div className={`session-rail ${route === "/session" && openSessions.length === 1 && openSessions[0].id === shownSessionId ? "is-redundant" : ""}`} aria-label="Open sessions">
       <span className="rail-label">OPEN SESSIONS</span>
       {openSessions.map((session, index) => {
         const config = session.machineSnapshot;

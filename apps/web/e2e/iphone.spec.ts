@@ -135,3 +135,39 @@ test("opened from the Home Screen, Settings says so", async ({ page }) => {
   await page.goto("/#/settings");
   await expect(page.getByRole("region", { name: "You're using the app from your Home Screen." })).toContainText("Each phone keeps its own data.");
 });
+
+test("on a phone, the session header is one row and says each thing once", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await page.getByRole("button", { name: /^Start with/ }).click();
+  await page.getByRole("button", { name: "Add 9/6 Jacks or Better" }).click();
+  await page.getByRole("article", { name: "9/6 Jacks or Better · 25¢" }).getByRole("button", { name: "Play", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Deal hand", exact: true })).toBeVisible();
+  const header = page.locator(".session-bar");
+  for (const width of [390, 375, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    // The name already says the pay table and coin, and the only open session is this one: no detail line, no rail.
+    await expect(header.getByRole("heading", { level: 1, name: "9/6 Jacks or Better · 25¢" })).toBeVisible();
+    await expect(page.locator(".session-bar-meta-short")).toHaveCount(0);
+    await expect(page.locator(".session-rail")).toBeHidden();
+    // Pause and Close session are icon buttons with their names kept.
+    for (const name of ["Pause", "Close session"]) {
+      const button = header.getByRole("button", { name, exact: true });
+      await expect(button).toBeVisible();
+      expect((await button.boundingBox())!.width).toBeLessThanOrEqual(44);
+    }
+    expect((await header.boundingBox())!.height, `header height at ${width}px`).toBeLessThanOrEqual(56);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  }
+  // Paused, the header says so and offers Resume.
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await expect(header.getByRole("button", { name: "Resume", exact: true })).toBeVisible();
+  await expect(header.getByText("Paused", { exact: true })).toBeVisible();
+});
+
+test("on a phone, a custom machine name gets the pay table and coin under it", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await createPlayTable(page);
+  await expect(page.getByRole("heading", { level: 1, name: "Play test table" })).toBeVisible();
+  await expect(page.locator(".session-bar-meta-short")).toHaveText(/^.+ · 25¢$/);
+});

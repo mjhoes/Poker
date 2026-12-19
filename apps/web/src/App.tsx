@@ -135,7 +135,7 @@ function App() {
 
   return <div className="app-shell" data-room-felt={roomFelt} data-deck={deckColors}>
     <div className="topline" />
-    <AppHeader route={route} openSessions={openSessions} activeSessionId={activeSessionId} onSelectSession={id => void play.activate(id)}
+    <AppHeader route={route} openSessions={openSessions} activeSessionId={activeSessionId} shownSessionId={shownSession?.id} onSelectSession={id => void play.activate(id)}
       bankrollCents={wallets.length ? wallets.reduce((sum, wallet) => sum + wallet.balanceCents, 0) : null} />
     <main className="main-content">
       {retentionError && <div className="error-banner" role="alert">{retentionError}</div>}
