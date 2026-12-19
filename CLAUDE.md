@@ -23,6 +23,7 @@ that have to survive refactors. Read the section for the area you're changing; y
 
 - Claude works on its session branch and opens PRs into `claude/video-poker-training-app-o3n9et`, the default
   branch, only when the owner asks. Replit reviews and merges; Claude never approves or merges.
+- `REVIEW.md` says what reviews here look for. Use it for a self-review before opening a PR.
 - After a PR merges, restart the session branch from the default branch before new work.
 
 ## Rules, and why

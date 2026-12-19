@@ -24,6 +24,8 @@ the web client; production publishing uses a Static Deployment from
   to regenerate baselines in the image.
 - Playwright starts the dev server itself unless `REPLIT_DEV_DOMAIN` is set, in which case it uses the Repl's.
 - `CLAUDE.md` holds the short version of these notes for Claude Code sessions.
+- `REVIEW.md` is the checklist for reviewing PRs: what counts as Important here, where to look harder, and what to
+  skip because CI covers it.
 
 ## Analysis assets
 
