@@ -35,6 +35,8 @@
   .nav-link { padding: 8px 10px; font-size: 12px; }
   .header-status { font-size: 8px; }
   .session-rail { padding-bottom: 10px; }
+  /* On the session screen with one session open, the chip only repeats the title below it. */
+  .session-rail.is-redundant { display: none; }
   .main-content { padding-top: 26px; }
   .page-heading { align-items: start; flex-direction: column; margin-bottom: 21px; }
   .heading-note { font-size: 13px; }

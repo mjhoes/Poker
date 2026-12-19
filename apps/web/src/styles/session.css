@@ -6,6 +6,7 @@
 .session-eyebrow { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
 .session-eyebrow .badge { letter-spacing: .06em; }
 .session-bar-meta { margin: 7px 0 0; color: var(--muted); font-size: var(--text-md); }
+.session-bar-meta-short { display: none; }
 .session-bar-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* ── Layout ── */
@@ -365,9 +366,17 @@ button.hold-option-head:focus-visible { outline: 2px solid var(--felt); outline-
   .session-side { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
 }
 @media (max-width: 680px) {
-  .session-bar { flex-direction: column; align-items: stretch; gap: 12px; }
-  .session-bar-actions .btn, .session-bar-actions .tooltip-anchor { flex: 1 1 0; }
-  .session-bar-actions .tooltip-anchor .btn { width: 100%; }
+  /* One row on phones: the name, then Pause and Close session as icon buttons. Their text stays for screen readers. */
+  .session-bar { align-items: center; gap: 10px; margin-bottom: 12px; }
+  .session-bar-title { min-width: 0; }
+  .session-bar h1 { font-size: 21px; line-height: 1.2; overflow-wrap: anywhere; text-wrap: balance; }
+  .session-eyebrow { margin-bottom: 4px; }
+  .session-eyebrow.is-routine { display: none; }
+  .session-bar-meta { display: none; }
+  .session-bar-meta-short { display: block; margin: 2px 0 0; color: var(--muted); font-size: var(--text-sm); }
+  .session-bar-actions { flex: 0 0 auto; flex-wrap: nowrap; gap: 6px; }
+  .session-bar-actions .btn { width: 44px; min-height: 44px; padding: 0; justify-content: center; gap: 0; }
+  .session-bar-actions .btn-label { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
   .play-table { padding: 12px 10px; gap: 12px; border-radius: 10px; }
   .paytable { grid-template-columns: 1fr 1fr; padding: 6px 7px; gap: 4px 8px; }
   .paytable-panel th:not(:first-child):not(.is-bet), .paytable-panel td:not(.is-bet) { display: none; }
@@ -432,4 +441,9 @@ button.hold-option-head:focus-visible { outline: 2px solid var(--felt); outline-
 @media (max-width: 680px) {
   .play-action-row .bet-button { flex: 1 1 40%; }
 }
-@media (max-width: 359px) { .hold-table-name { white-space: normal; } }
+@media (max-width: 359px) {
+  .hold-table-name { white-space: normal; }
+  /* The two pay table halves need a few pixels more than a 320 px screen has at the phone padding. */
+  .paytable { padding: 6px 5px; gap: 4px 4px; }
+  .paytable-panel th, .paytable-panel td { padding-left: 3px; padding-right: 3px; }
+}
