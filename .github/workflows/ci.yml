@@ -1,0 +1,85 @@
+# Runs on every PR and on every push to the default branch. "checks" and "e2e" are the jobs to require in branch
+# protection. The browser jobs run in the Playwright image, the same one the screenshot baselines are made in.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [claude/video-poker-training-app-o3n9et]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: bash scripts/check.sh
+
+  e2e:
+    name: e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble
+      options: --ipc=host
+    env:
+      HOME: /root
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install -g pnpm@10.26.1
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm precompute
+      - name: Browser tests
+        working-directory: apps/web
+        run: npx playwright test --project=e2e
+      # Drill feedback under 50 ms measures the runner as much as the app, so it reports without blocking.
+      - name: Responsiveness (@timing, non-blocking)
+        if: success()
+        continue-on-error: true
+        working-directory: apps/web
+        run: npx playwright test --project=timing --no-deps
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-results
+          path: generated-artifacts/playwright
+          retention-days: 7
+
+  visual:
+    name: visual
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble
+      options: --ipc=host
+    env:
+      HOME: /root
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install -g pnpm@10.26.1
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm precompute
+      - name: Screenshot baselines
+        working-directory: apps/web
+        run: npx playwright test -c playwright.visual.config.ts
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: visual-diffs
+          path: generated-artifacts/playwright
+          retention-days: 7

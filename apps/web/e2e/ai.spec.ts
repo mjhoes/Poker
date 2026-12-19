@@ -152,6 +152,8 @@ test("a reply that invents numbers is retried once and then not shown; keys are 
   await page.reload();
   await expect(page.getByRole("group", { name: "Anthropic (Claude)" }).getByText("Key added")).toBeVisible();
   await page.getByRole("group", { name: "Anthropic (Claude)" }).getByRole("button", { name: "Forget key" }).click();
+  // "No key" shows once the stored key is deleted, so a reload from here can't bring it back.
+  await expect(page.getByRole("group", { name: "Anthropic (Claude)" }).getByText("No key")).toBeVisible();
   await page.reload();
   await expect(page.getByRole("group", { name: "Anthropic (Claude)" }).getByText("No key")).toBeVisible();
 });
