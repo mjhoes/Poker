@@ -39,7 +39,8 @@ Each of those is always **Important**.
 
 ## Skip
 
-- Anything CI already checks: types, unit tests, e2e and screenshot results. CI is required, so a red PR can't merge.
+- Anything CI already checks: the precompute check, types, unit tests, the web build, e2e and screenshot results.
+  CI is required, so a red PR can't merge.
 - `pnpm-lock.yaml`, the generated analysis assets, and the pixels in `apps/web/e2e/__screenshots__`. Baselines are
   made in CI's Playwright image; do check that a PR only changes the ones its description says it meant to.
 - Local screenshot or `@timing` differences on the Repl. They come from the machine, not the change.
