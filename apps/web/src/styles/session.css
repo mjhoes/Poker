@@ -258,7 +258,7 @@ button.hold-option-head:focus-visible { outline: 2px solid var(--felt); outline-
 .hold-option-chevron { display: inline-flex; color: var(--muted); }
 .hold-option.is-open .hold-option-chevron .icon { transform: rotate(180deg); }
 .hold-option-gap-row { margin: -2px 0; color: var(--muted); font-size: 13px; letter-spacing: .2em; line-height: 1; text-align: center; }
-.hold-option-body { display: grid; gap: 9px; padding: 9px 10px 10px; border-top: 1px solid var(--line); font-size: var(--text-md); }
+.hold-option-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; padding: 9px 10px 10px; border-top: 1px solid var(--line); font-size: var(--text-md); }
 .hold-option-why { margin: 0; line-height: 1.45; }
 .hold-option-body .ev-bars { gap: 5px; }
 .hold-option-body .ev-bar-row { grid-template-columns: 64px minmax(0, 1fr) 40px; gap: 7px; }
@@ -277,6 +277,7 @@ button.hold-option-head:focus-visible { outline: 2px solid var(--felt); outline-
 .hold-table thead abbr { text-decoration: none; }
 .hold-table tbody th, .hold-table tfoot th { font-weight: 500; }
 .hold-table-pay { color: var(--muted); font-size: 11px; }
+.hold-table-unit { display: none; }
 .hold-table tr.is-decisive > * { background: #f3eedd; }
 .hold-table tr.is-decisive th { font-weight: 800; }
 .hold-table td.is-plus { color: var(--success); font-weight: 800; }
@@ -370,6 +371,13 @@ button.hold-option-head:focus-visible { outline: 2px solid var(--felt); outline-
   .play-table { padding: 12px 10px; gap: 12px; border-radius: 10px; }
   .paytable { grid-template-columns: 1fr 1fr; padding: 6px 7px; gap: 4px 8px; }
   .paytable-panel th:not(:first-child):not(.is-bet), .paytable-panel td:not(.is-bet) { display: none; }
+  /* One column left (the current bet), so no visible header row and no column tint: the bet shows in the BET meter.
+     The headers stay in the accessibility tree (clipped like .visually-hidden) so each pay keeps its "N coins" label. */
+  .paytable-panel thead th { padding: 0; border: 0; }
+  .paytable-head { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
+  .paytable-panel td.is-bet { background: none; color: var(--felt-ink); font-weight: 700; }
+  .paytable-panel tr.is-dealt td.is-bet { background: color-mix(in srgb, var(--felt-accent) 32%, transparent); color: var(--felt-ink); }
+  .paytable-panel tr.is-hit td.is-bet { background: var(--felt-accent); color: #2a2208; }
   .paytable-panel tbody th { font-size: 9.5px; letter-spacing: 0; }
   .hand-card, .hand-cards.is-empty .hand-card-slot { width: calc((100% - 4 * 6px) / 5); max-width: 84px; }
   .line-row { grid-template-columns: 14px auto minmax(0, 1fr); gap: 6px; padding: 3px 6px; }
@@ -378,6 +386,15 @@ button.hold-option-head:focus-visible { outline: 2px solid var(--felt); outline-
   .play-action-row .btn { flex: 1 1 100%; }
   .feedback-actions .btn { flex: 1 1 140px; min-width: 0; }
   .ev-bar-row { grid-template-columns: 70px minmax(0, 1fr) 44px; }
+  /* The chances table fits a phone: "1 in" moves into the headers and the pay drops under the name when it must. */
+  .hold-table { font-size: 12.5px; }
+  .hold-table th, .hold-table td { padding-left: 6px; }
+  .hold-table thead th { white-space: normal; vertical-align: bottom; }
+  .hold-table-unit { display: block; }
+  .hold-table tbody th { white-space: normal; }
+  .hold-table-name { white-space: nowrap; }
+  .hold-table-pay { font-size: 10.5px; }
+  .hold-table-oneIn { display: none; }
   .why-table-wrap { overflow: visible; border: 0; }
   .why-table thead { display: none; }
   .why-table, .why-table tbody, .why-table tfoot { display: block; }
@@ -415,3 +432,4 @@ button.hold-option-head:focus-visible { outline: 2px solid var(--felt); outline-
 @media (max-width: 680px) {
   .play-action-row .bet-button { flex: 1 1 40%; }
 }
+@media (max-width: 359px) { .hold-table-name { white-space: normal; } }
