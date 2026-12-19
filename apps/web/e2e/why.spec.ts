@@ -51,6 +51,16 @@ test("after a mistake the ranked holds explain why the best hold is better, hand
 
   // Nothing is wider than the phone.
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  // The open row clips what overflows it, so check inside it too, down to the narrowest iPhone (320 with Display Zoom).
+  const clipped = () => page.evaluate(() => {
+    const body = document.querySelector(".hold-option-body") as HTMLElement;
+    return body.scrollWidth - body.clientWidth;
+  });
+  for (const width of [390, 375, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(await clipped(), `breakdown overflow at ${width}px`).toBe(0);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
 
   // Hide folds it to the verdict; "Compare holds" brings it back.
   await grade.getByRole("button", { name: "Hide", exact: true }).click();

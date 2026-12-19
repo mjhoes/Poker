@@ -73,15 +73,20 @@ function Differences({ comparison }: { comparison: Comparison }) {
   </ul>;
 }
 
+/** "1 in 3.9", with the "1 in" in its own span: phones drop it from the cells and show it once in the headers. */
+function Odds({ text }: { text: string }) {
+  return text.startsWith("1 in ") ? <><span className="hold-table-oneIn">1 in </span>{text.slice(5)}</> : <>{text}</>;
+}
+
 /** The chances of every final hand for both holds; shaded rows decide the comparison. */
 function Breakdown({ comparison, otherLabel }: { comparison: Comparison; otherLabel: string }) {
   return <table className="hold-table">
     <caption className="visually-hidden">Chance of each final hand for the best hold and {otherLabel.toLowerCase()}, and the difference it makes in credits per line</caption>
-    <thead><tr><th scope="col">Makes</th><th scope="col">Best</th><th scope="col">{otherLabel}</th><th scope="col"><abbr title="Difference in credits per line">±</abbr></th></tr></thead>
+    <thead><tr><th scope="col">Makes</th><th scope="col">Best<span className="hold-table-unit"> 1 in</span></th><th scope="col">{otherLabel}<span className="hold-table-unit"> 1 in</span></th><th scope="col"><abbr title="Difference in credits per line">±</abbr></th></tr></thead>
     <tbody>{comparison.rows.map(row => <tr key={row.rank} className={comparison.decisive.includes(row.rank) ? "is-decisive" : ""}>
-      <th scope="row"><i className={`ev-swatch seg-${category(row.rank)}`} />{row.name} <span className="hold-table-pay">{row.a.pay.toLocaleString("en-US")}</span></th>
-      <td>{oneIn(row.a.count, comparison.a.drawCount)}</td>
-      <td>{oneIn(row.b.count, comparison.b.drawCount)}</td>
+      <th scope="row"><i className={`ev-swatch seg-${category(row.rank)}`} /><span className="hold-table-name">{row.name}</span> <span className="hold-table-pay">{row.a.pay.toLocaleString("en-US")}</span></th>
+      <td><Odds text={oneIn(row.a.count, comparison.a.drawCount)} /></td>
+      <td><Odds text={oneIn(row.b.count, comparison.b.drawCount)} /></td>
       <td className={row.delta > 0.005 ? "is-plus" : row.delta < -0.005 ? "is-minus" : ""}>{signed(row.delta)}</td>
     </tr>)}</tbody>
     <tfoot><tr><th scope="row">Wins on</th><td>{(comparison.a.winProbability * 100).toFixed(1)}%</td><td>{(comparison.b.winProbability * 100).toFixed(1)}%</td><td /></tr></tfoot>

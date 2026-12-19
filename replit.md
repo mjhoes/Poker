@@ -206,7 +206,7 @@ Phase 3 (done) — the session table:
 - The table lives in `apps/web/src/table/`: `CardFace`/`CardBack` (original SVG card art, colored by
   `--suit-*` tokens, memoized; machine-style faces: a big rank top-left with a small suit under it and one large
   suit for every rank, no pips or court figures, so hands read at a glance), `PlayingCard` (hold toggle; keeps the accessible names tests rely on),
-  `PayTable` (library pay table with the bet column lit and winning rows highlighted), `LineRows`
+  `PayTable` (library pay table with the bet column lit and winning rows highlighted; phones show only the current bet's column, with no header row or column tint), `LineRows`
   (lines 2…N of multi-line play), `CreditMeter` (bet / win / credits, or drill progress),
   `Feedback` (three grade levels) and `TableSettings` (gear popover: feedback timing, deal speed, the winning-deal light).
 - After a draw that pays nothing, the table says so: "No win · −N" in the top line (what the hand cost), the hand
@@ -246,7 +246,8 @@ Phase 3 (done) — the session table:
   your hold differed on it; faded = neither keeps it) and the top five holds ranked, with your own hold
   below "⋯" when lower. One row is open at a time (yours after a miss, the runner-up after an optimal
   hold): summary sentence, value bars, the five biggest differences as chips, or the full chances table
-  once "Full breakdown" is chosen (remembered in `prefs.fullBreakdown`). Short hold names come from
+  once "Full breakdown" is chosen (remembered in `prefs.fullBreakdown`). On phones the chances table moves "1 in"
+  into its headers so it fits down to 320px (`why.spec.ts` checks nothing in the open row overflows). Short hold names come from
   `table/hold-names.ts`. Keep the `h3` texts "Optimal hold" and "A different hold was stronger": e2e
   tests use them.
 - Deal/draw animations: cards are keyed by hand id, position and card, so only new cards animate.
