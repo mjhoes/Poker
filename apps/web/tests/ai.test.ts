@@ -77,6 +77,29 @@ describe("keys", () => {
     expect(aiService.keyFor("anthropic")).toBe("sk-ant-test");
     await expect(aiService.setKey("anthropic", "sk ant")).rejects.toThrow("no spaces");
   });
+  it("shows a key as forgotten only once it's deleted from the device (CI caught a reload bringing it back)", async () => {
+    await aiService.setRemember(true);
+    await aiService.setKey("anthropic", "sk-ant-test");
+    const storedWhenShownGone: Promise<unknown>[] = [];
+    const unsubscribe = useAiStore.subscribe(state => {
+      if (!state.keys.anthropic) storedWhenShownGone.push(db.records("aiKeys").get("anthropic"));
+    });
+    // Hold the delete back for a moment, as a slow device would.
+    const table = db.records("aiKeys");
+    const remove = table.delete.bind(table);
+    const slowDelete = vi.spyOn(table, "delete").mockImplementation((async (key: string) => {
+      await new Promise(resolve => setTimeout(resolve, 20));
+      return remove(key);
+    }) as unknown as typeof table.delete);
+    try {
+      await aiService.forgetKey("anthropic");
+    } finally {
+      unsubscribe();
+      slowDelete.mockRestore();
+    }
+    expect(storedWhenShownGone).toHaveLength(1);
+    expect(await storedWhenShownGone[0]).toBeUndefined();
+  });
   it("never puts keys in a backup", async () => {
     await aiService.setRemember(true);
     await aiService.setKey("anthropic", "sk-ant-secret");

@@ -60,12 +60,16 @@ export const aiService = {
       if ((await readSettings()).rememberKeys) await db.records("aiKeys").put(aiKeySchema.parse({ provider, key, updatedAt: Date.now(), deletedAt: null }));
     });
   },
+  /**
+   * Deletes the stored key before the one in memory, so "No key" only shows once the key is gone from the device. The
+   * other way round, a reload or a closed app in between brought a remembered key back.
+   */
   forgetKey(provider: AiProvider) {
     return serial(async () => {
+      await db.records("aiKeys").delete(provider);
       const keys = { ...current().keys };
       delete keys[provider];
       useAiStore.setState({ keys });
-      await db.records("aiKeys").delete(provider);
     });
   },
   /** Turning remembering on stores the keys entered this session; turning it off deletes every stored key. */
