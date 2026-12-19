@@ -206,7 +206,7 @@ Phase 3 (done) — the session table:
 - The table lives in `apps/web/src/table/`: `CardFace`/`CardBack` (original SVG card art, colored by
   `--suit-*` tokens, memoized; machine-style faces: a big rank top-left with a small suit under it and one large
   suit for every rank, no pips or court figures, so hands read at a glance), `PlayingCard` (hold toggle; keeps the accessible names tests rely on),
-  `PayTable` (library pay table with the bet column lit and winning rows highlighted; phones show only the current bet's column, with no header row or column tint), `LineRows`
+  `PayTable` (library pay table with the bet column lit and winning rows highlighted; phones show only the current bet's column, with no column tint and the header row clipped out of sight but kept for screen readers, so each pay is still labelled "N coins"), `LineRows`
   (lines 2…N of multi-line play), `CreditMeter` (bet / win / credits, or drill progress),
   `Feedback` (three grade levels) and `TableSettings` (gear popover: feedback timing, deal speed, the winning-deal light).
 - After a draw that pays nothing, the table says so: "No win · −N" in the top line (what the hand cost), the hand

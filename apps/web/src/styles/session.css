@@ -371,8 +371,10 @@ button.hold-option-head:focus-visible { outline: 2px solid var(--felt); outline-
   .play-table { padding: 12px 10px; gap: 12px; border-radius: 10px; }
   .paytable { grid-template-columns: 1fr 1fr; padding: 6px 7px; gap: 4px 8px; }
   .paytable-panel th:not(:first-child):not(.is-bet), .paytable-panel td:not(.is-bet) { display: none; }
-  /* One column left (the current bet), so no header row and no column tint: the bet shows in the BET meter. */
-  .paytable-panel thead { display: none; }
+  /* One column left (the current bet), so no visible header row and no column tint: the bet shows in the BET meter.
+     The headers stay in the accessibility tree (clipped like .visually-hidden) so each pay keeps its "N coins" label. */
+  .paytable-panel thead th { padding: 0; border: 0; }
+  .paytable-head { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
   .paytable-panel td.is-bet { background: none; color: var(--felt-ink); font-weight: 700; }
   .paytable-panel tr.is-dealt td.is-bet { background: color-mix(in srgb, var(--felt-accent) 32%, transparent); color: var(--felt-ink); }
   .paytable-panel tr.is-hit td.is-bet { background: var(--felt-accent); color: #2a2208; }

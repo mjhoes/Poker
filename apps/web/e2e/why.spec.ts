@@ -9,6 +9,11 @@ test("after a mistake the ranked holds explain why the best hold is better, hand
   await page.getByRole("button", { name: "Show after draw", exact: true }).click();
   await page.keyboard.press("Escape");
 
+  // On a phone the pay table shows one column and no visible header row, but screen readers still hear "N coins".
+  const paytable = page.locator(".paytable");
+  await expect(paytable.getByRole("columnheader", { name: /^\d coins?$/ })).toHaveCount(2);
+  expect(await paytable.locator("thead").first().evaluate(node => node.getBoundingClientRect().height)).toBeLessThanOrEqual(1);
+
   await page.getByRole("button", { name: "Deal hand", exact: true }).click();
   await expect(page.getByRole("button", { name: "Draw", exact: true })).toBeEnabled();
   const analysis = (await readPlayState(page)).sessions[0].state.analysis!;
