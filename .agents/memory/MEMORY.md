@@ -2,3 +2,7 @@
 - [Browser verification](browser-verification.md) — system Chromium supplies Nix libraries; keep browser caches out of Git and deployment.
 - [Practice integrity](practice-integrity.md) — assisted corrections must not erase original mistakes; retrying a paid hand must not change its outcome.
 - [Statistics semantics](statistics-semantics.md) — canonical partitions, exact coin baselines, qualified 99%-coverage estimates and atomic local-day retention.
+- [Isolated browser reviews](isolated-browser-reviews.md) — target the review worktree explicitly; filtered Playwright commands resolve config paths from the package directory.
+- [PR merge gate](pr-merge-policy.md) — wait for the current head's CI run to finish green before merging any PR.
+- [PR review guide](pr-review-guide.md) — read the latest default-branch REVIEW.md before every PR review and follow its evidence and skip rules.
+- [Publish from GitHub commit](publish-policy.md) — publish only from a clean commit on GitHub's default branch so the footer build stamp is traceable.

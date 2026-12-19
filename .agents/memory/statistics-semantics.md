@@ -60,6 +60,14 @@ instead of prorating counts. Keep pending hands' original grade in saved round
 state before deleting their original decision, so later settlement remains safe.
 Backup counters include archived primary and correction counts.
 
+## Cached local timestamp formatting
+
+Local timestamp displays must follow changes to the device's IANA timezone, even in a long-lived tab. Explicitly UTC date-only labels should stay UTC.
+
+**Why:** An `Intl.DateTimeFormat` captures the default timezone when constructed. Reusing it indefinitely after travel can show the wrong local date alongside reports using the current zone.
+
+**How to apply:** Keep local-time formatter caches timezone-aware or refresh them when the zone changes. Include a no-reload timezone-change regression when optimizing formatting; do not alter stored timestamps or historical rollup zones.
+
 ## Exact bet baseline
 
 Keep paytables and coin counts separate when estimating error cost and return.
