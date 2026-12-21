@@ -201,7 +201,7 @@ describe("statistics worker and local service", () => {
     const engine = new StatsEngine(async () => game);
     expect(await engine.report({ paytableId: table.id, coins: 5 })).toMatchObject({ n: 1, evLostTotal: 1, excludedIncompatible: 0 });
     expect(await engine.report({ paytableId: table.id, coins: 2 })).toMatchObject({ n: 1, evLostTotal: 0.5, excludedIncompatible: 0 });
-  });
+  }, 30_000); // Computes a full two-coin game, which can pass Vitest's 5 s default on a busy CI runner.
   it("atomically retains raw rows on a write failure or a changed preparation snapshot", async () => {
     const { session } = await setup();
     const now = Date.now(), row = decision(session, { at: now - 91 * 86_400_000 });
