@@ -1,11 +1,11 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import type { Machine } from "@perfect-draw/shared";
 import type { pauseReasons } from "@perfect-draw/shared";
 import { Field, Modal, money } from "../components/UiHelpers";
 import { ChoiceChips } from "../components/ui";
 import { parseCents } from "../services/money";
-import { casinoService, programService, rewardService, tripService } from "../services/cruise";
+import { CASHED_OUT, CHANGED_ELSEWHERE, casinoService, programService, rewardService, tripService } from "../services/cruise";
 import type { Run } from "../hooks/useActionRunner";
 import type { PaytableInfo } from "../paytables/catalog";
 import { denominationLabel } from "../machines/machine-info";
@@ -252,17 +252,26 @@ function Preview({ rows }: { rows: [string, ReactNode][] }) {
 }
 const signed = (cents: number) => `${cents > 0 ? "+" : cents < 0 ? "−" : ""}${money(Math.abs(cents))}`;
 
-/** Cash out (live session) or correct the readings of a closed one. */
+/**
+ * Cash out (live session) or correct the readings of a closed one. `session` is the current record, not a copy from when
+ * the dialog opened: a field the player hasn't typed in follows it, so what another tab saved is never undone here.
+ */
 export function CashOutDialog({ session, program, pace, busy, run, onClose }: DialogProps & { session: CasinoSession; program: Program; pace: number }) {
-  const editing = session.endedAt !== null;
-  const [cashIn, setCashIn] = useState(dollars(session.cashInCents));
-  const [cashOut, setCashOut] = useState(editing ? dollars(session.cashOutCents) : "");
-  const [pointsBefore, setPointsBefore] = useState(pointsText(session.pointsBefore));
-  const [pointsAfter, setPointsAfter] = useState(pointsText(session.pointsAfter));
-  const [freePlay, setFreePlay] = useState(session.freePlayUsedCents ? dollars(session.freePlayUsedCents) : "");
-  const [hands, setHands] = useState(pointsText(session.handsCount));
-  const [notes, setNotes] = useState(session.notes);
+  const [editing] = useState(session.endedAt !== null);
+  const [typed, setTyped] = useState<Partial<Record<"cashIn" | "cashOut" | "pointsBefore" | "pointsAfter" | "freePlay" | "hands" | "notes", string>>>({});
+  const type = (field: keyof typeof typed) => (event: { target: { value: string } }) => { const { value } = event.target; setTyped(previous => ({ ...previous, [field]: value })); };
+  const {
+    cashIn = dollars(session.cashInCents), cashOut = editing ? dollars(session.cashOutCents) : "", pointsBefore = pointsText(session.pointsBefore),
+    pointsAfter = pointsText(session.pointsAfter), freePlay = session.freePlayUsedCents ? dollars(session.freePlayUsedCents) : "",
+    hands = pointsText(session.handsCount), notes = session.notes,
+  } = typed;
   const [error, setError] = useState("");
+  const seenAt = useRef(session.updatedAt);
+  useEffect(() => {
+    if (seenAt.current === session.updatedAt) return;
+    seenAt.current = session.updatedAt;
+    setError(!editing && session.endedAt !== null ? CASHED_OUT : CHANGED_ELSEWHERE);
+  }, [session.updatedAt, session.endedAt, editing]);
   const now = Date.now();
   const values = {
     cashIn: parseCents(cashIn, true), cashOut: optionalCents(cashOut), before: parsePoints(pointsBefore), after: parsePoints(pointsAfter),
@@ -292,14 +301,12 @@ export function CashOutDialog({ session, program, pace, busy, run, onClose }: Di
         await casinoService.edit(session.id, {
           cashInCents: values.cashIn!, cashOutCents: values.cashOut!, pointsBefore: values.before ?? undefined, pointsAfter: values.after ?? undefined,
           freePlayUsedCents: values.freePlay ?? 0, handsCount: values.hands ?? undefined, notes, estimateHandsPerHour: pace,
-        });
+        }, session.updatedAt);
       } else {
-        if (values.cashIn !== session.cashInCents) await casinoService.addCash(session.id, values.cashIn! - session.cashInCents).catch(() => { throw new Error("Cash in can only go up while playing; correct it after cashing out."); });
-        if (values.before !== undefined && values.before !== session.pointsBefore) await casinoService.setStartingPoints(session.id, values.before!);
         await casinoService.close(session.id, {
-          pointsAfter: values.after ?? undefined, cashOutCents: values.cashOut!, freePlayUsedCents: values.freePlay ?? 0,
-          handsCount: values.hands ?? undefined, notes, estimateHandsPerHour: pace,
-        });
+          cashInCents: values.cashIn!, cashOutCents: values.cashOut!, pointsBefore: values.before ?? null, pointsAfter: values.after ?? null,
+          freePlayUsedCents: values.freePlay ?? 0, handsCount: values.hands ?? undefined, notes, estimateHandsPerHour: pace,
+        }, session.updatedAt);
       }
       onClose();
     }, { success: editing ? "Session corrected." : "Cashed out.", onError: setError });
@@ -308,14 +315,14 @@ export function CashOutDialog({ session, program, pace, busy, run, onClose }: Di
   return <Modal error={error} title={editing ? "Correct this session" : "Cash out"} subtitle={`${session.gameName || "Game"} · ${denominationLabel(session.denominationCents)} × ${session.coins}`} onClose={onClose}>
     <form onSubmit={event => void save(event)}>
       <div className="form-grid">
-        <Field label="Cash in (USD)"><input aria-label="Cash in" inputMode="decimal" required value={cashIn} onChange={event => setCashIn(event.target.value)} /></Field>
-        <Field label="Cash out (USD)"><input aria-label="Cash out amount" inputMode="decimal" required value={cashOut} onChange={event => setCashOut(event.target.value)} placeholder="0.00" data-autofocus /></Field>
-        <Field label="Points when you started"><input aria-label="Points when you started" inputMode="numeric" value={pointsBefore} onChange={event => setPointsBefore(event.target.value)} placeholder="Optional" /></Field>
-        <Field label="Points at cash-out"><input aria-label="Points at cash-out" inputMode="numeric" value={pointsAfter} onChange={event => setPointsAfter(event.target.value)} placeholder="Optional" /></Field>
-        <Field label="Free play used (USD)"><input aria-label="Free play used" inputMode="decimal" value={freePlay} onChange={event => setFreePlay(event.target.value)} placeholder="0.00" /></Field>
-        <Field label="Hands played (if known)"><input aria-label="Hands played" inputMode="numeric" value={hands} onChange={event => setHands(event.target.value)} placeholder="Optional" /></Field>
+        <Field label="Cash in (USD)"><input aria-label="Cash in" inputMode="decimal" required value={cashIn} onChange={type("cashIn")} /></Field>
+        <Field label="Cash out (USD)"><input aria-label="Cash out amount" inputMode="decimal" required value={cashOut} onChange={type("cashOut")} placeholder="0.00" data-autofocus /></Field>
+        <Field label="Points when you started"><input aria-label="Points when you started" inputMode="numeric" value={pointsBefore} onChange={type("pointsBefore")} placeholder="Optional" /></Field>
+        <Field label="Points at cash-out"><input aria-label="Points at cash-out" inputMode="numeric" value={pointsAfter} onChange={type("pointsAfter")} placeholder="Optional" /></Field>
+        <Field label="Free play used (USD)"><input aria-label="Free play used" inputMode="decimal" value={freePlay} onChange={type("freePlay")} placeholder="0.00" /></Field>
+        <Field label="Hands played (if known)"><input aria-label="Hands played" inputMode="numeric" value={hands} onChange={type("hands")} placeholder="Optional" /></Field>
       </div>
-      <Field label="Notes" full><textarea aria-label="Session notes" rows={2} maxLength={2000} value={notes} onChange={event => setNotes(event.target.value)} /></Field>
+      <Field label="Notes" full><textarea aria-label="Session notes" rows={2} maxLength={2000} value={notes} onChange={type("notes")} /></Field>
       {preview && <Preview rows={[
         ["Coin-in", <>{money(preview.coinIn.cents)} <span className="muted">{sourceNote}</span></>],
         ["Points earned", preview.coinIn.source === "points" ? preview.earned.toLocaleString() : `about ${Math.floor(preview.earned).toLocaleString()}`],

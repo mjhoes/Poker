@@ -283,6 +283,8 @@ Phase 4 (done) — the Machines floor:
   that wallet is gone or cannot cover one bet, or from "Play with another wallet…" in the ⋯ menu.
 - The ⋯ menu (`MenuButton`, WAI-ARIA menu pattern) holds Edit, Duplicate, Play with another wallet
   and Delete. Tests open it by its label "More actions for <machine name>".
+  The list opens above its button; inside a scrolling box (the casino sessions table) it is placed on the screen
+  instead, below the button if it fits, so the box can't cut it off.
 - The machine editor is a sheet with a live cabinet preview. Choices are radio chips
   (`ChoiceChips`): Game, Pay table, Denomination (plus the "Denomination in dollars" field), Coins per
   hand, Lines, Table felt and Table speed. Name is optional; a blank name becomes e.g.
@@ -511,6 +513,10 @@ R3 — why one hold beats another:
   changed inputs stay until "Back to the trip's figures" or switching trips.
 - Timer: one live session at a time; segments `{ start, end?, pauseReason? }` (pause reasons drink, break, hand pay
   with amount → `jackpots`, machine fault, other). It survives reloads because nothing ticks in storage.
+- Cash-out is one write (`casinoService.close`): total cash in and both point readings as entered, all or nothing, so a
+  retry can't add cash twice. `null` points = not read (clears a mid-session reading); left out = as last read. What is
+  saved is what the preview shows. The dialog follows the current record: fields not typed in update when another tab
+  changes the session, with a notice, and `close`/`edit` refuse readings based on an older copy (`seenAt`).
 - Planner = the spec's formulas exactly (`plan`); hours left = planned hours of later days + what's left of today.
   Pace: casino sessions with points/hands (≥ 30 min), else Free Play (`practicePace`, gaps > 60 s are breaks, ≥ 20
   intervals), else 600. Luck band: rare big pays (pay ≥ 20× and < 50 expected) drawn as Poisson counts, the rest
@@ -520,7 +526,8 @@ R3 — why one hold beats another:
   Backups already included the four tables; Settings notes that a backup now holds financial history.
 - Tests: `tests/cruise-economics.test.ts` (incl. the §4 worked example), `tests/risk.test.ts` (matches the spec's
   ±$950 / ±$1,900 example), `tests/cruise-services.test.ts`, `e2e/cruise.spec.ts` (clock-driven timer through a pause
-  and a reload, cash-out from point readings, planner example, rewards, CSV, program change).
+  and a reload, cash-out from point readings, a refused, double-tapped or two-tab cash-out, session menus on every row,
+  planner example, rewards, CSV, program change).
 
 ## Casino-Pace Mode (docs/14-CASINO-PACE-PLAN.md)
 

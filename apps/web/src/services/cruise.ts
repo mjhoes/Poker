@@ -28,14 +28,18 @@ export const casinoStartSchema = z.object({
   coins: casinoSessionSchema.shape.coins, lines: z.number().int().positive().max(100).default(1),
   cashInCents: money.default(0), pointsBefore: points.optional(),
 });
-export const casinoCloseSchema = z.object({
-  pointsAfter: points.optional(), cashOutCents: money, freePlayUsedCents: money.default(0), handsCount: z.number().int().nonnegative().max(10_000_000).optional(),
+const finalReadingsSchema = z.object({
+  cashOutCents: money, freePlayUsedCents: money.default(0), handsCount: z.number().int().nonnegative().max(10_000_000).optional(),
   notes: z.string().max(2000).default(""),
   /** Pace for an estimate when there is neither a points reading nor a hand count. */
   estimateHandsPerHour: z.number().positive().max(5000).default(DEFAULT_HANDS_PER_HOUR),
 });
-export const casinoEditSchema = casinoCloseSchema.extend({
-  cashInCents: money, pointsBefore: points.optional(), coinInCents: money.optional(),
+/** Cash in is the session's total. Points: null = not read (drops a mid-session reading); left out = as last read. */
+export const casinoCloseSchema = finalReadingsSchema.extend({
+  cashInCents: money.optional(), pointsBefore: points.nullable().optional(), pointsAfter: points.nullable().optional(),
+});
+export const casinoEditSchema = finalReadingsSchema.extend({
+  cashInCents: money, pointsBefore: points.optional(), pointsAfter: points.optional(), coinInCents: money.optional(),
 });
 export const rewardInputSchema = z.object({
   programId: uuid, tripId: uuid.optional(), description: z.string().trim().min(1, "Describe the reward.").max(200),
@@ -93,11 +97,15 @@ export const tripService = {
   },
 };
 
+export const CASHED_OUT = "This casino session has already been cashed out.";
+export const CHANGED_ELSEWHERE = "This session just changed, perhaps in another tab. Check the readings below, then save again.";
 const sessions = () => db.records("casinoSessions");
-async function update(id: string, change: (session: CasinoSession) => Partial<CasinoSession>, requireLive = true) {
+/** `seenAt`: the `updatedAt` of the copy the new readings are based on; a session changed since then is left alone. */
+async function update(id: string, change: (session: CasinoSession) => Partial<CasinoSession>, requireLive = true, seenAt?: number) {
   return db.transaction("rw", sessions(), async () => {
     const session = await requireRecord("casinoSessions", id);
-    if (requireLive && session.endedAt !== null) throw new Error("This casino session has already been cashed out.");
+    if (requireLive && session.endedAt !== null) throw new Error(CASHED_OUT);
+    if (seenAt !== undefined && session.updatedAt !== seenAt) throw new Error(CHANGED_ELSEWHERE);
     const row = parse(casinoSessionSchema, { ...session, ...change(session), updatedAt: Date.now() });
     await sessions().put(row);
     return row;
@@ -157,30 +165,36 @@ export const casinoService = {
       return { pointsBefore: reading };
     });
   },
-  /** Cash out: stops the clock and records the final readings. Coin-in comes from points, else hands, else an estimate. */
-  close(id: string, input: z.input<typeof casinoCloseSchema>) {
+  /**
+   * Cash out: stops the clock and records the final readings, all in one write, so a cash-out that fails changes nothing
+   * and can be tried again. Coin-in comes from points, else hands, else an estimate.
+   */
+  close(id: string, input: z.input<typeof casinoCloseSchema>, seenAt?: number) {
     const values = casinoCloseSchema.parse(input);
     return update(id, session => {
       const now = Date.now();
       const segments = session.timeSegments.map(segment => segment.end === undefined ? { ...segment, end: now } : segment);
       const closed = { ...session, timeSegments: segments, endedAt: now };
-      const pointsAfter = values.pointsAfter ?? session.pointsAfter;
-      if (pointsAfter !== undefined && session.pointsBefore !== undefined && pointsAfter < session.pointsBefore) {
-        throw new Error(`Points can't be lower than the ${session.pointsBefore.toLocaleString()} you started with.`);
+      const cashInCents = values.cashInCents ?? session.cashInCents;
+      const reading = (value: number | null | undefined, last: number | undefined) => value === undefined ? last : value ?? undefined;
+      const pointsBefore = reading(values.pointsBefore, session.pointsBefore), pointsAfter = reading(values.pointsAfter, session.pointsAfter);
+      if (cashInCents < session.cashInCents) throw new Error("Cash in can only go up while playing; correct it after cashing out.");
+      if (pointsAfter !== undefined && pointsBefore !== undefined && pointsAfter < pointsBefore) {
+        throw new Error(`Points can't be lower than the ${pointsBefore.toLocaleString()} you started with.`);
       }
       const played = activeMs(closed, now);
-      const source = pointsAfter !== undefined && session.pointsBefore !== undefined ? "points" : values.handsCount !== undefined ? "hands" : "estimate";
+      const source = pointsAfter !== undefined && pointsBefore !== undefined ? "points" : values.handsCount !== undefined ? "hands" : "estimate";
       // The estimate: active hours × pace × bet, all play. Free play is taken off on read, per the program's rule.
       const estimate = estimatedPlayCents(session, played, values.estimateHandsPerHour);
       return {
-        timeSegments: segments, endedAt: now, activeMs: played, pointsAfter, cashOutCents: values.cashOutCents,
+        timeSegments: segments, endedAt: now, activeMs: played, cashInCents, pointsBefore, pointsAfter, cashOutCents: values.cashOutCents,
         freePlayUsedCents: values.freePlayUsedCents, handsCount: values.handsCount, notes: values.notes,
         coinInSource: source, coinInCents: source === "estimate" ? estimate : 0,
       };
-    });
+    }, true, seenAt);
   },
   /** Corrects a closed session's readings. */
-  edit(id: string, input: z.input<typeof casinoEditSchema>) {
+  edit(id: string, input: z.input<typeof casinoEditSchema>, seenAt?: number) {
     const values = casinoEditSchema.parse(input);
     return update(id, session => {
       if (session.endedAt === null) throw new Error("Cash out of this session before editing it.");
@@ -194,7 +208,7 @@ export const casinoService = {
       const { estimateHandsPerHour, coinInCents, ...readings } = values;
       const estimate = coinInCents ?? estimateFor(session, session.activeMs, estimateHandsPerHour);
       return { ...readings, coinInSource: source, coinInCents: source === "estimate" ? estimate : 0 };
-    }, false);
+    }, false, seenAt);
   },
   async remove(id: string) {
     await db.transaction("rw", sessions(), async () => {

@@ -169,3 +169,145 @@ test("rewards, program rules and CSV export", async ({ page }) => {
   await page.getByRole("button", { name: "Save program" }).click();
   await expect(page.getByRole("region", { name: "Cost of a point" })).toContainText("Coin-in$1,000.00");
 });
+
+/** What the database holds, not what the page shows. */
+const savedSessions = (page: Page) => page.evaluate(async () => {
+  const { casinoService } = await import("/src/services/cruise.ts" as string) as typeof import("../src/services/cruise");
+  return casinoService.list();
+});
+async function readPoints(page: Page, value: string) {
+  await page.getByRole("region", { name: "Casino session" }).getByRole("button", { name: "Points now" }).click();
+  await page.getByLabel("Points on the machine").fill(value);
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+}
+
+test("cash-out saves exactly what its preview shows, once: extra cash, a corrected start, a cleared reading", async ({ page }) => {
+  await planTrip(page);
+  await startSession(page);
+  const live = page.getByRole("region", { name: "Casino session" }), dialog = page.getByRole("dialog", { name: "Cash out" });
+  await page.clock.fastForward(60 * 60_000);
+  await readPoints(page, "1250");
+  await live.getByRole("button", { name: "Cash out" }).click();
+  await dialog.getByLabel("Cash in").fill("400");
+  await dialog.getByLabel("Cash out amount").fill("350");
+  await dialog.getByLabel("Points when you started").fill("1310");
+  await dialog.getByLabel("Points at cash-out").fill("1300");
+  await dialog.getByRole("button", { name: "Cash out" }).click();
+  await expect(dialog.getByRole("alert")).toHaveText("Points at cash-out can't be lower than when you started.");
+  await expect(live).toContainText("Cash in$300.00"); // refused, so nothing was added
+  await dialog.getByLabel("Cash in").fill("200");
+  await dialog.getByLabel("Points when you started").fill("1260"); // above the reading of 1,250 taken while playing
+  await dialog.getByRole("button", { name: "Cash out" }).click();
+  await expect(dialog.getByRole("alert")).toHaveText("Cash in can only go up while playing; correct it after cashing out.");
+  await dialog.getByLabel("Cash in").fill("400");
+  await expect(dialog).toContainText("$600.00 from points");
+  await expect(dialog).toContainText("Net result−$50.00");
+  await dialog.getByRole("button", { name: "Cash out" }).dblclick();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole("status").filter({ hasText: "Cashed out." })).toHaveCount(1);
+  expect(await savedSessions(page)).toMatchObject([{ cashInCents: 40_000, cashOutCents: 35_000, pointsBefore: 1260, pointsAfter: 1300, coinInSource: "points" }]);
+
+  await startSession(page);
+  await page.clock.fastForward(30 * 60_000);
+  await readPoints(page, "1210");
+  await page.clock.fastForward(30 * 60_000);
+  await live.getByRole("button", { name: "Pause" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Pause" }).click();
+  await live.getByRole("button", { name: "Cash out" }).click();
+  await dialog.getByLabel("Cash out amount").fill("300");
+  await dialog.getByLabel("Points at cash-out").fill("");
+  await expect(dialog).toContainText("hands/hr");
+  const preview = (await dialog.locator(".cashout-preview").textContent())!.match(/Coin-in(\$[\d,.]+) estimated/)![1];
+  await dialog.getByRole("button", { name: "Cash out" }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("region", { name: "What each session cost" }).getByRole("row").nth(1)).toContainText(`${preview}estimated`);
+  expect((await savedSessions(page))[1].pointsAfter).toBeUndefined();
+});
+
+test("cash-out picks up what another tab changed instead of overwriting it", async ({ page, context }) => {
+  await planTrip(page);
+  await startSession(page);
+  await page.getByRole("region", { name: "Casino session" }).getByRole("button", { name: "Cash out" }).click();
+  const dialog = page.getByRole("dialog", { name: "Cash out" });
+  await dialog.getByLabel("Cash out amount").fill("250");
+  const other = await context.newPage();
+  await other.goto("/#/cruise");
+  const live = other.getByRole("region", { name: "Casino session" });
+  await live.getByRole("button", { name: "Add cash" }).click();
+  await other.getByLabel("Cash amount").fill("100");
+  await other.getByRole("button", { name: "Save" }).click();
+  await expect(live).toContainText("Cash in$400.00");
+
+  await expect(dialog.getByRole("alert")).toContainText("This session just changed");
+  await expect(dialog.getByLabel("Cash in")).toHaveValue("400.00");
+  await expect(dialog.getByLabel("Cash out amount")).toHaveValue("250");
+  await expect(dialog).toContainText("Net result−$150.00");
+  await live.getByRole("button", { name: "Cash out" }).click();
+  await other.getByLabel("Cash out amount").fill("260");
+  await other.getByRole("dialog").getByRole("button", { name: "Cash out" }).click();
+  await expect(live).toHaveCount(0);
+  await expect(dialog.getByRole("alert")).toHaveText("This casino session has already been cashed out.");
+  await dialog.getByRole("button", { name: "Cash out" }).click();
+  await expect(dialog.getByRole("alert")).toHaveText("This casino session has already been cashed out.");
+  expect(await savedSessions(page)).toMatchObject([{ cashInCents: 40_000, cashOutCents: 26_000 }]);
+});
+
+test("every action in a session's menu can be reached, on any row and at any width", async ({ page }) => {
+  await planTrip(page);
+  const addSessions = (count: number) => page.evaluate(async times => {
+    const { casinoService, tripService } = await import("/src/services/cruise.ts" as string) as typeof import("../src/services/cruise");
+    const [trip] = await tripService.list();
+    for (let index = 0; index < times; index++) {
+      const session = await casinoService.start({ tripId: trip.id, gameName: "9/6 Jacks or Better", denominationCents: 25, coins: 5, cashInCents: 10_000, pointsBefore: 100 });
+      await casinoService.close(session.id, { pointsAfter: 110, cashOutCents: 9_000 });
+    }
+  }, count);
+  const buttons = page.getByRole("button", { name: /^Actions for the session of/ }), menu = page.getByRole("menu"), items = page.getByRole("menuitem");
+  /** Whether the middle and both ends of every item are on screen with nothing over them. */
+  const reachable = () => items.evaluateAll(nodes => nodes.every(node => {
+    const box = node.getBoundingClientRect(), y = (box.top + box.bottom) / 2;
+    return [box.left + 4, (box.left + box.right) / 2, box.right - 4].every(x => node.contains(document.elementFromPoint(x, y)));
+  }));
+  await expect(page.locator(".toast")).toHaveCount(0); // "Trip planned." sits over the bottom of the page for a few seconds
+  for (const [added, rows] of [[1, [0]], [2, [0, 1, 2]]] as const) {
+    await addSessions(added);
+    await expect(buttons).toHaveCount(rows.length);
+    for (const width of [390, 375, 320, 1280]) {
+      await page.setViewportSize({ width, height: width === 1280 ? 720 : 844 });
+      for (const row of rows) for (const block of ["start", "center", "end"] as const) {
+        // `start` leaves room for the sticky header, as a player's own scrolling would.
+        await buttons.nth(row).evaluate((node, at) => { node.scrollIntoView({ block: at, inline: "end", behavior: "instant" }); if (at === "start") scrollBy({ top: -140, behavior: "instant" }); }, block);
+        await buttons.nth(row).click();
+        await expect(items.first()).toBeFocused();
+        expect(await reachable(), `row ${row + 1} of ${rows.length}, ${width} px, ${block}`).toBe(true);
+        await page.keyboard.press("Escape");
+        await expect(buttons.nth(row)).toBeFocused();
+      }
+    }
+  }
+
+  // It stays with its button while the page scrolls, and closes when the table scrolls the button away.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await buttons.first().evaluate(node => node.scrollIntoView({ block: "center", inline: "end", behavior: "instant" }));
+  await buttons.first().click();
+  const gap = async () => (await menu.boundingBox())!.y - (await buttons.first().boundingBox())!.y;
+  const before = await gap(), scrolled = await page.evaluate(() => scrollY);
+  await page.mouse.wheel(0, 120);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(scrolled + 60);
+  await expect.poll(gap).toBeCloseTo(before, 0);
+  expect(await reachable()).toBe(true);
+  await page.locator(".cruise-table").evaluate(node => { node.parentElement!.scrollLeft = 0; });
+  await expect(menu).toHaveCount(0);
+
+  await buttons.first().evaluate(node => node.scrollIntoView({ block: "center", inline: "end", behavior: "instant" }));
+  await buttons.first().click();
+  const box = (await items.first().boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(page.getByRole("dialog", { name: "Correct this session" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await buttons.last().focus();
+  for (const key of ["Enter", "ArrowDown", "ArrowUp", "Enter"]) await page.keyboard.press(key);
+  await expect(page.getByRole("dialog", { name: "Correct this session" })).toBeVisible();
+});
