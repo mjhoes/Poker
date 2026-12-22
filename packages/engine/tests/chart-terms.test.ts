@@ -46,7 +46,7 @@ const with2 = (hold: Reading) => hold.straights.filter(straight => straight.incl
 type Proof = { term: string; meaning: string; deuces?: string; example: string; fits?: (hold: Reading, name: string) => boolean; exact?: true };
 const PROOFS: Record<ChartTermId, Proof> = {
   type_1: { term: "Type 1", exact: true,
-    meaning: "Your three cards skip no ranks between lowest and highest, or no more than they have Jacks, Queens and Kings. Draws with an Ace, and 2-3-4, are type 2 instead; royal draws (all 10 or higher) are listed separately.",
+    meaning: "Count the ranks your three cards skip between lowest and highest: no more than the number of Jacks, Queens and Kings you hold. Draws with an Ace, and 2-3-4, are type 2 instead; royal draws (all 10 or higher) are listed separately.",
     example: "5♥ 6♥ 7♥ skips no rank. 8♥ 9♥ J♥ skips one (the 10) and has one Jack.",
     fits: hold => hold.draw3 && hold.skipped <= hold.count("JQK") && !hold.count("A") && hold.ranks.join("") !== "234" && !hold.royal },
   type_2: { term: "Type 2", exact: true,

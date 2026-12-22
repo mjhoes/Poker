@@ -89,7 +89,7 @@ test("the strategy chart panel explains the terms its line uses, and only then",
   await expect(chart.locator("dt")).toBeHidden(); // closed until asked for
   await summary.click();
   await expect(chart.locator("dt")).toHaveText(["Type 1"]);
-  await expect(chart.locator("dd")).toContainText("no more than they have Jacks, Queens and Kings");
+  await expect(chart.locator("dd")).toContainText("no more than the number of Jacks, Queens and Kings you hold");
   // Deuces Wild has its own words.
   await page.getByRole("combobox", { name: "Machine or pay table" }).selectOption({ label: "Full-Pay Deuces Wild" });
   await text.fill("5h 6h 7h Ks 9c");

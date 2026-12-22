@@ -28,7 +28,7 @@ interface Definition {
  */
 const DEFINITIONS: readonly Definition[] = [
   { id: "type_1", term: "Type 1", shown: /\btype 1\b/,
-    meaning: "Your three cards skip no ranks between lowest and highest, or no more than they have Jacks, Queens and Kings. Draws with an Ace, and 2-3-4, are type 2 instead; royal draws (all 10 or higher) are listed separately.",
+    meaning: "Count the ranks your three cards skip between lowest and highest: no more than the number of Jacks, Queens and Kings you hold. Draws with an Ace, and 2-3-4, are type 2 instead; royal draws (all 10 or higher) are listed separately.",
     example: "5♥ 6♥ 7♥ skips no rank. 8♥ 9♥ J♥ skips one (the 10) and has one Jack." },
   { id: "type_2", term: "Type 2", shown: /\btype 2\b/,
     meaning: "Your three cards skip one more rank between lowest and highest than they have Jacks, Queens and Kings. Any draw with an Ace, and 2-3-4, is type 2 as well; royal draws (all 10 or higher) are listed separately.",
