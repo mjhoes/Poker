@@ -730,7 +730,9 @@ R3 — why one hold beats another:
 - **No page slides sideways** (`e2e/sideways.spec.ts`: every route with saved data, 320 to 1440 px).
   - Above 680 px the header is one row, and the links scroll in whatever room the brand and bankroll leave, so there is no
     width to keep in step with the number of links or the size of the bankroll. All nine fit from about 1180 px. Phones
-    upright keep their own row of links. `AppHeader` scrolls the current page's link, or one reached with Tab, into view.
+    upright keep their own row of links. `AppHeader` scrolls the current page's link, or one reached with Tab, into view, and
+    leaves links the player swiped away where they are.
+  - Text that shows a player's own name uses `overflow-wrap: anywhere`: a name can be 100 letters without a space.
   - A box that scrolls sideways needs `position: relative` if it holds `.visually-hidden` text (`.table-scroll`):
     otherwise that text isn't clipped with the rest and widens the page.
 - **Tests:** `e2e/iphone.spec.ts` (iPhone 13 size, touch and user agent in Chromium, with a stubbed share sheet).

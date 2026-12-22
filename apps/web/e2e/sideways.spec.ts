@@ -8,18 +8,20 @@ import type { Page } from "@playwright/test";
 const SIZES = [[320, 693], [375, 812], [390, 844], [844, 390], [932, 430], [768, 1024], [820, 1180], [1024, 768], [1180, 820], [1280, 900], [1440, 900]] as const;
 const PAGES = [
   // Each page's text that only shows once its saved data has loaded.
-  { route: "/", loaded: "Pick a machine." }, { route: "/wallets", loaded: "Vacation and holiday casino bankroll" },
+  { route: "/", loaded: "Pick a machine." }, { route: "/wallets", loaded: "Add credits" },
   { route: "/session", loaded: "Deal hand" }, { route: "/analyze", loaded: "Analyze a hand" },
   { route: "/train", loaded: "Next review" }, { route: "/heuristics", loaded: "Rules you can remember." },
   { route: "/stats", loaded: "Primary decisions" }, { route: "/cruise", loaded: "What each session cost" },
   { route: "/settings", loaded: "Your pay tables" },
 ] as const;
 
+/** As long as a name can be, with nowhere to break it. */
+const UNBROKEN = "Casino".repeat(17).slice(0, 100);
 /** Through the app's own services: a big bankroll, three open sessions and a closed one, mistakes, a trip with play. */
 async function seed(page: Page) {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Practice perfect video poker." })).toBeVisible();
-  await page.evaluate(async () => {
+  await page.evaluate(async unbroken => {
     const load = <T>(path: string) => import(path) as Promise<T>;
     const { walletService } = await load<typeof import("../src/services/wallets")>("/src/services/wallets.ts");
     const { machineService } = await load<typeof import("../src/services/machines")>("/src/services/machines.ts");
@@ -27,9 +29,9 @@ async function seed(page: Page) {
     const { playService } = await load<typeof import("../src/services/play")>("/src/services/play.ts");
     const { starterDraft } = await load<typeof import("../src/machines/machine-info")>("/src/machines/machine-info.ts");
     const { casinoService, programService, rewardService, tripService } = await load<typeof import("../src/services/cruise")>("/src/services/cruise.ts");
-    const wallet = await walletService.create({ name: "Vacation and holiday casino bankroll", initialCents: 1_234_567_89 });
+    const wallet = await walletService.create({ name: unbroken, initialCents: 1_234_567_89 });
     const machine = (slug: string, name: string) => machineService.save({ ...starterDraft(slug, wallet.id)!, name, casinoName: "Casino Royale, Wonder of the Seas", location: "Deck 4, by the elevators" });
-    const drills = await machine("jacks-or-better-9-6", "Casino Royale quarter Jacks or Better by the elevators");
+    const drills = await machine("jacks-or-better-9-6", unbroken);
     const deuces = await machine("deuces-wild-full-pay", "Full-pay Deuces Wild on the downtown carousel");
     const play = async (id: string, hands: number) => {
       let handId: string | null = null;
@@ -47,15 +49,15 @@ async function seed(page: Page) {
 
     const [program] = await programService.list();
     const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toLocaleDateString("en-CA");
-    const trip = await tripService.save({ programId: program.id, shipName: "Wonder of the Seas transatlantic with the grandparents", sailStart: day(-1), sailEnd: day(6), targetPoints: 25_000 });
+    const trip = await tripService.save({ programId: program.id, shipName: unbroken, sailStart: day(-1), sailEnd: day(6), targetPoints: 25_000 });
     const sitting = { tripId: trip.id, paytableId: deuces.paytableId, familyId: "deuces_wild" as const, gameName: "Full-pay Deuces Wild on the downtown carousel", denominationCents: 100, coins: 5, cashInCents: 1_250_000, pointsBefore: 11_200 };
     for (const cashOutCents of [0, 1_875_050]) {
       const session = await casinoService.start(sitting);
       await casinoService.close(session.id, { cashOutCents, pointsAfter: 12_345 });
     }
     await casinoService.start(sitting);
-    await rewardService.add({ programId: program.id, tripId: trip.id, description: "Balcony cabin for two on next spring's Mediterranean sailing", type: "cruise", valueCents: 349_900, receivedAt: Date.now() });
-  });
+    await rewardService.add({ programId: program.id, tripId: trip.id, description: unbroken, type: "cruise", valueCents: 349_900, receivedAt: Date.now() });
+  }, UNBROKEN);
 }
 async function open(page: Page, { route, loaded }: typeof PAGES[number]) {
   await page.evaluate(to => { location.hash = to; }, route);
@@ -122,7 +124,23 @@ test("the header keeps one row on a phone on its side, with the current page's l
   await page.setViewportSize({ width: 844, height: 390 });
   await expect.poll(() => cutOff("Settings")).toBe(0);
   expect((await page.locator(".header-inner").boundingBox())!.height).toBe(74);
-  // A wide desktop shows every link at once.
-  await page.setViewportSize({ width: 1280, height: 900 });
-  for (const name of names) expect(await cutOff(name), name).toBe(0);
+  // Every link shows at once from an iPad on its side up, beside this bankroll too.
+  for (const w of [1180, 1200, 1279, 1280]) {
+    await page.setViewportSize({ width: w, height: 900 });
+    for (const name of names) await expect.poll(() => cutOff(name), { message: `${name} at ${w}` }).toBe(0);
+  }
+  // Links the player swiped away stay away when a hand changes the bankroll's width; turning the phone still finds the
+  // page's link again after it was in view.
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect.poll(() => cutOff("Settings")).toBe(0);
+  const resize = (text: string) => page.locator(".bankroll-chip strong").evaluate((node, value) => new Promise<void>(resolve => {
+    const box = document.querySelector(".nav-links")!, before = box.clientWidth;
+    const observer = new ResizeObserver(() => { if (box.clientWidth === before) return; observer.disconnect(); requestAnimationFrame(() => requestAnimationFrame(() => resolve())); });
+    observer.observe(box); node.textContent = value;
+  }), text);
+  await resize("$12,345,678.90");
+  await expect.poll(() => cutOff("Settings")).toBe(0);
+  await nav.evaluate(box => new Promise<void>(resolve => { box.addEventListener("scroll", () => requestAnimationFrame(() => resolve()), { once: true }); box.scrollLeft = 0; }));
+  await resize("$123,456,789.01");
+  expect(await nav.evaluate(box => box.scrollLeft)).toBe(0);
 });

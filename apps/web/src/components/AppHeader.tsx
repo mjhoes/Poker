@@ -17,10 +17,15 @@ const NAV: { route: Route; label: string }[] = [
   { route: "/settings", label: "Settings" },
 ];
 
-/** Where the links scroll, centers one that's cut off or out of sight; one in full view stays put. */
-function showLink(nav: Element, link: Element) {
+/** How far a link that's cut off or out of sight is from the center of the links' box; 0 when all of it shows. */
+function linkOffset(nav: Element, link: Element) {
   const room = nav.getBoundingClientRect(), at = link.getBoundingClientRect();
-  if (at.left < room.left || at.right > room.right) nav.scrollLeft += (at.left + at.right - room.left - room.right) / 2;
+  return at.left < room.left || at.right > room.right ? (at.left + at.right - room.left - room.right) / 2 : 0;
+}
+/** Where the links scroll, centers one that doesn't fully show; one that does stays put. */
+function showLink(nav: Element, link: Element) {
+  const offset = linkOffset(nav, link);
+  if (offset) nav.scrollLeft += offset;
 }
 
 export function AppHeader({ route, openSessions, activeSessionId, shownSessionId, onSelectSession, bankrollCents }: {
@@ -30,13 +35,17 @@ export function AppHeader({ route, openSessions, activeSessionId, shownSessionId
   /** Total across wallets; null before the first wallet exists. */ bankrollCents: number | null;
 }) {
   const nav = useRef<HTMLElement>(null);
-  // The current page's link comes into view after a page change, and when the room for it or its text changes size.
+  // The current page's link comes into view after a page change, and stays there when the room for it or its text changes
+  // size (a phone turned, a bigger bankroll), unless the player has swiped it away.
   useEffect(() => {
     const box = nav.current, link = box?.querySelector(".active");
     if (!box || !link) return;
-    const observer = new ResizeObserver(() => showLink(box, link));
-    observer.observe(box); observer.observe(link);
-    return () => observer.disconnect();
+    let shown = true, room = box.clientWidth;
+    const observer = new ResizeObserver(() => { room = box.clientWidth; if (shown) showLink(box, link); });
+    // A scroll that comes with a new width is the browser's, not the player's.
+    const scrolled = () => { if (box.clientWidth === room) shown = linkOffset(box, link) === 0; };
+    observer.observe(box); observer.observe(link); box.addEventListener("scroll", scrolled, { passive: true });
+    return () => { observer.disconnect(); box.removeEventListener("scroll", scrolled); };
   }, [route]);
   return <header className="app-header">
     <div className="header-inner">
