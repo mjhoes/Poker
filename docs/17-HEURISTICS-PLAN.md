@@ -35,7 +35,8 @@ Engine: `scoreHeuristic(rule, analysisKey)` (new; `evaluateRule` keeps its skip 
   hold, a rank held or discarded) that most reduce the cost, while each removes more loss than a small threshold.
 - Cards are saved (`heuristicCards`) with the rule, its words, exceptions, examples and costs; making cards again
   updates the engine's card for the pair (a Rule Lab card for the same holds is yours and is never touched). A card
-  shows as mastered when every Train card of its best hold's kind in the card's own game has graduated (round A); while
+  shows as mastered when every Train card of its best hold's kind in the card's own game is mastered by Train's rule:
+  graduated, with no mistake still to fix on the card's own table and bet (`21-REVIEW-AND-WEAKNESS.md`); while
   an open quiet session holds answers for that kind, it shows neither, as Train hides them, until the session closes.
   You can archive any card.
 

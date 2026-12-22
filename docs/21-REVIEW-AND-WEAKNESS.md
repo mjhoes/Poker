@@ -81,8 +81,28 @@ so a long session still keeps them moving.
   or the list runs out (fixing the costliest pairs brings on the next ones). Left out:
   - pairs you've fixed;
   - pairs the table never deals at this bet;
-  - categories whose card has graduated (under 2% mistakes over 30+ hands);
-  - categories answered in an open quiet session.
+  - categories answered in an open quiet session: the best hold as saved, its canonical name where a tie gives it
+    another, and any pair whose run counts such an answer (a "4 to a Flush" pair also counts the penalty variants).
+
+  How well you do on the whole hand type doesn't matter. It used to: a type under 2% mistakes over 30+ hands was
+  dropped, so a rare situation missed 7 times out of 7 disappeared behind the type's easy hands.
+- **Mastered** (`mastered` in `training/core.ts`, on Train and on heuristic cards): the type has graduated (under 2%
+  mistakes over 30+ hands, `graduated`) **and** has no mistake still to fix.
+  - **Still to fix** (`trainingService.mistakes().open`): any costly pair with that best hold whose run is under 10. Any
+    graded mistake counts, however small its cost or long ago: the type's own mistake rate counts them all alike, and an
+    old one goes once ten of its hands in a row are right. A pair the table never deals doesn't count.
+  - **Tied hands:** where two holds tie for best, a card counts the answer under the name it was saved with, which can
+    differ from the one Statistics files the pair under (in full-pay Deuces, both pairs of J♣ J♦ 5♥ 5♠ 9♣ is a mistake on
+    the high-pair card and a low-pair confusion). Such a pair holds back both types (`savedAs` in the report). Known limit:
+    archived answers (over 90 days old) keep only the Statistics name, so an old mistake then holds back only that type.
+  - **On one table at one bet,** the chosen machine's (a heuristic card's own). Cards hold a whole game's hands, but runs
+    belong to a table and bet, and that's where the Weakness Trainer can fix a pair. Checking a game's other tables would
+    mean loading (or, below max bet, computing) each one's analysis, and a mistake on a table you've left could never be
+    cleared. A card this table can't deal shows no badge.
+  - **Quiet sessions:** Mastered is withheld for every type an open one may have touched, right or wrong alike.
+  - **Cost:** one read of Statistics, shared with the targets, when Train opens or an answer lands, never while playing.
+    The Heuristics page reads it only when a card's type has graduated. One read runs at a time (`useLatestRead`): answers
+    landing meanwhile, from another tab, bring one more. The last result stays on screen until the new one is in.
 - **A pair's hands** (`pairHands` in `packages/engine/src/pairs.ts`): the deals that can show the mistake. By the hand's
   canonical analysis the right hold is best, and a hold of the other category is there among the 32 and costs EV (more
   than the 1e-9 tolerance grading uses, so a tied best play is never a mistake). Labels match exactly or by their base.
@@ -165,9 +185,12 @@ so a long session still keeps them moving.
     with a hand already dealt, and the live run then fixes the pair at the same answer history does; a pair fixed in
     another session leaves on the next deal;
   - fixed pairs left out of the targets, and reading past 15 fixed pairs to find unfixed ones;
+  - Mastered: a situation missed 7 times out of 7 stays a target and withholds it until fixed, also on a tied hand saved
+    under another name, and quiet answers never bring it or take it away;
   - an unchanged habit is never fixed over 60 hands, and is once the player learns it.
 - `packages/engine/tests/pairs.test.ts`: a pair's hands against grading itself, on four games at different bets, ties included.
 - `tests/training-tables.test.ts`: the catalog, pair runs, `pairHits` and deals for a pair on real analyses, a pair no deal
   shows, and runs carried on from the last read.
 - `tests/statistics.test.ts`: pair runs kept through retention, in backups, and combined with new answers; older archive rows.
-- `e2e/train.spec.ts`: the Train page explainer, a 10-hand review with Another round, and runs on the Weakness Trainer.
+- `e2e/train.spec.ts`: the Train page explainer, a 10-hand review with Another round, runs on the Weakness Trainer, and
+  Mastered waiting for an open mistake on Train and Heuristics.

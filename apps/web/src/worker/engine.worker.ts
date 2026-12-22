@@ -125,6 +125,7 @@ const api: EngineAPI = {
   async labelCatalog(paytableId, coins) { return statsEngine.labelCatalog(paytableId, coins); },
   async pairStreaks(paytableId, coins, pairs, limit) { return statsEngine.pairStreaks(paytableId, coins, pairs, limit); },
   async pairHits(paytableId, coins, canonicalHandId, pairs) { return statsEngine.pairHits(paytableId, coins, canonicalHandId, pairs); },
+  async canonicalLabels(paytableId, coins, canonicalHandIds) { return statsEngine.canonicalLabels(paytableId, coins, canonicalHandIds); },
   async ladderChart(paytableId, tier) {
     const { value, list, index } = await ladderFor(paytableId, tier);
     return {

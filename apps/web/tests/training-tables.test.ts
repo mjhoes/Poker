@@ -2,7 +2,7 @@ import "fake-indexeddb/auto";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { analyzeHand, analyzeHandFast, canonicalizeHand, cardRank, pairHands, parseHand, standardVariant } from "@perfect-draw/engine";
+import { analyzeHand, analyzeHandFast, canonicalizeHand, cardRank, pairHands, parseHand, standardVariant, unpackHand } from "@perfect-draw/engine";
 import type { GameHandResult } from "@perfect-draw/engine";
 import { getLibraryPayTable } from "@perfect-draw/paytables";
 import { loadPrecomputedAnalysis, loadPrecomputedManifest } from "@perfect-draw/precomputed";
@@ -82,6 +82,23 @@ describe("today's review and the Weakness Trainer", () => {
  * choose and costs EV. "Low pair, but you drew to an inside straight" is never the runner-up on 9/6 Jacks, so ten low pairs
  * without a straight draw used to mark it fixed.
  */
+describe("canonical best holds", () => {
+  it("name a tied hand as Statistics does, whatever name its answer was saved under", async () => {
+    // Two four-card straights tie on this deal; the one named first depends on the order the cards came in.
+    const vector = standardVariant.valueVector(nsud, 5, {});
+    const { analysis } = await engine.game(nsud.id, 5);
+    let found = 0;
+    for (const [id, row] of analysis.perHand) {
+      if (row.ev - row.secondEv > 1e-9 || row.bestLabel === row.secondLabel) continue;
+      const reversed = analyzeHandFast([...unpackHand(id)].reverse() as never, vector, nsud.familyId);
+      if (reversed.best.label === row.bestLabel) continue;
+      expect(await engine.canonicalLabels(nsud.id, 5, [id, id])).toEqual([row.bestLabel]);
+      if (++found === 3) break;
+    }
+    expect(found).toBe(3);
+  }, 60_000);
+});
+
 describe("a confusion pair's hands", () => {
   const jacks = getLibraryPayTable("jacks-or-better-9-6");
   const pair = { correct: "LP", confusedWith: "4ST_inside_h0" };

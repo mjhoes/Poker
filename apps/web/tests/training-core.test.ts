@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  addFixed, applyAnswer, errorRate, fixedPairs, fsrsSchedule, graduated, MAX_RETRIES, newReviewState, PAIR_FIXED_STREAK, priority, reconcileTargets, RETRY_AFTER, retrievability,
+  addFixed, applyAnswer, errorRate, fixedPairs, fsrsSchedule, graduated, mastered, MAX_RETRIES, newReviewState, PAIR_FIXED_STREAK, priority, reconcileTargets, RETRY_AFTER, retrievability,
   reviewAnswer, reviewDealt, reviewPick, reviewQueue, weaknessAnswer, weaknessPick,
 } from "../src/training/core";
 import type { Answer, Card, LabelInfo, ReviewState, Target } from "../src/training/core";
@@ -61,6 +61,9 @@ describe("cards", () => {
     expect(graduated({ alpha: 50, beta: 1 } as Card)).toBe(true); // 49 right: 1/51 ≈ 1.96%
     expect(graduated({ alpha: 30, beta: 1 } as Card)).toBe(false); // 29 hands
     expect(graduated({ alpha: 60, beta: 3 } as Card)).toBe(false); // 2 mistakes in 61: 4.8%
+    // Mastered: graduated, and no mistake on that best hold still to fix.
+    const card = { label: "LP", alpha: 500, beta: 8 };
+    expect([mastered(card, new Set()), mastered(card, new Set(["HP"])), mastered(card, new Set(["LP"])), mastered({ ...card, alpha: 20 }, new Set())]).toEqual([true, true, false, false]);
   });
 });
 

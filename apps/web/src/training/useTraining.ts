@@ -19,10 +19,7 @@ export function useReview(table: TrainingTable | null) {
     if (!table) { setValue(null); return; }
     const subscription = liveQuery(async () => {
       const [cards, queue] = await Promise.all([trainingService.cards(), trainingService.queue(table)]);
-      const mine = cards.filter(card => card.familyId === table.familyId);
-      // Changes when any card is answered or a quiet session closes: what the Weakness Trainer's targets depend on.
-      const version = `${mine.reduce((latest, card) => Math.max(latest, card.updatedAt), 0)}:${mine.length}:${[...queue.hidden].sort().join("\t")}`;
-      return { cards: mine, queue, version };
+      return { cards: cards.filter(card => card.familyId === table.familyId), queue, version: await trainingService.version(table.familyId, queue.hidden) };
     }).subscribe({ next: setValue, error: () => setValue(null) });
     return () => subscription.unsubscribe();
   }, [table, tick]);

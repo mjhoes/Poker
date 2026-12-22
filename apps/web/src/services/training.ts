@@ -6,7 +6,7 @@ import type { Session } from "@perfect-draw/shared";
 import { getLibraryPayTable, PAY_TABLE_LIBRARY } from "@perfect-draw/paytables";
 import { db, live, requireRecord } from "../data/db";
 import {
-  applyAnswer, dueCards, graduated, newReviewState, PAIR_FIXED_STREAK, reconcileTargets, reviewable, reviewPick, reviewQueue, TARGETS_REFRESH_HANDS, weaknessPick,
+  applyAnswer, dueCards, graduated, newReviewState, ofKind, PAIR_FIXED_STREAK, reconcileTargets, reviewable, reviewPick, reviewQueue, TARGETS_REFRESH_HANDS, weaknessPick,
 } from "../training/core";
 import type { Answer, Card, LabelInfo, ReviewPick, ReviewState, Target } from "../training/core";
 import { engineClient } from "../worker/client";
@@ -44,15 +44,14 @@ const allCards = async () => (await db.records("categoryMastery").toArray()).fil
  * never quiet). Their cards and mistakes already hold those answers, so they stay out of sight on Train (the cards, the
  * review, the Weakness Trainer's targets) until the session closes and its report shows the results.
  */
-async function quietLabels(familyId: string) {
+async function quietAnswers(familyId: string) {
   const open = (await db.records("sessions").toArray()).filter(session => live(session) && session.status !== "closed" &&
     session.mode !== "drill" && session.state.feedbackMode === "silent_report");
   const ids: string[] = [];
   for (const session of open) if (await familyOf(session.machineSnapshot.paytableId) === familyId) ids.push(session.id);
-  if (!ids.length) return new Set<string>();
-  const rows = await db.records("decisions").where("sessionId").anyOf(ids).filter(live).toArray();
-  return new Set(rows.map(row => row.bestLabel));
+  return ids.length ? db.records("decisions").where("sessionId").anyOf(ids).filter(live).toArray() : [];
 }
+const quietLabels = async (familyId: string) => new Set((await quietAnswers(familyId)).map(row => row.bestLabel));
 /** A table at a bet, for review: its game, the categories it can deal, and each one's frequency and cost. */
 export type TrainingTable = { familyId: string; available: ReadonlySet<string>; catalog: readonly LabelInfo[] };
 /**
@@ -78,15 +77,63 @@ export async function recordAnswer(answer: Answer) {
   await db.records("categoryMastery").put(masterySchema.parse(applyAnswer(card, answer, newId)));
 }
 
+/** Behind `weaknessTargets` and `mistakes`: `open` covers the graduated categories only when `forMastered`. */
+async function readMistakes(paytableId: string, coins: number, forMastered: boolean): Promise<{ targets: Target[]; open: ReadonlySet<string> }> {
+  const familyId = await familyOf(paytableId);
+  const report = await statsService.report({ paytableId, coins: coins as 1 | 2 | 3 | 4 | 5, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+  const types = new Set(forMastered ? (await allCards()).filter(card => card.familyId === familyId && graduated(card)).map(card => card.label) : []);
+  const quiet = await quietAnswers(familyId), here = quiet.filter(row => row.paytableId === paytableId && row.coins === coins);
+  // Statistics files a tied best hold under its canonical name, which can differ from the one the answer was saved with.
+  const hidden = new Set([...quiet.map(row => row.bestLabel),
+    ...(here.length ? await trainingService.canonicalLabels(paytableId, coins, here.map(row => row.canonicalHandId)) : [])]);
+  const costly = report.confusion.filter(pair => pair.weightedEvLost > 0).sort((a, b) => b.weightedEvLost - a.weightedEvLost);
+  // A pair's run also counts its hold's variants, so a quiet answer to one of those could show too.
+  const isHidden = (pair: { bestLabel: string }) => [...hidden].some(label => ofKind(label, pair.bestLabel));
+  // The types whose cards hold a pair's mistakes: a tied hand's answer counts on the card of the name it was saved with.
+  const typesOf = (pair: (typeof costly)[number]) => [pair.bestLabel, ...pair.savedAs ?? []];
+  const candidates = costly.filter(pair => !isHidden(pair)), open = new Set([...hidden, ...costly.filter(isHidden).flatMap(typesOf)]);
+  const streaks = new Map<(typeof candidates)[number], number | null>();
+  const read = async (pairs: typeof candidates) => {
+    if (!pairs.length) return;
+    const found = await trainingService.pairStreaks(paytableId, coins, pairs.map(pair => ({ correct: pair.bestLabel, confusedWith: pair.chosenLabel })), PAIR_FIXED_STREAK);
+    pairs.forEach((pair, index) => streaks.set(pair, found[index]));
+  };
+  // The graduated types' runs come with the first batch: each call can walk far back through history, so one is cheaper.
+  await read(candidates.filter((pair, index) => index < TARGET_BATCH || typesOf(pair).some(label => types.has(label))));
+  // Then a batch at a time until five unfixed pairs are found: fixing the costliest pairs brings on the next ones.
+  const targets: Target[] = [];
+  for (let at = 0; at < candidates.length && targets.length < 5; at += TARGET_BATCH) {
+    const batch = candidates.slice(at, at + TARGET_BATCH);
+    await read(batch.filter(pair => !streaks.has(pair)));
+    for (const pair of batch) {
+      const streak = streaks.get(pair)!;
+      if (streak !== null && streak < PAIR_FIXED_STREAK) targets.push({ bestLabel: pair.bestLabel, chosenLabel: pair.chosenLabel, weight: pair.weightedEvLost, streak });
+    }
+  }
+  for (const [pair, streak] of streaks) if (streak !== null && streak < PAIR_FIXED_STREAK) for (const label of typesOf(pair)) if (types.has(label)) open.add(label);
+  return { targets: targets.slice(0, 5), open };
+}
+
 export const trainingService = {
   cards: allCards,
   familyOf,
   quietLabels,
+  /**
+   * Changes when any of a game's cards is answered or a quiet session closes: what `mistakes` depends on. Every answer adds
+   * one to its card's right or wrong count; the times alone can stay the same (one millisecond, or a clock moved back).
+   */
+  async version(familyId: string, hidden?: ReadonlySet<string>) {
+    const mine = (await allCards()).filter(card => card.familyId === familyId);
+    const total = (of: (card: Card) => number) => mine.reduce((sum, card) => sum + of(card), 0);
+    return `${total(card => card.alpha)}:${total(card => card.beta)}:${mine.reduce((latest, card) => Math.max(latest, card.updatedAt), 0)}:${mine.length}:${[...hidden ?? await quietLabels(familyId)].sort().join("\t")}`;
+  },
   /** The categories that are a best hold on a table at a bet (the only cards it can review), with frequency and cost. */
   catalogOn: (paytableId: string, coins: number): Promise<LabelInfo[]> => engineClient().labelCatalog(paytableId, coins),
   /** Each confusion pair's run of right answers on its hands, up to `limit`, or null when the table never deals it (the Weakness Trainer). */
   pairStreaks: (paytableId: string, coins: number, pairs: { correct: string; confusedWith: string }[], limit: number) =>
     engineClient().pairStreaks(paytableId, coins, pairs, limit),
+  /** The best holds Statistics files these hands under on a table at a bet. */
+  canonicalLabels: (paytableId: string, coins: number, canonicalHandIds: readonly number[]) => engineClient().canonicalLabels(paytableId, coins, canonicalHandIds),
   /** Which Weakness Trainer targets a dealt hand belongs to (by its canonical analysis), as target indices. */
   async pairHits(paytableId: string, coins: number, hand: readonly number[], targets: readonly Target[]) {
     if (!targets.length) return [];
@@ -118,30 +165,17 @@ export const trainingService = {
    * five, leaving out:
    * - pairs you've fixed: their last PAIR_FIXED_STREAK hands in a row answered right (a new mistake brings one back);
    * - pairs this table never deals at this bet (there'd be nothing to practice);
-   * - categories whose cards have graduated (under 2% mistakes over 30+ hands);
    * - categories answered in an open quiet session (any change there could show its results).
-   * Each comes with its current run of right answers.
+   * Each comes with its current run of right answers. How well you do on the whole hand type doesn't matter: a rare
+   * situation missed every time hides behind the type's easy hands.
    */
-  async weaknessTargets(paytableId: string, coins: number): Promise<Target[]> {
-    const familyId = await familyOf(paytableId);
-    const report = await statsService.report({ paytableId, coins: coins as 1 | 2 | 3 | 4 | 5, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
-    const cards = new Map((await allCards()).filter(card => card.familyId === familyId).map(card => [card.label, card]));
-    const hidden = await quietLabels(familyId);
-    const candidates = report.confusion
-      .filter(pair => pair.weightedEvLost > 0 && !hidden.has(pair.bestLabel) && !(cards.get(pair.bestLabel) && graduated(cards.get(pair.bestLabel)!)))
-      .sort((a, b) => b.weightedEvLost - a.weightedEvLost);
-    // Read runs a batch at a time until five unfixed pairs are found: fixing the costliest pairs brings on the next ones.
-    const targets: Target[] = [];
-    for (let at = 0; at < candidates.length && targets.length < 5; at += TARGET_BATCH) {
-      const batch = candidates.slice(at, at + TARGET_BATCH);
-      const streaks = await trainingService.pairStreaks(paytableId, coins, batch.map(pair => ({ correct: pair.bestLabel, confusedWith: pair.chosenLabel })), PAIR_FIXED_STREAK);
-      batch.forEach((pair, index) => {
-        const streak = streaks[index];
-        if (streak !== null && streak < PAIR_FIXED_STREAK) targets.push({ bestLabel: pair.bestLabel, chosenLabel: pair.chosenLabel, weight: pair.weightedEvLost, streak });
-      });
-    }
-    return targets.slice(0, 5);
-  },
+  weaknessTargets: async (paytableId: string, coins: number): Promise<Target[]> => (await readMistakes(paytableId, coins, false)).targets,
+  /**
+   * The targets, and what "Mastered" checks (`mastered`), from one read of history: the graduated hand types with a
+   * mistake on this table at this bet still to fix (any graded mistake, however small or old), and those an open quiet
+   * session may have touched, whatever its answers were.
+   */
+  mistakes: (paytableId: string, coins: number) => readMistakes(paytableId, coins, true),
   /** A table's chart for the Strategy Ladder (built the first time for a custom table). */
   ladderChart: (paytableId: string, tier: LadderTier) => engineClient().ladderChart(paytableId, tier),
   /** How often the best hold differs between a table and each other table, at a bet (for the Pay Table Switcher). */

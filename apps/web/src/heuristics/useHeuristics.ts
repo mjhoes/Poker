@@ -2,21 +2,34 @@ import { useEffect, useState } from "react";
 import { liveQuery } from "dexie";
 import type { AiProvider } from "@perfect-draw/shared";
 import { useAiStore } from "../ai/store";
+import { useLatestRead } from "../hooks/useLatestRead";
 import type { MnemonicStyle } from "../ai/heuristics-ai";
 import { heuristicService } from "../services/heuristics";
+import { trainingService } from "../services/training";
 import type { HeuristicCard, HeuristicMastery } from "../services/heuristics";
 
-/** Every live heuristic card, and which ones' best-hold category you've mastered in Train (or can't see yet), kept current. */
-export function useHeuristicCards() {
-  const [value, setValue] = useState<{ cards: HeuristicCard[]; mastery: Map<string, HeuristicMastery> } | null>(null);
+/**
+ * The live heuristic cards for a machine's table and bet, and which ones' best-hold category you've mastered in Train (or
+ * can't see yet), kept current. Mastery reads your history in the engine, so it follows the cards, and is read again only
+ * when an answer lands, a quiet session closes or cards are added, not when one is reworded or archived.
+ */
+export function useHeuristicCards(machine: { paytableId: string; coins: number } | undefined) {
+  const [value, setValue] = useState<{ paytableId?: string; cards: HeuristicCard[]; version: string } | null>(null);
+  const [mastery, setMastery] = useState<{ table: string; of: ReadonlyMap<string, HeuristicMastery> } | null>(null);
+  const paytableId = machine?.paytableId;
   useEffect(() => {
-    const subscription = liveQuery(async () => {
-      const cards = await heuristicService.cards();
-      return { cards, mastery: await heuristicService.mastery(cards) };
-    }).subscribe({ next: setValue, error: () => setValue({ cards: [], mastery: new Map() }) });
+    const subscription = liveQuery(async () => ({
+      paytableId, cards: await heuristicService.cards(), version: paytableId ? await trainingService.version(await trainingService.familyOf(paytableId)) : "",
+    })).subscribe({ next: setValue, error: () => setValue({ paytableId, cards: [], version: "" }) });
     return () => subscription.unsubscribe();
-  }, []);
-  return value;
+  }, [paytableId]);
+  const cards = (value?.cards ?? []).filter(card => card.paytableId === paytableId && card.coins === machine?.coins);
+  const table = `${paytableId}:${machine?.coins}`, ready = cards.length > 0 && value?.paytableId === paytableId;
+  const key = JSON.stringify([table, value?.version, ...cards.map(card => [card.id, card.targetLabelPair[0]]).sort()]);
+  // If history can't be read, nothing is called mastered.
+  useLatestRead(ready ? key : null, () => heuristicService.mastery(cards).then(of => () => setMastery({ table, of }), () => () => setMastery({ table, of: new Map() })));
+  // While it's read again the last answer stays, so cards don't leave their group and come back.
+  return value && { cards, mastery: mastery?.table === table ? mastery.of : new Map<string, HeuristicMastery>() };
 }
 
 /** The provider and model size AI heuristics use: the chosen heuristics provider when its key is set, else the other. */

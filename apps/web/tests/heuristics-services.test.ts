@@ -40,6 +40,9 @@ beforeEach(async () => {
     heuristicCategories: (...args: Parameters<EngineAPI["heuristicCategories"]>) => engine.heuristicCategories(...args),
     scoreHeuristic: (...args: Parameters<EngineAPI["scoreHeuristic"]>) => engine.scoreHeuristic(...args),
     suggestHeuristic: (...args: Parameters<EngineAPI["suggestHeuristic"]>) => engine.suggestHeuristic(...args),
+    statistics: (...args: Parameters<EngineAPI["statistics"]>) => engine.report(...args),
+    pairStreaks: (...args: Parameters<EngineAPI["pairStreaks"]>) => engine.pairStreaks(...args),
+    canonicalLabels: (...args: Parameters<EngineAPI["canonicalLabels"]>) => engine.canonicalLabels(...args),
   } as unknown as EngineAPI);
 });
 afterEach(() => { vi.restoreAllMocks(); setProviderFactory(null); });
@@ -223,6 +226,15 @@ describe("mastery on cards", () => {
     id: newId(), updatedAt: Date.now(), deletedAt: null, familyId, label, alpha, beta, lastSeenAt: Date.now(), fsrsStability: 5, fsrsDifficulty: 5,
     dueAt: Date.now() + 86_400_000, evLostTotal: 0, reps: 3, lapses: 0, lastReviewedAt: Date.now(),
   });
+  const hand = parseHand("Ah Kh Qh Jh 2c"); // best: 4 to a Royal Flush
+  const playing = () => createPlayService(() => ({
+    prepareRound: async (_id: string, coins: number) => ({
+      analysis: analyzeHandFast(hand, standardVariant.valueVector(table, coins, {})),
+      drawDecks: [Array.from({ length: 52 }, (_, i) => i).filter(card => !hand.includes(card))],
+    }),
+    resolveRound: async (dealt: Hand, mask: number, decks: number[][], _id: string, coins: number) =>
+      resolveRound(dealt, mask, decks, table.familyId, standardVariant.valueVector(table, coins, {})),
+  }) as never);
   const mastery = async () => heuristicService.mastery(await heuristicService.cards());
 
   it("comes from Train's cards in the card's own game only", async () => {
@@ -241,15 +253,7 @@ describe("mastery on cards", () => {
   });
 
   it("stays out of sight while an open quiet session holds answers for it, and shows when the session closes", async () => {
-    const hand = parseHand("Ah Kh Qh Jh 2c"); // best: 4 to a Royal Flush
-    const play = createPlayService(() => ({
-      prepareRound: async (_id: string, coins: number) => ({
-        analysis: analyzeHandFast(hand, standardVariant.valueVector(table, coins, {})),
-        drawDecks: [Array.from({ length: 52 }, (_, i) => i).filter(card => !hand.includes(card))],
-      }),
-      resolveRound: async (dealt: Hand, mask: number, decks: number[][], _id: string, coins: number) =>
-        resolveRound(dealt, mask, decks, table.familyId, standardVariant.valueVector(table, coins, {})),
-    }) as never);
+    const play = playing();
     const { id: machineId } = await machine();
     const card = await stored("4RF");
     await db.table("categoryMastery").put(row("jacks_or_better", "4RF", 49));
@@ -263,6 +267,24 @@ describe("mastery on cards", () => {
     expect(graduated(answered)).toBe(true);
     expect((await mastery()).get(card.id)).toBe("hidden");
     await sessionService.close(quiet.id);
+    expect((await mastery()).get(card.id)).toBe("mastered");
+  }, 60_000);
+  it("isn't shown while a mistake on that best hold is still open on the card's own table and bet", async () => {
+    const play = playing(), { id: machineId } = await machine(), card = await stored("4RF"), otherTable = await stored("4RF");
+    await db.records("heuristicCards").put({ ...otherTable, coins: 1 });
+    await db.table("categoryMastery").put(row("jacks_or_better", "4RF", 500));
+    expect((await mastery()).get(card.id)).toBe("mastered");
+    const drill = await sessionService.start({ machineId, mode: "drill" });
+    const answer = async (heldMask: number) => {
+      const dealt = await play.deal(drill.id, (await sessionService.list()).find(item => item.id === drill.id)!.state.handId);
+      await sessionService.applyAction(drill.id, { type: "hold", heldMask, handId: dealt.state.handId });
+      await play.submit(drill.id, dealt.state.handId!);
+    };
+    for (let index = 0; index < 7; index++) await answer(0); // drawing five, 7 times out of 7
+    expect(graduated((await trainingService.cards())[0])).toBe(true);
+    const seen = await mastery();
+    expect([seen.get(card.id), seen.get(otherTable.id)]).toEqual([undefined, "mastered"]); // no mistake at 1 coin
+    for (let index = 0; index < 10; index++) await answer(0b01111);
     expect((await mastery()).get(card.id)).toBe("mastered");
   }, 60_000);
 });
