@@ -2,7 +2,7 @@ import "fake-indexeddb/auto";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { analyzeHand, analyzeHandFast, canonicalizeHand, cardRank, parseHand, standardVariant } from "@perfect-draw/engine";
+import { analyzeHand, analyzeHandFast, canonicalizeHand, cardRank, pairHands, parseHand, standardVariant } from "@perfect-draw/engine";
 import type { GameHandResult } from "@perfect-draw/engine";
 import { getLibraryPayTable } from "@perfect-draw/paytables";
 import { loadPrecomputedAnalysis, loadPrecomputedManifest } from "@perfect-draw/precomputed";
@@ -51,11 +51,12 @@ describe("today's review and the Weakness Trainer", () => {
   it("counts a confusion pair's run of right answers on its own hands, newest first", async () => {
     const { key, analysis } = await engine.game(nsud.id, 5);
     const rows = [...analysis.perHand].filter(([, row]) => row.bestLabel !== row.secondLabel);
-    // A best hold whose runner-up varies: one hand where it's this pair, another of the same best hold where it isn't.
+    // A best hold whose runner-up varies: one hand where it's this pair, another of the same best hold without the other hold.
     const seconds = new Map<string, Set<string>>();
     for (const [, row] of rows) seconds.set(row.bestLabel, (seconds.get(row.bestLabel) ?? new Set()).add(row.secondLabel));
     const [pairHand, pairRow] = rows.find(([, row]) => seconds.get(row.bestLabel)!.size > 1)!;
-    const other = rows.find(([, row]) => row.bestLabel === pairRow.bestLabel && row.secondLabel !== pairRow.secondLabel)!;
+    const pair = { correct: pairRow.bestLabel, confusedWith: pairRow.secondLabel };
+    const other = rows.find(([id, row]) => row.bestLabel === pairRow.bestLabel && !pairHands(analysis).includes(id, pair))!;
     let at = 1;
     const put = (canonicalHandId: number, mistake: boolean, over: Record<string, unknown> = {}) => db.table("decisions").put({
       id: crypto.randomUUID(), updatedAt: at, deletedAt: null, paytableId: nsud.id, coins: 5, analysisKey: key, canonicalHandId,
@@ -63,20 +64,102 @@ describe("today's review and the Weakness Trainer", () => {
     });
     await put(pairHand, true);
     for (let index = 0; index < 3; index++) await put(pairHand, false);
-    await put(other[0], true); // the same best hold, but the other hold isn't the runner-up: not this pair's hand
+    await put(other[0], true); // the same best hold, but the other hold can't be held: not this pair's hand
     await put(pairHand, true, { isCorrection: true, attemptIndex: 1 }); // a correction, not a first answer
     await put(pairHand, true, { coins: 1 }); // another bet
-    const pair = { correct: pairRow.bestLabel, confusedWith: pairRow.secondLabel };
     expect(await engine.pairStreaks(nsud.id, 5, [pair], 10)).toEqual([3]);
     expect(await engine.pairStreaks(nsud.id, 5, [pair], 2)).toEqual([2]);
-    // A pair no deal on this table can show counts every hand with that best hold, so the other hand's mistake ends the run.
-    expect(await engine.pairStreaks(nsud.id, 5, [{ correct: pairRow.bestLabel, confusedWith: "NOT_A_HOLD" }], 10)).toEqual([0]);
     // A dealt hand belongs to the same pairs, by the same rule: what the live run updates is what the run read counts.
-    const fallback = { correct: pairRow.bestLabel, confusedWith: "NOT_A_HOLD" };
-    expect(await engine.pairHits(nsud.id, 5, pairHand, [pair, fallback])).toEqual([true, true]);
-    expect(await engine.pairHits(nsud.id, 5, other[0], [pair, fallback])).toEqual([false, true]);
+    expect(await engine.pairHits(nsud.id, 5, pairHand, [pair])).toEqual([true]);
+    expect(await engine.pairHits(nsud.id, 5, other[0], [pair])).toEqual([false]);
     const unrelated = rows.find(([, row]) => row.bestLabel !== pairRow.bestLabel)!;
-    expect(await engine.pairHits(nsud.id, 5, unrelated[0], [pair, fallback])).toEqual([false, false]);
+    expect(await engine.pairHits(nsud.id, 5, unrelated[0], [pair])).toEqual([false]);
+  }, 60_000);
+});
+
+/*
+ * A pair's hands are the deals that can show its mistake: its best hold is best, and the hold chosen instead is there to
+ * choose and costs EV. "Low pair, but you drew to an inside straight" is never the runner-up on 9/6 Jacks, so ten low pairs
+ * without a straight draw used to mark it fixed.
+ */
+describe("a confusion pair's hands", () => {
+  const jacks = getLibraryPayTable("jacks-or-better-9-6");
+  const pair = { correct: "LP", confusedWith: "4ST_inside_h0" };
+  const id = (cards: string) => canonicalizeHand(parseHand(cards)).id;
+  // Pair of fives with 5-6-7-9 (an inside straight) and without one; and a pair of jacks, another best hold.
+  const tempting = id("5c 5d 6h 7s 9c"), plain = id("5c 5d 8h Ts Kc"), other = id("Jc Jd 6h 7s 9c");
+  it("are only the deals where the wrong hold is there to choose, and deals for the pair are only those", async () => {
+    expect(await Promise.all([tempting, plain, other].map(hand => engine.pairHits(jacks.id, 5, hand, [pair])))).toEqual([[true], [false], [false]]);
+    for (const coins of [5, 1]) for (let i = 0; i < 8; i++) {
+      const deal = await engine.prepareDeal(jacks.id, coins, { labels: ["LP"], pairs: [pair] });
+      expect(deal.best.label).toBe("LP");
+      const wrong = deal.results.filter(row => row.label.split("|")[0] === pair.confusedWith);
+      expect(wrong.some(row => deal.best.ev - row.ev > 1e-9)).toBe(true);
+    }
+  }, 60_000);
+  it("don't include hands without the temptation in its run, however many are answered right", async () => {
+    const { key } = await engine.game(jacks.id, 5);
+    let at = 1;
+    const put = (canonicalHandId: number, mistake: boolean) => db.table("decisions").put({
+      id: crypto.randomUUID(), updatedAt: at, deletedAt: null, paytableId: jacks.id, coins: 5, analysisKey: key, canonicalHandId,
+      evLoss: mistake ? 0.5 : 0, isCorrection: false, attemptIndex: 0, createdAt: at++,
+    });
+    await put(tempting, true);
+    for (let i = 0; i < 12; i++) await put(plain, false);
+    expect(await engine.pairStreaks(jacks.id, 5, [pair], 10)).toEqual([0]);
+    await put(plain, true); // another mistake on a low pair says nothing about this one
+    for (let i = 0; i < 10; i++) { expect(await engine.pairStreaks(jacks.id, 5, [pair], 10)).toEqual([i]); await put(tempting, false); }
+    expect(await engine.pairStreaks(jacks.id, 5, [pair], 10)).toEqual([10]);
+  }, 60_000);
+  it("carries runs on from the last read, and reads history afresh when it was replaced or an answer landed out of order", async () => {
+    const saved = await db.table("decisions").toArray(), { key } = await engine.game(jacks.id, 5);
+    const fresh = () => new StatsEngine(async () => (await engine.game(jacks.id, 5)).analysis).pairStreaks(jacks.id, 5, [pair], 10);
+    const put = (createdAt: number, mistake: boolean) => db.table("decisions").put({
+      id: crypto.randomUUID(), updatedAt: 0, deletedAt: null, paytableId: jacks.id, coins: 5, analysisKey: key, canonicalHandId: tempting,
+      evLoss: mistake ? 0.5 : 0, isCorrection: false, attemptIndex: 0, createdAt,
+    });
+    const cursor = vi.spyOn(Object.getPrototypeOf(db.table("decisions").toCollection()), "each");
+    const run = async () => { cursor.mockClear(); const [streak] = await engine.pairStreaks(jacks.id, 5, [pair], 10); return { streak, walked: cursor.mock.calls.length > 0 }; };
+    await run();
+    await put(100, true); await put(101, false);
+    expect(await run()).toEqual({ streak: 1, walked: false });
+    await put(102, false); await put(103, false);
+    expect(await run()).toEqual({ streak: 3, walked: false });
+    // The clock was set back: this mistake sorts between answers already read.
+    await put(102.5, true);
+    expect(await run()).toEqual({ streak: 1, walked: true });
+    expect(await fresh()).toEqual([1]);
+    // A backup is restored over it.
+    await db.table("decisions").clear(); await db.table("decisions").bulkPut(saved);
+    expect((await run()).streak).toBe((await fresh())[0]);
+    cursor.mockRestore();
+  }, 60_000);
+  it("keep each table's own run, even when two tables pay the same at a bet and so share an analysis", async () => {
+    // Say a progressive: 9/6 with a bigger royal, which only 5 coins win. Played for 1 coin, the two are the same game.
+    const twin = { ...(await db.table("paytables").get(jacks.id)), id: [...jacks.id].reverse().join("") };
+    await db.table("paytables").put(twin);
+    const { key, analysis } = await engine.game(jacks.id, 1);
+    expect((await engine.game(twin.id, 1)).analysis).toBe(analysis);
+    const put = (paytableId: string, createdAt: number, mistake: boolean) => db.table("decisions").put({
+      id: crypto.randomUUID(), updatedAt: 0, deletedAt: null, paytableId, coins: 1, analysisKey: key, canonicalHandId: tempting,
+      evLoss: mistake ? 0.5 : 0, isCorrection: false, attemptIndex: 0, createdAt,
+    });
+    for (let i = 0; i < 11; i++) await put(jacks.id, 1000 + i, false);
+    await put(twin.id, 2000, false); await put(twin.id, 2001, true);
+    const runs = async (id: string) => (await engine.pairStreaks(id, 1, [pair], 10))[0];
+    expect([await runs(jacks.id), await runs(twin.id), await runs(jacks.id)]).toEqual([10, 0, 10]);
+    await put(twin.id, 2002, false); // carried on from the last read, on its own table only
+    expect([await runs(twin.id), await runs(jacks.id)]).toEqual([1, 10]);
+    await db.table("decisions").where("paytableId").equals(twin.id).delete(); await db.table("paytables").delete(twin.id);
+  }, 60_000);
+  it("no deal shows: the pair has no run (never fixed) and nothing is dealt in its name", async () => {
+    const never = [{ correct: "LP", confusedWith: "NOT_A_HOLD" }, { correct: "NOT_A_HOLD", confusedWith: "LP" }, { correct: "DRAW5", confusedWith: "LP" }];
+    expect(await engine.pairStreaks(jacks.id, 5, [...never, pair], 10)).toEqual([null, null, null, 10]);
+    expect(await engine.pairHits(jacks.id, 5, plain, never)).toEqual([false, false, false]);
+    // An ordinary hand is dealt instead: over 12 of them, not all low pairs.
+    const deals = [];
+    for (let i = 0; i < 12; i++) deals.push(await engine.prepareDeal(jacks.id, 5, { labels: ["LP"], pairs: [never[0]] }));
+    expect(deals.some(deal => deal.best.label !== "LP")).toBe(true);
   }, 60_000);
 });
 

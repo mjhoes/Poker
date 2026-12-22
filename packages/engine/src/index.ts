@@ -34,6 +34,8 @@ export { scoreHeuristic, suggestExceptions } from "./heuristics";
 export type { HeuristicExample, HeuristicScore } from "./heuristics";
 export type { RuleAST, HoldSelector, RuleCondition, RuleEvaluation, RuleCounterexample } from "./rules";
 export { generateHand } from "./drills";
+export { pairHands } from "./pairs";
+export type { ConfusionPair, PairHands } from "./pairs";
 export { chartLineIndex } from "./ladder";
 export type { ChartLineIndex } from "./ladder";
 export type { DrillHand, DrillOptions } from "./drills";

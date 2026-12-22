@@ -156,7 +156,7 @@ export function createPlayService(getEngine: () => PlayEngine = engineClient, pl
           if (attempts === 0 && training?.kind === "weakness") {
             if (pairsOf(training.targets ?? []) !== pairsOf(initial.training?.targets ?? [])) throw new Error("The training targets changed. Submit again.");
             const known = new Map(hits.filter(index => training!.targets?.[index]).map((index, at) => [index, history[at]]));
-            const current = (training.targets ?? []).map((target, index) => known.get(index) === undefined ? target : { ...target, streak: known.get(index)! });
+            const current = (training.targets ?? []).map((target, index) => known.get(index) == null ? target : { ...target, streak: known.get(index)! });
             const { targets, fixed } = weaknessAnswer(current, hits, grade.correct);
             training = { ...training, targets, pendingTarget: null, pendingPairs: [], fixed: fixed.length ? addFixed(training.fixed, fixed) : training.fixed };
           }
