@@ -17,8 +17,10 @@ function entryId(): string {
 let entry = entryId();
 let shown: string | null = null;
 let holding: { y: number; stop: () => void } | null = null;
-/** Whether Back or Forward is keeping the page where the player left it: a section link must not move it then. */
-export const isReturning = () => holding !== null;
+/** Until the player goes anywhere after a reload, whose place is the browser's to restore. */
+let reloaded = (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.type === "reload";
+/** Whether the page is back where the player left it, after Back, Forward or a reload: a section link must not move it then. */
+export const isReturning = () => reloaded || holding !== null;
 
 // "instant" because the stylesheet makes plain scrolling smooth.
 const jump = (y: number) => window.scrollTo({ top: y, behavior: "instant" });
@@ -36,16 +38,20 @@ function hold(y: number) {
     heights.disconnect();
     for (const type of ["pointerdown", "wheel", "keydown"]) window.removeEventListener(type, stop, true);
     window.removeEventListener("scroll", onScroll);
+    window.removeEventListener("resize", onResize);
   };
   // Scrolling with none of those (a scroll bar, VoiceOver) shows as a move while the page's height stayed the same. When
   // the height changed, the browser moved it: it keeps what's on screen in place, or the page got shorter.
   const onScroll = () => { if (pageEnd() === end && Math.abs(window.scrollY - at) > 2) stop(); };
+  // A phone turned, or its toolbar coming or going, changes where the page ends without the page growing.
+  const onResize = () => { at = window.scrollY; end = pageEnd(); };
   const heights = new ResizeObserver(place);
   holding = { y, stop };
   place();
   heights.observe(document.body);
   for (const type of ["pointerdown", "wheel", "keydown"]) window.addEventListener(type, stop, { capture: true, passive: true });
   window.addEventListener("scroll", onScroll, { passive: true });
+  window.addEventListener("resize", onResize);
 }
 
 /**
@@ -58,6 +64,7 @@ export function usePageScroll(view: string | null) {
     const onLeave = () => {
       if (shown !== null) places[entry] = { view: shown, y: holding?.y ?? window.scrollY };
       holding?.stop();
+      reloaded = false;
       entry = entryId();
     };
     // A link to the page already open goes to its top, as tapping the current tab does in iPhone apps.

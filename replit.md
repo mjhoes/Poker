@@ -752,7 +752,7 @@ R3 — why one hold beats another:
   that loads late (Statistics, Cruise) is followed as it grows, until the player's first tap, key or scroll.
 - A change of search alone doesn't scroll. The link of the page already open goes to its top.
 - The browser's own restoring is off except across a reload. A link to a section scrolls there itself, skips it when
-  Back is returning to a place (`isReturning`), and needs a `scroll-margin-top` that clears the sticky header.
+  Back or a reload is returning to a place (`isReturning`), and needs a `scroll-margin-top` that clears the sticky header.
 - **Tests:** `e2e/scroll.spec.ts`.
 
 ## Performance notes

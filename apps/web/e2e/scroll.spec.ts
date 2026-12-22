@@ -88,6 +88,23 @@ test("a new page opens at its top; Back and Forward return to the place left, al
   await painted(page);
   expect(await scrollY(page)).toBeLessThan(waiting);
 
+  // Nor after a scroll with no touch, wheel or key (VoiceOver, a tap on the status bar), on a phone that was turned.
+  await scrollTo(page, 1500);
+  await link(page, "Train").click();
+  await expectTop(page, "Practice what costs you most.");
+  await page.goBack();
+  await expectAt(page, 1500);
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: size.width, height: size.height - 90 });
+  await painted(page);
+  await scrollTo(page, 0);
+  await painted(page);
+  await page.evaluate(() => { document.body.append(Object.assign(document.createElement("div"), { id: "late", style: "height: 80px" })); });
+  await painted(page);
+  expect(await scrollY(page)).toBe(0);
+  await page.evaluate(() => { document.getElementById("late")!.remove(); });
+  await page.setViewportSize(size);
+
   // The link of the page already open goes to its top, and Back still knows the page before it.
   await scrollTo(page, 1500);
   await link(page, "Statistics").click();
@@ -121,7 +138,12 @@ test("a section link still opens its section; a change of search alone doesn't m
   const belowHeader = () => page.evaluate(() => document.getElementById("ai-heading")!.getBoundingClientRect().top - document.querySelector(".app-header")!.getBoundingClientRect().bottom);
   await expect.poll(async () => { const before = await belowHeader(); await painted(page); return before === await belowHeader() ? before : Infinity; }).toBeLessThan(120);
   expect(await belowHeader()).toBeGreaterThan(0);
-  // Back to the section's page returns to where it was left, not to the section.
+  // Back to the section's page returns to where it was left, not to the section. Nor does a reload go to the section again.
+  await scrollTo(page, 200);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "AI explanations" })).toBeAttached();
+  await page.waitForTimeout(500); // the time a smooth scroll to it would take
+  expect(await scrollY(page)).toBeLessThanOrEqual(200);
   await scrollTo(page, 200);
   await link(page, "Analyze").click();
   await expectTop(page, "Analyze a hand");
