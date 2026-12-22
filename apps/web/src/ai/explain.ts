@@ -21,11 +21,17 @@ const TYPICAL_OUTPUT_TOKENS = 1200;
 const STRAY_NUMBERS = "Numbers not in the DATA: ", WRONG_UNITS = "Figures not in the DATA's units: ";
 /**
  * Saved under the model that actually wrote it (a fallback may answer for the one asked), so lookups never mix models,
- * and under the strategy chart whose line it was given, if any.
+ * and under the strategy chart whose line it was given ("none" when there was none). Rows from prompt version 1 have
+ * their own IDs: they are never found, replaced or deleted.
  */
-const savedId = (key: string, provider: AiProvider, model: string, chart?: LadderTier) => `v${EXPLAIN_PROMPT_VERSION}|${provider}|${model}|${key}${chart ? `|${chart}` : ""}`;
-/** An explanation may quote its chart's line, so it is shown only to a player on that chart (null: it was given none). */
-const fitsChart = (row: AiExplanation, chart: LadderTier) => row.chart === null || row.chart === chart;
+const savedId = (key: string, provider: AiProvider, model: string, chart: LadderTier | "none") => `v${EXPLAIN_PROMPT_VERSION}|${provider}|${model}|${key}|${chart}`;
+/**
+ * The one to show a player on `chart`. An explanation may quote its chart's line, so never one given another chart's: the
+ * chart's own first, else one given no chart's line; the newest of either.
+ */
+const suiting = (rows: readonly (AiExplanation | undefined)[], chart: LadderTier) => rows
+  .filter((row): row is AiExplanation => !!row && (row.chart === null || row.chart === chart))
+  .sort((a, b) => Number(b.chart === chart) - Number(a.chart === chart) || b.createdAt - a.createdAt)[0] ?? null;
 const textOf = (explanation: Explanation) => [explanation.summary, explanation.why, explanation.howToRemember, explanation.commonMistake ?? ""].join(" ");
 
 export const explainService = {
@@ -36,14 +42,12 @@ export const explainService = {
   /** The saved explanation from a model that suits the player's strategy chart: given its line, or no chart's. */
   async saved(key: string, provider: AiProvider, tier: AiTier, chart: LadderTier): Promise<AiExplanation | null> {
     const model = modelFor(provider, tier).id;
-    const rows = await db.records("aiExplanations").bulkGet([savedId(key, provider, model, chart), savedId(key, provider, model)]);
-    return rows.find(row => row && fitsChart(row, chart)) ?? null;
+    return suiting(await db.records("aiExplanations").bulkGet([savedId(key, provider, model, chart), savedId(key, provider, model, "none")]), chart);
   },
-  /** The newest one from any model that suits the player's chart (viewing it is free, even without a key). */
+  /** The one from any model that suits the player's chart best (viewing it is free, even without a key). */
   async latest(key: string, chart: LadderTier): Promise<AiExplanation | null> {
-    const prefix = `v${EXPLAIN_PROMPT_VERSION}|`, suffixes = [`|${key}`, `|${key}|${chart}`];
-    const rows = await db.records("aiExplanations").filter(row => row.id.startsWith(prefix) && suffixes.some(suffix => row.id.endsWith(suffix)) && fitsChart(row, chart)).toArray();
-    return rows.sort((a, b) => b.createdAt - a.createdAt)[0] ?? null;
+    const prefix = `v${EXPLAIN_PROMPT_VERSION}|`, suffixes = [`|${key}|${chart}`, `|${key}|none`];
+    return suiting(await db.records("aiExplanations").filter(row => row.id.startsWith(prefix) && suffixes.some(suffix => row.id.endsWith(suffix))).toArray(), chart);
   },
   /**
    * Asks the model, checks every number against the facts (one retry naming the stray numbers), saves the result and
@@ -64,7 +68,7 @@ export const explainService = {
       const now = Date.now();
       const actual = modelInfo(result.model), chart = options.facts.strategyChart?.chart;
       const record = aiExplanationSchema.parse({
-        id: savedId(options.key, result.provider, actual?.id ?? result.model, chart), createdAt: now, updatedAt: now, deletedAt: null,
+        id: savedId(options.key, result.provider, actual?.id ?? result.model, chart ?? "none"), createdAt: now, updatedAt: now, deletedAt: null,
         provider: result.provider, model: result.model, tier: actual?.tier ?? options.tier, promptVersion: EXPLAIN_PROMPT_VERSION, chart: chart ?? null,
         explanation: { ...result.data, commonMistake: result.data.commonMistake?.trim() ? result.data.commonMistake : null },
         inputTokens: result.inputTokens, outputTokens: result.outputTokens, estCost: result.cost,

@@ -161,18 +161,32 @@ describe("explaining a comparison", () => {
       expect(await explainService.latest(key, chart)).toEqual(record);
     }
   });
-  it("never finds an explanation saved in the old units (credits), and saves the new one beside it", async () => {
+  it("never finds, replaces or deletes an explanation saved in the old units (credits), with or without a chart recorded", async () => {
     replies.push(good);
     const { record } = await explainService.explain({ key, facts, provider: "anthropic", tier: "heavy" });
-    expect(record).toMatchObject({ promptVersion: 2 });
-    const { chart: _chart, ...rest } = record;
-    const old = { ...rest, id: record.id.replace(/^v2/, "v1"), promptVersion: 1, createdAt: record.createdAt + 1000, explanation: { ...good, why: "The royal adds 3.70 credits." } };
-    await db.records("aiExplanations").put(old);
-    expect(await explainService.latest(key, "Expert")).toEqual(record);
+    expect(record).toMatchObject({ promptVersion: 2, chart: null, id: expect.stringMatching(/^v2\|.*\|none$/) });
     await db.records("aiExplanations").delete(record.id);
+    const { chart: _chart, ...rest } = { ...record, promptVersion: 1, createdAt: record.createdAt + 1000, explanation: { ...good, why: "The royal adds 3.70 credits." } };
+    const id = record.id.replace(/^v2/, "v1"), old = [{ ...rest, id: id.replace(/\|none$/, "") }, { ...rest, id, chart: null }];
+    await db.records("aiExplanations").bulkPut(old);
     expect(await explainService.latest(key, "Expert")).toBeNull();
     expect(await explainService.saved(key, "anthropic", "heavy", "Expert")).toBeNull();
-    expect(await db.records("aiExplanations").count()).toBe(1);
+    replies.push(good);
+    const { record: again } = await explainService.explain({ key, facts, provider: "anthropic", tier: "heavy" });
+    expect(await explainService.latest(key, "Expert")).toEqual(again);
+    expect(await db.records("aiExplanations").bulkGet(old.map(row => row.id))).toEqual(old);
+    expect(await db.records("aiExplanations").count()).toBe(3);
+  });
+  it("one given no chart's line (none could be found) suits every chart, after the chart's own", async () => {
+    const chart = { chart: "Expert" as const, line: 3, of: 15, rule: "3 to a Royal Flush", agreesWithBestHold: true };
+    replies.push(good, { ...good, summary: "With no chart's line." });
+    const { record: expert } = await explainService.explain({ key, facts: explainFacts({ ...baseInput, chart }), provider: "anthropic", tier: "heavy" });
+    await db.records("aiExplanations").update(expert.id, { createdAt: expert.createdAt - 1000 });
+    const { record: plain } = await explainService.explain({ key, facts, provider: "anthropic", tier: "heavy" });
+    for (const [player, id] of [["Beginner", plain.id], ["Expert", expert.id]] as const) {
+      expect((await explainService.saved(key, "anthropic", "heavy", player))?.id).toBe(id);
+      expect((await explainService.latest(key, player))?.id).toBe(id);
+    }
   });
   it("retries when the reply gives a percentage of the bet as credits", async () => {
     replies.push({ ...good, why: "The royal adds 74.0 credits." }, good);
