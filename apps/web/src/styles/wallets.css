@@ -12,6 +12,7 @@
 .wallet-select:hover strong { color: var(--felt); }
 .wallet-actions { display: flex; flex-wrap: wrap; gap: 7px; }
 .wallet-main-list { display: grid; gap: 10px; }
+.ledger-note { margin: 0 0 12px; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .ledger { width: 100%; border-collapse: collapse; font-size: 12px; }
 .ledger th { padding: 10px 8px; color: #8a938a; font: 600 10px var(--font-ui); letter-spacing: .08em; text-align: left; text-transform: uppercase; }
 .ledger td { padding: 12px 8px; border-top: 1px solid var(--line); }
