@@ -765,7 +765,8 @@ R3 — why one hold beats another:
 - **Install:** deploy, open in Safari on the iPhone, Share → Add to Home Screen. Settings → "Use it like an app"
   (`components/InstallPanel.tsx`) shows the steps, or says it's open from the Home Screen.
 - **`index.html`:** `viewport-fit=cover` and the `apple-mobile-web-app-*` tags. Safe-area padding (`env(safe-area-inset-*)`)
-  on the app shell, modals and toasts. On iOS, fields are at least 16 px so Safari doesn't zoom.
+  on the app shell, modals and toasts; on a phone on its side the top bar and header color run under the notch to the
+  screen's edges, their content doesn't. On iOS, fields are at least 16 px so Safari doesn't zoom.
 - **Saving files** (`services/save-file.ts`): on a touch device that can share files, the strategy PDF and backups go to
   the share sheet from a tap of their own ("Save or share the PDF", the backup toast's "Save or share"); elsewhere they
   download. Toasts with an action stay until dismissed, and stay after an action that returns false (to retry).
