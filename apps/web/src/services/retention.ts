@@ -1,14 +1,13 @@
-import { aggregateStatistics, gradeDecision, localDay } from "@perfect-draw/engine";
-import type { GameAnalysis, StatsObservation } from "@perfect-draw/engine";
+import { aggregateStatistics, gradeDecision, localDay, pairHands } from "@perfect-draw/engine";
+import type { ConfusionPair, GameAnalysis, StatsObservation } from "@perfect-draw/engine";
 import { decisionSchema, newId, pairHistoryId, recordSchemas, sessionSchema } from "@perfect-draw/shared";
 import type { Records } from "@perfect-draw/shared";
 import { db, live, stamp } from "../data/db";
 
 export const RAW_DECISION_RETENTION_DAYS = 90;
 /**
- * First answers kept per (table, bet, analysis, canonical best hold, runner-up) when raw history is archived: enough for
- * any confusion pair's run of right answers up to the Weakness Trainer's PAIR_FIXED_STREAK (the newest N of a union of
- * groups are among each group's newest N).
+ * First answers kept for each confusion pair (per table, bet and analysis) when raw history is archived: enough for its
+ * run of right answers up to the Weakness Trainer's PAIR_FIXED_STREAK.
  */
 export const PAIR_HISTORY_KEEP = 10;
 type PairEntry = { at: number; ok: boolean };
@@ -27,41 +26,59 @@ export async function rollupDecisions(timeZone: string,
   const raw = await db.records("decisions").where("createdAt").below(now - RAW_DECISION_RETENTION_DAYS * 86_400_000).toArray();
   if (!raw.length) return 0;
   const sessions = new Map((await db.records("sessions").toArray()).map(row => [row.id, sessionSchema.parse(row)]));
-  const groups = new Map<string, Records["decisions"][]>();
+  // Grouped by table, bet and analysis (each loaded once), then by mode and denomination.
+  const scopes = new Map<string, Map<string, Records["decisions"][]>>();
   for (const row of raw.filter(live)) {
     const decision = decisionSchema.parse(row), session = sessions.get(decision.sessionId);
     if (!session || !live(session)) continue;
     if (decision.variantKind !== "standard") throw new Error("Unsupported historical variant; raw history has been retained.");
-    const key = JSON.stringify([decision.paytableId, decision.coins, decision.analysisKey, session.mode, decision.denominationCents]);
+    const scope = JSON.stringify([decision.paytableId, decision.coins, decision.analysisKey]), key = JSON.stringify([session.mode, decision.denominationCents]);
+    const groups = scopes.get(scope) ?? new Map<string, Records["decisions"][]>(); scopes.set(scope, groups);
     const group = groups.get(key) ?? []; group.push(decision); groups.set(key, group);
   }
   const prepared: Records["dailyAggregates"][] = [];
   const pairs = new Map<string, Omit<Records["pairHistory"], "id" | "updatedAt" | "deletedAt">>();
-  for (const group of groups.values()) {
-    const first = group[0], session = sessions.get(first.sessionId)!;
-    const { key, analysis } = await resolve(first.paytableId, first.coins);
-    if (key !== first.analysisKey) throw new Error("Historical engine version cannot be safely summarized; raw history has been retained.");
-    const ranges = new Map<string, { firstAt: number; lastAt: number }>();
-    const observations: StatsObservation[] = group.map(decision => {
-      const canonical = analysis.perHand.get(decision.canonicalHandId);
-      if (!canonical) throw new Error("Historical canonical hand is missing; raw history has been retained.");
-      if (!decision.isCorrection && (decision.attemptIndex ?? 0) === 0) {
-        const pair = { paytableId: decision.paytableId, coins: decision.coins, analysisKey: key, bestLabel: canonical.bestLabel, secondLabel: canonical.secondLabel };
-        const id = pairHistoryId(pair), entry = pairs.get(id) ?? { ...pair, recent: [] };
-        entry.recent.push({ at: decision.createdAt, ok: decision.evLoss <= 1e-9 }); pairs.set(id, entry);
+  for (const groups of scopes.values()) {
+    const [{ paytableId, coins, analysisKey }] = groups.values().next().value!;
+    const { key, analysis } = await resolve(paytableId, coins);
+    if (key !== analysisKey) throw new Error("Historical engine version cannot be safely summarized; raw history has been retained.");
+    const answers: (PairEntry & { hand: number })[] = [], missed = new Map<string, ConfusionPair>();
+    const miss = (correct: string, confusedWith: string) => missed.set(JSON.stringify([correct, confusedWith]), { correct, confusedWith });
+    for (const group of groups.values()) {
+      const first = group[0], session = sessions.get(first.sessionId)!;
+      const ranges = new Map<string, { firstAt: number; lastAt: number }>();
+      const observations: StatsObservation[] = group.map(decision => {
+        const canonical = analysis.perHand.get(decision.canonicalHandId);
+        if (!canonical) throw new Error("Historical canonical hand is missing; raw history has been retained.");
+        if (!decision.isCorrection && (decision.attemptIndex ?? 0) === 0) {
+          const ok = decision.evLoss <= 1e-9;
+          answers.push({ at: decision.createdAt, ok, hand: decision.canonicalHandId });
+          if (!ok) miss(canonical.bestLabel, decision.chosenLabel);
+        }
+        const bucket = JSON.stringify([localDay(decision.createdAt, timeZone), canonical.bestLabel, decision.chosenLabel]);
+        const range = ranges.get(bucket);
+        ranges.set(bucket, { firstAt: Math.min(range?.firstAt ?? decision.createdAt, decision.createdAt), lastAt: Math.max(range?.lastAt ?? decision.createdAt, decision.createdAt) });
+        return { bestLabel: canonical.bestLabel, chosenLabel: decision.chosenLabel, evLoss: decision.evLoss, createdAt: decision.createdAt, isCorrection: decision.isCorrection };
+      });
+      for (const stats of aggregateStatistics(observations, timeZone)) {
+        const bucketKey = JSON.stringify([stats.day, first.paytableId, first.coins, first.variantKind, stats.bestLabel, stats.chosenLabel, key, session.mode, timeZone, first.denominationCents]);
+        prepared.push(recordSchemas.dailyAggregates.parse({
+          id: newId(), ...stamp(), ...stats, bucketKey, timeZone, paytableId: first.paytableId,
+          analysisKey: key, coins: first.coins, variantKind: first.variantKind, mode: session.mode, denominationCents: first.denominationCents,
+          ...ranges.get(JSON.stringify([stats.day, stats.bestLabel, stats.chosenLabel])),
+        }));
       }
-      const bucket = JSON.stringify([localDay(decision.createdAt, timeZone), canonical.bestLabel, decision.chosenLabel]);
-      const range = ranges.get(bucket);
-      ranges.set(bucket, { firstAt: Math.min(range?.firstAt ?? decision.createdAt, decision.createdAt), lastAt: Math.max(range?.lastAt ?? decision.createdAt, decision.createdAt) });
-      return { bestLabel: canonical.bestLabel, chosenLabel: decision.chosenLabel, evLoss: decision.evLoss, createdAt: decision.createdAt, isCorrection: decision.isCorrection };
-    });
-    for (const stats of aggregateStatistics(observations, timeZone)) {
-      const bucketKey = JSON.stringify([stats.day, first.paytableId, first.coins, first.variantKind, stats.bestLabel, stats.chosenLabel, key, session.mode, timeZone, first.denominationCents]);
-      prepared.push(recordSchemas.dailyAggregates.parse({
-        id: newId(), ...stamp(), ...stats, bucketKey, timeZone, paytableId: first.paytableId,
-        analysisKey: key, coins: first.coins, variantKind: first.variantKind, mode: session.mode, denominationCents: first.denominationCents,
-        ...ranges.get(JSON.stringify([stats.day, stats.bestLabel, stats.chosenLabel])),
-      }));
+    }
+    // Each pair missed so far, in this batch or one archived before, keeps the answers to its own hands. A pair first
+    // missed later needs none of these: that mistake ends its run before a run gets this far back.
+    for (const row of await db.records("dailyAggregates").where("paytableId").equals(paytableId).toArray()) {
+      if (live(row) && row.coins === coins && row.analysisKey === key && row.errors > 0) miss(row.bestLabel, row.chosenLabel);
+    }
+    const hands = pairHands(analysis);
+    for (const pair of missed.values()) {
+      const recent = answers.filter(answer => hands.includes(answer.hand, pair)).map(({ at, ok }) => ({ at, ok }));
+      const row = { paytableId, coins, analysisKey: key, bestLabel: pair.correct, secondLabel: pair.confusedWith, kind: "confusion" as const, recent };
+      if (recent.length) pairs.set(pairHistoryId(row), row);
     }
   }
   await db.transaction("rw", [db.records("dailyAggregates"), db.records("decisions"), db.records("sessions"), db.records("pairHistory")], async () => {
@@ -85,7 +102,7 @@ export async function rollupDecisions(timeZone: string,
         await db.records("dailyAggregates").put(recordSchemas.dailyAggregates.parse(combined));
       }
     }
-    // The Weakness Trainer's pair runs survive archiving: each pair group keeps its newest first answers.
+    // The Weakness Trainer's pair runs survive archiving: each pair keeps its newest first answers.
     for (const [id, pair] of pairs) {
       const previous = await db.records("pairHistory").get(id);
       const recent = newestFirst([...pair.recent, ...(previous && live(previous) ? previous.recent : [])]);
