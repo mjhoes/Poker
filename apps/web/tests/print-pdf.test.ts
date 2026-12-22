@@ -77,6 +77,9 @@ describe("text for the standard fonts", () => {
 describe("chart lines", () => {
   it("under a Deuces Wild section's title, don't repeat the deuces held", () => {
     expect(withoutDeuceCount("Flush (one deuce held)")).toBe("Flush");
+    expect(withoutDeuceCount("3 to a Royal Flush (1 straight pattern; no low-end pattern; one deuce held; no penalty cards)")).toBe("3 to a Royal Flush (1 straight pattern; no low-end pattern; no penalty cards)");
+    expect(withoutDeuceCount("2 to a Royal Flush (Queen–Jack; no deuces held; straight penalty)")).toBe("2 to a Royal Flush (Queen–Jack; straight penalty)");
+    expect(withoutDeuceCount("4 to a Flush (no deuces held; no penalty cards)")).toBe("4 to a Flush (no penalty cards)");
     expect(withoutDeuceCount("4 to a Royal Flush (2 straight patterns; no low-end pattern; no deuces held)")).toBe("4 to a Royal Flush (2 straight patterns; no low-end pattern)");
     expect(withoutDeuceCount("Wild Royal Flush (2 deuces held) or Five of a kind (2 deuces held)")).toBe("Wild Royal Flush or Five of a kind");
   });
@@ -102,7 +105,10 @@ describe("the strategy PDF on every library table", () => {
         const content = printableContent(font.regular, printContent({ title: table.name, chart, coins: 5, cards, date: new Date("2026-11-26T12:00:00") }));
         const lines = content.sections.flatMap(section => section.lines);
         expect(lines).toHaveLength(chart.lines.length);
-        if (chart.sections) expect(content.sections.map(section => section.title)).toEqual(["4 deuces held", "3 deuces held", "2 deuces held", "1 deuce held", "0 deuces held"]);
+        if (chart.sections) {
+          expect(content.sections.map(section => section.title)).toEqual(["4 deuces held", "3 deuces held", "2 deuces held", "1 deuce held", "0 deuces held"]);
+          for (const line of lines) expect(line).not.toMatch(/deuces? held/);
+        }
         for (const paper of ["letter", "a4"] as Paper[]) {
           const result = layout(font, content, paper);
           const [width, height] = PAPER_SIZE[paper];
@@ -120,6 +126,8 @@ describe("the strategy PDF on every library table", () => {
           const onItsPage = textOn(result, page => page === heading.page);
           for (const { term, meaning } of content.terms) { expect(onItsPage).toContain(`${term} ${meaning}`); expect(wallet).not.toContain(meaning.slice(0, 30)); }
           expect(wallet).not.toContain("What the terms mean");
+          // Its examples write a suit as a letter, and the key says so.
+          expect(onItsPage).toContain("What the terms mean In the examples, 5h is the 5 of hearts, and s, d and c are spades, diamonds and clubs.");
           expect(result.wallet).toEqual(layout(font, { ...content, terms: [] }, paper).wallet);
           // Everything on its page; on the wallet page, chart text inside its panel.
           for (const step of result.steps) {
@@ -233,20 +241,30 @@ describe("the chart's terms", () => {
       const singular = (words: string) => words.toLowerCase().replace(/^\d+ /, "").replace(/s$/, "");
       const used = new Set([...text.matchAll(/\(([^()]+)\)/g)].flatMap(match => match[1].split(/[;,] /)).filter(words => !plain.test(words)).map(singular));
       for (const word of ["Open-Ended", "Inside"]) if (text.includes(word)) used.add(singular(word));
-      const { terms } = printContent({ title: table.name, chart, coins: 5, cards: [], date: new Date() });
+      const { terms, howTo } = printContent({ title: table.name, chart, coins: 5, cards: [], date: new Date() });
+      // The tie-break rule under the title speaks of penalty cards on every chart, so the key always has a penalty term.
+      expect(howTo.join(" ")).toContain("penalty cards");
+      if (![...used].some(word => /penalty/.test(word))) used.add("penalty card");
       expect(terms.map(({ term }) => singular(term)).sort(), `${table.name} ${tier}`).toEqual([...used].sort());
     }
   }, 60_000);
-  it("9/6 Jacks or Better: Beginner has no type 3 or penalty cards, Expert has both", async () => {
+  it("9/6 Jacks or Better: Beginner has no type 3 and explains the tie-break's penalty cards; Expert's lines have both", async () => {
     const terms = async (tier: LadderTier) => printContent({ title: jacks.name, chart: await chartFor(jacks.id, tier), coins: 5, cards: [], date: new Date() }).terms.map(({ term }) => term);
-    expect(await terms("Beginner")).toEqual(["Type 1", "Type 2", "Open-Ended", "Inside", "High cards"]);
+    expect(await terms("Beginner")).toEqual(["Type 1", "Type 2", "Open-Ended", "Inside", "High cards", "Penalty cards"]);
     expect(await terms("Expert")).toEqual(["Type 1", "Type 2", "Type 3", "Open-Ended", "Inside", "High cards", "No penalty cards"]);
   });
-  it("a chart that uses no terms prints no key", async () => {
+  it("a chart whose lines use no terms explains only the tie-break's penalty cards", async () => {
     const font = await fonts(), chart = await chartFor(jacks.id, "Beginner");
     const content = printContent({ title: jacks.name, chart: { ...chart, lines: ["RF", "4RF", "HP", "LP", "DRAW5"].map(label => ({ label, freq: 0.2, dealable: true })) }, coins: 5, cards: [card()], date: new Date() });
-    expect(content.terms).toEqual([]);
-    expect(textOn(layout(font, content, "letter"), () => true)).not.toContain("What the terms mean");
+    expect(content.terms.map(({ term }) => term)).toEqual(["Penalty cards"]);
+    expect(textOn(layout(font, printableContent(font.regular, { ...content, terms: [] }), "letter"), () => true)).not.toContain("What the terms mean");
+  });
+  it("a line the engine can't name prints as it is, and the rest are still explained", async () => {
+    const chart = await chartFor(jacks.id, "Beginner");
+    const labels = ["RF", "MAGIC_9", "3SF_t1 / FUTURE", "4ST_open_h1"];
+    const content = printContent({ title: jacks.name, chart: { ...chart, lines: labels.map(label => ({ label, ...(label.includes(" / ") ? { alternatives: label.split(" / ") } : {}), freq: 0.2, dealable: true })) }, coins: 5, cards: [], date: new Date() });
+    expect(content.sections[0].lines).toEqual(["Royal Flush", "MAGIC_9", "3 to a Straight Flush (type 1), else FUTURE", "4 to an Open-Ended Straight (1 high card)"]);
+    expect(content.terms.map(({ term }) => term)).toEqual(["Type 1", "Open-Ended", "High cards", "Penalty cards"]);
   });
 });
 

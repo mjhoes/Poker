@@ -630,9 +630,11 @@ R3 — why one hold beats another:
   use ("type 1", "inside", "straight penalty"; in Deuces Wild "gaps", "straight patterns", "low-end draw"), each with an
   example. `components/ChartTerms.tsx` shows them closed until asked for, under the ladder's chart and under the
   Analyzer's chart line, or shows nothing when none are used. The session note leaves them out: on small phones Deal is
-  already below the fold there. The meanings restate `describeHoldUnchecked` in words and
-  `packages/engine/tests/chart-terms.test.ts` checks them against real holds, so change them together; a new detail in
-  `describeLabel` needs a term too (`tests/print-pdf.test.ts` fails without one).
+  already below the fold there. The meanings restate `describeHoldUnchecked` in words.
+  `packages/engine/tests/chart-terms.test.ts` holds a copy of every text beside a hand-written check of it, and runs the
+  checks on every hold of 1 to 4 cards (penalties: on one deal in five). It can't read the words itself: when you change
+  a text, change its copy and its check. A new detail in `describeLabel` needs a term too (`tests/print-pdf.test.ts`
+  fails when a library chart uses one without).
 - Pay Table Switcher: the machine's table plus one or two others of the same game. Each round deals a hand on the
   machine's table (75% one whose best hold differs on another table, `StatsEngine.switcherDeal`; "differs" = no hold is
   optimal on both, via the tie-aware `bestHoldDiffers` shared with Strategy Difference), then the same cards on
@@ -674,8 +676,9 @@ R3 — why one hold beats another:
   panels, type from 7 down to 5 pt).
 - A chart line's grouped holds are in order (each has its own priority; the tie-break applies only within one), so
   they're joined with "else", never "or", on the PDF and on Train's ladder chart (`training/chart-text.ts`).
-- Under the full-page chart, "What the terms mean" explains the terms its lines use (`chartTerms`, see round B). The
-  wallet card leaves it out: it would shrink the type or add panels on most charts.
+- Under the full-page chart, "What the terms mean" explains the terms its lines use (`chartTerms`, see round B), and
+  the penalty cards of the tie-break rule. The wallet card leaves it out: it would shrink the type or add panels on
+  every library chart.
 - Made in the browser with `pdf-lib` (standard Helvetica fonts, works offline). The library is lazy-loaded from
   `print/strategy-pdf.ts`. `services/print.ts` gathers the content; the engine's `ladderChart` now includes Deuces
   sections and the tie-break rule.

@@ -363,7 +363,7 @@ test("Strategy Ladder: what the chart's terms mean, closed until asked for, on e
   await panel.getByRole("button", { name: "Expert", exact: true }).click();
   await summary.click();
   await expect(terms).toHaveText(["Type 1", "Type 2", "Type 3", "Open-Ended", "Inside", "High cards", "No penalty cards"]);
-  await expect(panel.getByRole("definition").first()).toHaveText(/^At least as many high cards .+ Example: 5♥ 6♥ 7♥ \(none missing\)/);
+  await expect(panel.getByRole("definition").first()).toHaveText(/^Your three cards skip no ranks .+ Example: 5♥ 6♥ 7♥ skips no rank\./);
   for (const width of [390, 375, 320]) {
     await page.setViewportSize({ width, height: 844 });
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);

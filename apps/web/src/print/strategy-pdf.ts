@@ -26,6 +26,8 @@ export type PrintContent = {
   sections: { title?: string; lines: string[] }[];
   /** What the terms in the chart's lines mean: a key under the full-page chart, none when it uses none. */
   terms: { term: string; meaning: string }[];
+  /** Beside the key's title, on its line: how its examples write cards. Empty when none shows a card's suit. */
+  termsNote: string;
   heuristics: PrintHeuristic[];
   /** Under "Your heuristics": the bet they were scored at. */
   heuristicsNote: string;
@@ -166,12 +168,14 @@ export function layout(fonts: Fonts, content: PrintContent, paper: Paper): Layou
   if (content.terms.length) {
     const termWidth = Math.max(...content.terms.map(({ term }) => fonts.bold.widthOfTextAtSize(term, 8))) + 10;
     const rows = content.terms.map(({ term, meaning }) => ({ term, meaning: wrap(fonts.regular, meaning, 8, width - termWidth) }));
-    if (y - 26 - rows.reduce((sum, row) => sum + row.meaning.length * 10 + 2, 0) < bottom) newPage();
+    if (y - 26 - rows.reduce((sum, row) => sum + row.meaning.length * 9.6 + 1.5, 0) < bottom) newPage();
     else y -= 12;
-    y -= 11; text("What the terms mean", MARGIN, "bold", 11); y -= 3;
+    y -= 11; text("What the terms mean", MARGIN, "bold", 11);
+    if (content.termsNote) text(content.termsNote, MARGIN + fonts.bold.widthOfTextAtSize("What the terms mean", 11) + 8, "regular", 8, "muted");
+    y -= 3;
     for (const { term, meaning } of rows) {
-      y -= 2;
-      meaning.forEach((row, index) => { y -= 10; if (!index) text(term, MARGIN, "bold", 8); text(row, MARGIN + termWidth, "regular", 8); });
+      y -= 1.5;
+      meaning.forEach((row, index) => { y -= 9.6; if (!index) text(term, MARGIN, "bold", 8); text(row, MARGIN + termWidth, "regular", 8); });
     }
     y -= 4;
   }
@@ -285,7 +289,7 @@ export function printableContent(font: PDFFont, content: PrintContent): PrintCon
   return {
     ...content, title: clean(content.title), tier: clean(content.tier), subtitle: clean(content.subtitle), howTo: content.howTo.map(clean), walletNote: clean(content.walletNote),
     sections: content.sections.map(section => ({ ...(section.title ? { title: clean(section.title) } : {}), lines: section.lines.map(clean) })),
-    terms: content.terms.map(({ term, meaning }) => ({ term: clean(term), meaning: clean(meaning) })),
+    terms: content.terms.map(({ term, meaning }) => ({ term: clean(term), meaning: clean(meaning) })), termsNote: clean(content.termsNote),
     heuristics: content.heuristics.map(card => ({ rule: clean(card.rule), exceptions: card.exceptions.map(clean), mnemonic: clean(card.mnemonic), cost: clean(card.cost) })),
     heuristicsNote: clean(content.heuristicsNote), footer: clean(content.footer),
   };

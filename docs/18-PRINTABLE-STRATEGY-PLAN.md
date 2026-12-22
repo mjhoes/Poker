@@ -25,8 +25,10 @@ Status: **built**. Follows the heuristics round (`17-HEURISTICS-PLAN.md`).
     under a section don't repeat the count.
   - "What the terms mean", under the chart: only the terms its lines use ("Type 1", "Inside", "Straight penalty", in
     Deuces Wild "Gaps", "Straight patterns" and so on), each with its meaning and an example. The words come from the
-    engine's `chartTerms`, as in the app. The key stays whole: where the chart fills its page (four of the 48 library
-    layouts, all Deuces Wild), it goes on the next. A chart that uses no terms has no key.
+    engine's `chartTerms`, as in the app. The tie-break rule speaks of penalty cards on every chart, so when no line
+    has a penalty term the key ends with "Penalty cards". Suits print as letters, and a note beside the key's title says
+    so. The key stays whole: where the chart leaves no room for it, it goes on the next page (four of the 48 library
+    layouts, all Deuces Wild, are a page longer for it).
   - "Your heuristics": each card's rule, exceptions, mnemonic and the engine's figures. Under AI wording, the engine's
     own rule is printed too, as on the card in the app.
   - Every page's foot: the date, page number, and "Check a casino's house rules before using a strategy card at the
@@ -39,7 +41,7 @@ Status: **built**. Follows the heuristics round (`17-HEURISTICS-PLAN.md`).
 
   Every library table's Beginner, Intermediate and Expert chart fits, on letter and A4. A chart that didn't would
   print as much as fits and point to the full pages. It has no key to the terms: even one sentence a term would shrink
-  the type or add panels on 22 of the 24 library charts.
+  the type or add panels on every library chart.
 
 ## How it's built
 
@@ -58,8 +60,7 @@ Status: **built**. Follows the heuristics round (`17-HEURISTICS-PLAN.md`).
 - Tests:
   - `tests/print-pdf.test.ts`, on the real precomputed charts of all eight library tables at every tier, on both paper
     sizes. It checks that every chart line is printed, numbered, on the full pages and on the wallet card; that all text
-    stays inside its page and its wallet panel; that the key explains every term the lines use and no other, whole on one
-    page, and leaves the wallet card's type and panels as they were; and that the PDF opens with the right page count, size and title. Set
+    stays inside its page and its wallet panel; that the key explains every term the lines use, plus the tie-break's penalty cards, whole on one page, and leaves the wallet card's type and panels as they were; and that the PDF opens with the right page count, size and title. Set
     `PRINT_SAMPLES=<dir>` to keep sample files.
   - The same file plays hands from the printed content alone (lines from the top, "else" in order, then the tie-break)
     and checks each against the engine's `strategyChoice`. It covers one deal in every 3 for 9/6 Jacks or Better and one

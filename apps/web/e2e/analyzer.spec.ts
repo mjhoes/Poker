@@ -85,7 +85,7 @@ test("the strategy chart panel explains the terms its line uses, and only then",
   await expect(chart.locator("dt")).toBeHidden(); // closed until asked for
   await summary.click();
   await expect(chart.locator("dt")).toHaveText(["Type 1"]);
-  await expect(chart.locator("dd")).toContainText("Draws with an Ace, and 2-3-4, are type 2 instead.");
+  await expect(chart.locator("dd")).toContainText("no more than they have Jacks, Queens and Kings");
   // Deuces Wild has its own words.
   await page.getByRole("combobox", { name: "Machine or pay table" }).selectOption({ label: "Full-Pay Deuces Wild" });
   await text.fill("5h 6h 7h Ks 9c");
@@ -93,6 +93,12 @@ test("the strategy chart panel explains the terms its line uses, and only then",
   if (!await chart.locator("dt").first().isVisible()) await summary.click();
   await expect(chart.locator("dt")).toHaveText(["Gaps", "Straight patterns", "No low-end pattern"]);
   await expect(chart.locator("dd").first()).toContainText("leaving out deuces");
+  // Holding a deuce: the words about 2s say to leave it out.
+  await text.fill("2c 6h 7h 8h Kd");
+  await expect(chart.locator(".citation-line strong")).toHaveText(/^4 to a Straight Flush .*one deuce held/, { timeout: 45_000 });
+  if (!await chart.locator("dt").first().isVisible()) await summary.click();
+  await expect(chart.locator("dt")).toHaveText(["Gaps", "Straight patterns", "No low-end pattern"]);
+  await expect(chart.locator("dd").last()).toContainText("Leaving out any deuces you hold");
   for (const width of [390, 375, 320]) {
     await page.setViewportSize({ width, height: 844 });
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
