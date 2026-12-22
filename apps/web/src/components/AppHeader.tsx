@@ -2,6 +2,8 @@ import type { Session } from "@perfect-draw/shared";
 import { Badge } from "./ui";
 import { creditLabel, sessionModeName, money } from "./UiHelpers";
 import { Icon } from "./Icons";
+import { UpdateNotice } from "./UpdateNotice";
+import { useUpdatePhase } from "../updates";
 import type { Route } from "../hooks/useRoute";
 
 const NAV: { route: Route; label: string }[] = [
@@ -22,12 +24,14 @@ export function AppHeader({ route, openSessions, activeSessionId, shownSessionId
   shownSessionId?: string;
   /** Total across wallets; null before the first wallet exists. */ bankrollCents: number | null;
 }) {
-  return <header className="app-header">
+  const updating = useUpdatePhase() !== "current";
+  return <header className={`app-header ${updating ? "has-update" : ""}`}>
     <div className="header-inner">
       <a className="brand" href="#/" aria-label="Perfect Draw home"><img className="brand-mark" src="/icon.svg" alt="" width="34" height="34" /><span className="brand-name">PERFECT DRAW</span></a>
       <nav className="nav-links" aria-label="Main navigation">
         {NAV.map(item => <a key={item.route} className={`nav-link ${route === item.route ? "active" : ""}`} href={`#${item.route}`}>{item.label}</a>)}
       </nav>
+      <UpdateNotice />
       {bankrollCents !== null && <a className="bankroll-chip" href="#/wallets" aria-label={`Bankroll ${money(bankrollCents)}. Open wallets.`}>
         <Icon name="wallet" size={16} /><span className="bankroll-label">Bankroll</span><strong>{money(bankrollCents)}</strong>
       </a>}

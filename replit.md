@@ -28,7 +28,8 @@ the web client; production publishing uses a Static Deployment from
   skip because CI covers it.
 - The footer on every screen shows the running build: `BUILD <commit> · <build time>` (or `DEV SERVER`). The commit
   gets `+changes` when the working tree had edits. After a merge, the published app should show the merge commit or
-  later; if a Home Screen install still shows an older one, close and reopen it so the service worker updates. The
+  later. An open app keeps its version until "Update now" in the header is tapped or it is fully closed (every tab)
+  and reopened; reloading a tab isn't enough. See "App updates" under "iPhone Home Screen app". The
   screenshot suite hides the stamp (`e2e/visual-hide.css`) so baselines don't change with each commit.
 
 ## Analysis assets
@@ -722,6 +723,21 @@ R3 — why one hold beats another:
   buttons. Their text is clipped, not removed, so the names stay. The detail line shows only what a custom name leaves
   out (`table/session-title.ts`); the mode eyebrow shows only when paused; the open-sessions rail hides on the session
   screen when that session is the only one open. Below 360 px the pay table tightens its padding so 320 px fits.
+- **App updates** (`src/updates.ts`, `components/UpdateNotice.tsx`; VitePWA `registerType: "prompt"`, registered by the
+  app itself because VitePWA's client reloads every tab):
+  - **A new version waits.** The old one keeps all its own precached files. "Update now" (a button in a status region)
+    appears in the header's top row, where it covers and moves nothing. Tapped, the new version takes over and that page
+    reloads; left alone, it starts at the next full close and reopen. Nothing else reloads the page.
+  - **Checks:** at launch, and when the app comes back to the front (at most once a minute).
+  - **Several tabs:** updating one never reloads another. The others keep running, but files they hadn't loaded are gone,
+    so they offer "Update now" too.
+  - **Code loaded on first use:** wrap each `import()` in `loadPart(name, …)`. The AI SDKs and HEIC converter aren't
+    precached, so an old version can't fetch them after a deploy; the failure looks for the update and says to press
+    "Update now" (or to check the connection). The engine worker does the same.
+  - The dev server has no service worker, so the button never appears there or in the screenshot baselines.
+  - **Tests:** `tests/updates.test.ts`, `e2e/updates.spec.ts` (a stand-in service worker) and `e2e/pwa.spec.ts`, which
+    updates between two builds (`e2e/two-versions.ts` makes the second by renaming the first's files). CI doesn't run the
+    offline suite: run `pnpm build`, then `pnpm test:offline`, when changing any of this.
 - **Tests:** `e2e/iphone.spec.ts` (iPhone 13 size, touch and user agent in Chromium, with a stubbed share sheet).
 
 ## Performance notes
