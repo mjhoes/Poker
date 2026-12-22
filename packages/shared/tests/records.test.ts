@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { machineDraftSchema, newId, recordSchemas, sessionSchema, sessionStateSchema, walletTransferSchema } from "../src";
+import { machineDraftSchema, newId, newIdAfter, recordSchemas, sessionSchema, sessionStateSchema, uuid, walletTransferSchema } from "../src";
 
 describe("local record contracts", () => {
   it("creates monotonic UUIDv7 entity IDs", () => {
@@ -7,6 +7,14 @@ describe("local record contracts", () => {
     expect(new Set(ids).size).toBe(100);
     expect(ids.every(x => x[14] === "7")).toBe(true);
     expect([...ids].sort()).toEqual(ids);
+  });
+  it("makes an id after another even when that one was made with the clock ahead", () => {
+    const past = newId(), future = "01ffffff-ffff-7fff-bfff-ffffffffffff";
+    expect(newIdAfter(undefined) > past).toBe(true);
+    expect(newIdAfter(past) > past).toBe(true);
+    const next = newIdAfter(future);
+    expect(uuid.parse(next) > future).toBe(true);
+    expect(newIdAfter(next) > next).toBe(true);
   });
   it("gives every record sync metadata", () => {
     for (const schema of Object.values(recordSchemas)) {

@@ -1,5 +1,6 @@
-import { ledgerSchema, nameSchema, newId, uuid, walletCreateSchema, walletSchema, walletTopupSchema, walletTransferSchema } from "@perfect-draw/shared";
+import { ledgerSchema, nameSchema, newId, newIdAfter, uuid, walletCreateSchema, walletSchema, walletTopupSchema, walletTransferSchema } from "@perfect-draw/shared";
 import type { WalletLedger, WalletService } from "@perfect-draw/shared";
+import { orderLedger } from "./ledger-order";
 import { creditState } from "./money";
 import { db, live, requireRecord, stamp } from "../data/db";
 import Dexie from "dexie";
@@ -12,8 +13,10 @@ export async function postLedger(walletId: string, amountCents: number, type: Wa
   }
   const wallet = await requireRecord("wallets", walletId);
   const next = walletSchema.parse({ ...wallet, balanceCents: wallet.balanceCents + amountCents, updatedAt: Date.now() });
+  // Within a wallet, ids always go up, so its entries keep their order after the device clock moves back.
+  const last = await db.records("walletLedger").where("walletId").equals(walletId).last();
   const row = ledgerSchema.parse({
-    id: newId(), ...stamp(), walletId, type, amountCents, balanceAfterCents: next.balanceCents, createdAt: Date.now(), ...extra,
+    id: newIdAfter(last?.id), ...stamp(), walletId, type, amountCents, balanceAfterCents: next.balanceCents, createdAt: Date.now(), ...extra,
   });
   await db.records("wallets").put(next);
   await db.records("walletLedger").add(row);
@@ -59,6 +62,7 @@ export const walletService: WalletService = {
   },
   async ledger(walletId: string) {
     uuid.parse(walletId);
-    return (await db.records("walletLedger").where("walletId").equals(walletId).toArray()).filter(live).sort((a, b) => b.id.localeCompare(a.id)).map(x => ledgerSchema.parse(x));
+    const rows = (await db.records("walletLedger").where("walletId").equals(walletId).toArray()).filter(live).map(x => ledgerSchema.parse(x));
+    return (orderLedger(rows)?.rows ?? rows.sort((a, b) => a.id < b.id ? -1 : 1)).reverse(); // newest first
   },
 };

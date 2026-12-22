@@ -85,6 +85,15 @@ hold masks must be remapped to the user's original card order before use.
   explicitly replace-only, validates records/references/ledger balances before
   writing, and atomically replaces the dataset. The UI requires confirmation
   and explains that remembered keys are erased. Do not merge financial ledgers.
+- Ledger ids follow the device clock, so never take their order for the order of play: the clock can move back (a ship's
+  time zone). `services/ledger-order.ts` finds an order from the entries themselves: each leads from one balance to the
+  next, so a path from zero that uses every entry once leads to the wallet's total. Restore and the wallet's activity list
+  use it. When balances repeat, several paths fit and nothing saved tells which one happened: restore changes no entry,
+  the total is the same for all of them, and the list says its order was worked out (`followsIds`). It can't show that a bet and an equal win are both missing, so when it had to look past the ids, restore also
+  checks each session's bets and wins against its own totals. New entries get ids that never go back within a wallet
+  (`newIdAfter`); `createdAt` still says what the clock said.
+- Export reads its own file back with restore's checks (`readBackup`). If restoring it would be refused, Settings says so,
+  offers "Save the file anyway", and doesn't count it as a backup. Tests: `tests/backup-clock.test.ts`.
 - `pnpm test` includes shared and local-service tests. `pnpm test:e2e` exercises
   the running dev app; after `pnpm build`, `pnpm test:offline` starts a temporary
   production preview and verifies PWA reload and worker-cache use offline.
