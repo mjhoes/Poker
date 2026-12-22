@@ -1,11 +1,13 @@
 import { getCanonicalHands } from "./canonical";
+import { pairHands } from "./pairs";
+import type { ConfusionPair } from "./pairs";
 import { getTrainingContext } from "./training";
-import type { TrainingContext } from "./training";
 import type { Hand } from "./types";
 
 export interface DrillOptions {
   readonly analysisKey: string;
-  readonly targetPairs?: readonly { correct: string; confusedWith: string }[];
+  /** Only these confusion pairs' hands: the right hold is best, and the other can be held at a cost. */
+  readonly targetPairs?: readonly ConfusionPair[];
   readonly targetLabels?: readonly string[];
   /** Total-coin EV gap, inclusive. Zero requests exact ties. */
   readonly closeCallMaxGap?: number;
@@ -27,27 +29,6 @@ export interface DrillHand {
   readonly secondEv: number;
 }
 
-const indices = new WeakMap<TrainingContext, ReadonlyMap<string, readonly number[]>>();
-function pairIndex(context: TrainingContext): ReadonlyMap<string, readonly number[]> {
-  const previous = indices.get(context);
-  if (previous) return previous;
-  const result = new Map<string, number[]>();
-  for (const [id, row] of context.analysis.perHand) {
-    const keys = new Set([
-      `${row.bestLabel}\t${row.secondLabel}`,
-      `${row.bestLabel.split("|")[0]}\t${row.secondLabel.split("|")[0]}`,
-      `${row.bestLabel}\t${row.secondLabel.split("|")[0]}`,
-      `${row.bestLabel.split("|")[0]}\t${row.secondLabel}`,
-    ]);
-    for (const key of keys) {
-      const ids = result.get(key) ?? [];
-      ids.push(id); result.set(key, ids);
-    }
-  }
-  indices.set(context, result);
-  return result;
-}
-
 export function generateHand(options: DrillOptions): DrillHand {
   const context = getTrainingContext(options.analysisKey);
   if (options.closeCallMaxGap !== undefined && (!Number.isFinite(options.closeCallMaxGap) || options.closeCallMaxGap < 0)) {
@@ -62,8 +43,8 @@ export function generateHand(options: DrillOptions): DrillHand {
   const excluded = new Set(options.excludeRecent ?? []);
   let ids: readonly number[];
   if (options.targetPairs) {
-    const index = pairIndex(context);
-    ids = [...new Set(options.targetPairs.flatMap(pair => index.get(`${pair.correct}\t${pair.confusedWith}`) ?? []))];
+    const hands = pairHands(context.analysis);
+    ids = [...new Set(options.targetPairs.flatMap(pair => hands.ids(pair)))];
   } else ids = options.onlyIds ?? getCanonicalHands().map(hand => hand.id);
   const candidates = ids.filter(id => {
     const row = context.analysis.perHand.get(id)!;

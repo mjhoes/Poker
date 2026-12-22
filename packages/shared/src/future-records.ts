@@ -112,18 +112,22 @@ export const dailyAggregateSchema = z.object({
 });
 
 /**
- * The Weakness Trainer's memory of first answers that history retention has archived: one row per table, bet, analysis
- * and canonical (best hold, runner-up) pair, with its newest first answers (newest first). A confusion pair's run of
- * right answers reads these with the raw decisions, so archiving history never resets it.
+ * The Weakness Trainer's memory of first answers that history retention has archived, with each row's newest answers
+ * first. A confusion pair's run of right answers reads these with the raw decisions, so archiving never resets it.
+ * - `confusion`: one row per table, bet, analysis and pair you've missed (best hold, hold chosen), holding the answers
+ *   to that pair's own hands.
+ * - `runner_up`: rows from before that, one per best hold and runner-up (`secondLabel`). They no longer change; a row
+ *   says only what the second-best hold was, so a run counts it when that proves the hand was the pair's.
  */
 export const pairHistorySchema = z.object({
   id: z.string().min(1).max(800), updatedAt: timestamp, deletedAt: timestamp.nullable().default(null),
   paytableId: hash, analysisKey: hash, coins: z.number().int().min(1).max(5),
   bestLabel: z.string().min(1).max(250), secondLabel: z.string().min(1).max(250),
+  kind: z.enum(["runner_up", "confusion"]).default("runner_up"),
   recent: z.array(z.object({ at: timestamp, ok: z.boolean() })).max(50),
 }).superRefine((row, ctx) => {
   if (row.id !== pairHistoryId(row)) ctx.addIssue({ code: "custom", message: "Invalid pair history key." });
   if (row.recent.some((entry, i) => i > 0 && entry.at > row.recent[i - 1].at)) ctx.addIssue({ code: "custom", message: "Pair history must be newest first." });
 });
-export const pairHistoryId = (row: { paytableId: string; coins: number; analysisKey: string; bestLabel: string; secondLabel: string }) =>
-  JSON.stringify([row.paytableId, row.coins, row.analysisKey, row.bestLabel, row.secondLabel]);
+export const pairHistoryId = (row: { paytableId: string; coins: number; analysisKey: string; bestLabel: string; secondLabel: string; kind?: "runner_up" | "confusion" }) =>
+  JSON.stringify([row.paytableId, row.coins, row.analysisKey, row.bestLabel, row.secondLabel, ...(row.kind === "confusion" ? [row.kind] : [])]);
