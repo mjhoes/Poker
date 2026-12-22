@@ -644,12 +644,14 @@ R3 — why one hold beats another:
   with no run in progress. Example and "comes before" line: the engine's `chartLineExample` (the closest lower line in any of
   the line's deals), built on the same `chartPicker` as `chartLineIndex`; `ladderHand` never deals the example. A button that
   takes another's place waits 400 ms (double taps), and an opened lesson puts the focus on its heading, so Enter can't skip it.
+  Closing one hands the focus to Deal hand, so the table ignores Enter and Space repeating on a `data-play-action` button.
+  What the player opened or passed over is kept with the hand on the table, so a hand dealt in another tab ends it.
 - A ladder hand's line shows only after its first answer, from `answered` (`ladderAnswer` clears `pending`, and a climb makes
   another line the newest). The note names the newest line only before the first hand is dealt; after that, just its number.
 - What the terms mean: `chartTerms(labels, familyId)` (engine, `chart-terms.ts`) explains the words those labels' names
   use ("type 1", "inside", "straight penalty"; in Deuces Wild "gaps", "straight patterns", "low-end draw"), each with an
-  example. `components/ChartTerms.tsx` shows them closed until asked for, under the ladder's chart and under the
-  Analyzer's chart line, or shows nothing when none are used. The session note leaves them out: on small phones Deal is
+  example. `components/ChartTerms.tsx` shows them closed until asked for, under the ladder's chart, in its lessons and
+  under the Analyzer's chart line, or shows nothing when none are used. The session note leaves them out: on small phones Deal is
   already below the fold there. The meanings restate `describeHoldUnchecked` in words.
   `packages/engine/tests/chart-terms.test.ts` holds a copy of every text beside a hand-written check of it, and runs the
   checks on every hold of 1 to 4 cards (penalties: on one deal in five). It can't read the words itself: when you change

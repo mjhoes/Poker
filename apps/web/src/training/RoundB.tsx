@@ -140,7 +140,7 @@ export function LadderNote({ session, lesson }: { session: Session; lesson?: Les
     <span>{newest === null ? "You've learned every line of this chart." : `${ladder.streak} of ${LADDER_STREAK} right in a row on this line · ${ladder.step - 1} of ${ladder.lines.length} learned.`}</span>
     {hand && <span className="ladder-hand">{holding ? "This hand's line shows after your answer."
       : ladder.answered ? `This hand: line ${ladder.answered.line + 1} (${ladder.answered.isNew ? "new" : "review"}).` : ""}</span>}
-    {lesson && newest !== null && <button type="button" className="link-button" disabled={!lesson.show} onClick={lesson.show ?? undefined}>{lesson.next ? "Show the lesson" : "Show the lesson again"}</button>}
+    {lesson && newest !== null && <button type="button" className="link-button" disabled={!lesson.show} onClick={lesson.show ?? undefined}>{lesson.due ? "Show the lesson" : "Show the lesson again"}</button>}
   </>;
 }
 

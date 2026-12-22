@@ -29,6 +29,8 @@ Learn a strategy chart top-down, one line at a time, then mixed review.
   pair"). It shows at the start of a ladder and each time a line is unlocked (after that hand's result: "Learn line 2"),
   once; "Show the lesson again" brings it back between hands, and starting over teaches from line 1. A line already in
   progress needs none, and mixed review has none. A lesson isn't a hand: it records no decision and changes no progress.
+  A long line opens cut short, always with the example's hold in it; "Show all 6 holds" gives the rest, and "What the
+  terms mean" is under the button. A lesson that can't be loaded can be passed over, and isn't counted as read.
 - **The example** comes from the engine, never from AI: a deal the ladder can deal for the line, with the closest lower
   line any of its deals has, then the most common such pair of holds. The ladder never deals the example itself.
 - **The hand's line stays hidden** until its first answer ("This hand: line 3 (review)"). The newest line is also only

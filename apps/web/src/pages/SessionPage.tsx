@@ -89,9 +89,11 @@ export function SessionPage({ session, felt, sessions, analysis, analysisError, 
   useEffect(() => {
     if (!session || session.status !== "active") return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
       const target = event.target;
       if (!(target instanceof HTMLElement)) return;
+      // A key still held from an earlier press must not press a play button that has just taken the focus.
+      if (event.repeat && (event.key === "Enter" || event.key === " ") && target.closest("[data-play-action]")) event.preventDefault();
+      if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
       if ((event.key === " " || event.key === "Enter") && warning) { event.preventDefault(); return; }
       if (target.isContentEditable || target.closest("[role='dialog']") || target.closest("input, textarea, select")) return;
       const cardButton = target.closest<HTMLElement>("[data-play-card]");

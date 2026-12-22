@@ -83,10 +83,20 @@ describe("ladder lessons", () => {
         const text = { label: line.label, ...(line.alternatives && { alternatives: [...line.alternatives] }) };
         expect(line.alternatives ?? [line.label]).toContain(hold.label);
         expect(whole ?? words).toBe(chartLineText(text, analysis.familyId));
-        // Shown in full, or cut after a whole hold.
-        const start = chartLineStart(text, analysis.familyId);
-        expect(start === null, where).toBe(!line.alternatives || whole!.length <= 200);
-        if (start) expect(whole!.startsWith(start + ALTERNATIVES_JOIN), where).toBe(true);
+        // A long line is cut between holds, says so where it leaves some out, and always shows the example's hold.
+        const start = chartLineStart(text, analysis.familyId, hold.label);
+        if (!line.alternatives || whole!.length <= 200) expect(start, where).toBeNull();
+        if (start) {
+          const holds = line.alternatives!.map(label => citedLineText({ lineLabel: label, label, familyId: analysis.familyId }).hold);
+          const [first, later, ...rest] = start.replace(/…$/, "").split(", … else "), shown = first.split(ALTERNATIVES_JOIN), last = holds.length - 1;
+          expect(shown, where).toEqual(holds.slice(0, shown.length));
+          expect(rest).toEqual([]);
+          if (later) expect(holds.indexOf(later), where).toBeGreaterThan(shown.length);
+          expect(later ?? (shown.includes(words) ? words : null), where).toBe(words);
+          expect(start.endsWith("…"), where).toBe((later ?? shown.at(-1)) !== holds[last]);
+          expect(shown.length, where).toBeLessThan(holds.length);
+          expect(start.length, where).toBeLessThan(whole!.length);
+        }
         const wild = analysis.familyId === "deuces_wild";
         expectWordsToFit(words, hand, hold, wild);
         // What it beats: a hold in this hand, on the closest lower line the hand has, and really worth less.

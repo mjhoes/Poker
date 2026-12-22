@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import type { ChartLineExample } from "@perfect-draw/engine";
 import type { Session } from "@perfect-draw/shared";
+import { ChartTerms } from "../components/ChartTerms";
 import { Button } from "../components/ui";
 import type { Run } from "../hooks/useActionRunner";
 import { CardFace } from "../table/CardFace";
@@ -30,11 +31,12 @@ export function useLadderLesson(session: Session | undefined, run: Run, busy: bo
   const newest = ladder ? ladderNewest(ladder) : null;
   const between = !!session && session.status === "active" && !(session.state.phase === "holding" && session.state.handId);
   const due = between && !!ladder && lessonDue(ladder) !== null;
-  const key = `${session?.id}:${ladder?.step}`;
-  const [opened, setOpened] = useState<{ key: string; again: boolean } | null>(null);
-  const isOpened = opened?.key === key;
-  const open = between && newest !== null && (due ? isOpened || !session.state.handId : isOpened && opened.again);
-  const view = open ? "lesson" : due ? "next" : "table";
+  // What the player chose lasts until another hand is dealt, also in another tab: then it no longer fits what's on the table.
+  const key = `${session?.id}:${ladder?.step}:${session?.state.handId}`;
+  const [choice, setChoice] = useState<{ key: string; to: "learn" | "again" | "skip" } | null>(null);
+  const chosen = choice?.key === key ? choice.to : null;
+  const open = between && newest !== null && (due ? chosen === "learn" || !session.state.handId && chosen !== "skip" : chosen === "again");
+  const view = open ? "lesson" : due && chosen !== "skip" ? "next" : "table";
   const [settledView, setSettledView] = useState("table");
   const settling = view !== settledView;
   useEffect(() => {
@@ -52,25 +54,28 @@ export function useLadderLesson(session: Session | undefined, run: Run, busy: bo
     }
   }, [open, settling, busy]);
   return {
-    line: newest, open, settling,
+    line: newest, open, settling, due,
     /** The next tap opens the lesson of a line just unlocked, instead of dealing. */
     next: view === "next",
     /** Opens the newest line's lesson, first or again; null while a hand is in play (it would help answer it). */
-    show: between && newest !== null ? () => { if (!settling) setOpened({ key, again: !due }); } : null,
-    done: () => {
+    show: between && newest !== null ? () => { if (!settling) setChoice({ key, to: due ? "learn" : "again" }); } : null,
+    /** Closes the lesson, as read; `seen` false (it couldn't be loaded) goes on to the hands without saving that. */
+    done: (seen: boolean) => {
       if (settling) return;
-      if (due) void run(() => trainingService.lessonRead(session!.id, ladder!.step)); else setOpened(null);
+      if (!due) setChoice(null);
+      else if (seen) void run(() => trainingService.lessonRead(session!.id, ladder!.step));
+      else setChoice({ key, to: "skip" });
     },
   };
 }
 export type LessonControl = ReturnType<typeof useLadderLesson>;
 
-/** The line in the chart's words. A long one opens with its first holds, so the example stays in view on a phone. */
-function Rule({ line, familyId }: { line: LadderChart["lines"][number]; familyId: string }) {
+/** The line in the chart's words. A long one opens cut short, with the example's hold in it, so the example stays in view on a phone. */
+function Rule({ line, familyId, example }: { line: LadderChart["lines"][number]; familyId: string; example?: string }) {
   const [all, setAll] = useState(false);
-  const start = all ? null : chartLineStart(line, familyId);
+  const start = all ? null : chartLineStart(line, familyId, example);
   return <p className="lesson-rule">
-    <strong>{start === null ? chartLineText(line, familyId) : `${start}…`}</strong>
+    <strong>{start === null ? chartLineText(line, familyId) : start}</strong>
     {start !== null && <> <button type="button" className="link-button" onClick={() => setAll(true)}>Show all {line.alternatives!.length} holds</button></>}
   </p>;
 }
@@ -116,11 +121,12 @@ export function LadderLesson({ session, control, busy }: { session: Session; con
     {error ? <div className="play-error" role="alert">Couldn't load this lesson: {error}<br /><button type="button" className="text-button" onClick={retry}>Try again</button></div>
       : !chart ? <p className="lesson-when" role="status">Loading the lesson…</p>
       : <>
-        <Rule key={index} line={chart.lines[index]} familyId={chart.familyId} />
+        <Rule key={index} line={chart.lines[index]} familyId={chart.familyId} example={example?.hold.label} />
         <p className="lesson-when">{whenText(chart.lines[index], index)}</p>
         {example && <Example example={example} index={index} familyId={chart.familyId} />}
       </>}
-    <Button variant="gold" icon="check" disabled={busy || control.settling || (!chart && !error)} onClick={control.done}>Got it</Button>
-    <p className="keyboard-hint">Tab to Got it, then Enter</p>
+    <Button variant="gold" icon="check" disabled={busy || control.settling || (!chart && !error)} onClick={() => control.done(!error)}>{error ? "Go on without it" : "Got it"}</Button>
+    <p className="keyboard-hint">Tab to {error ? "Go on" : "Got it"}, then Enter</p>
+    {chart && <ChartTerms labels={[chart.lines[index].label]} familyId={chart.familyId} />}
   </section>;
 }
