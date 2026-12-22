@@ -722,6 +722,12 @@ R3 — why one hold beats another:
   buttons. Their text is clipped, not removed, so the names stay. The detail line shows only what a custom name leaves
   out (`table/session-title.ts`); the mode eyebrow shows only when paused; the open-sessions rail hides on the session
   screen when that session is the only one open. Below 360 px the pay table tightens its padding so 320 px fits.
+- **No page slides sideways** (`e2e/sideways.spec.ts`: every route with saved data, 320 to 1440 px).
+  - Above 680 px the header is one row, and the links scroll in whatever room the brand and bankroll leave, so there is no
+    width to keep in step with the number of links or the size of the bankroll. All nine fit from about 1180 px. Phones
+    upright keep their own row of links. `AppHeader` scrolls the current page's link, or one reached with Tab, into view.
+  - A box that scrolls sideways needs `position: relative` if it holds `.visually-hidden` text (`.table-scroll`):
+    otherwise that text isn't clipped with the rest and widens the page.
 - **Tests:** `e2e/iphone.spec.ts` (iPhone 13 size, touch and user agent in Chromium, with a stubbed share sheet).
 
 ## Performance notes

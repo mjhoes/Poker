@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import type { Session } from "@perfect-draw/shared";
 import { Badge } from "./ui";
 import { creditLabel, sessionModeName, money } from "./UiHelpers";
@@ -16,16 +17,32 @@ const NAV: { route: Route; label: string }[] = [
   { route: "/settings", label: "Settings" },
 ];
 
+/** Where the links scroll, centers one that's cut off or out of sight; one in full view stays put. */
+function showLink(nav: Element, link: Element) {
+  const room = nav.getBoundingClientRect(), at = link.getBoundingClientRect();
+  if (at.left < room.left || at.right > room.right) nav.scrollLeft += (at.left + at.right - room.left - room.right) / 2;
+}
+
 export function AppHeader({ route, openSessions, activeSessionId, shownSessionId, onSelectSession, bankrollCents }: {
   route: Route; openSessions: Session[]; activeSessionId: string | null; onSelectSession: (id: string) => void;
   /** The session the session screen is showing, if any: with only that one open, the rail repeats its title on phones. */
   shownSessionId?: string;
   /** Total across wallets; null before the first wallet exists. */ bankrollCents: number | null;
 }) {
+  const nav = useRef<HTMLElement>(null);
+  // The current page's link comes into view after a page change, and when the room for it or its text changes size.
+  useEffect(() => {
+    const box = nav.current, link = box?.querySelector(".active");
+    if (!box || !link) return;
+    const observer = new ResizeObserver(() => showLink(box, link));
+    observer.observe(box); observer.observe(link);
+    return () => observer.disconnect();
+  }, [route]);
   return <header className="app-header">
     <div className="header-inner">
       <a className="brand" href="#/" aria-label="Perfect Draw home"><img className="brand-mark" src="/icon.svg" alt="" width="34" height="34" /><span className="brand-name">PERFECT DRAW</span></a>
-      <nav className="nav-links" aria-label="Main navigation">
+      {/* Browsers leave a half-hidden link half hidden on Tab. Not for a press: moving the link under it would lose the click. */}
+      <nav ref={nav} className="nav-links" aria-label="Main navigation" onFocus={event => { if (event.target.matches(":focus-visible")) showLink(event.currentTarget, event.target); }}>
         {NAV.map(item => <a key={item.route} className={`nav-link ${route === item.route ? "active" : ""}`} href={`#${item.route}`}>{item.label}</a>)}
       </nav>
       {bankrollCents !== null && <a className="bankroll-chip" href="#/wallets" aria-label={`Bankroll ${money(bankrollCents)}. Open wallets.`}>
