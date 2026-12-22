@@ -88,7 +88,7 @@ export function AiSettingsPanel() {
 
     <label className="ai-check">
       <input type="checkbox" checked={settings.rememberKeys} onChange={event => void aiService.setRemember(event.target.checked)} />
-      <span><strong>Remember keys on this device</strong> Off: keys are forgotten when you close the app.</span>
+      <span><strong>Remember keys on this device</strong> Off: keys are forgotten when you close or update the app.</span>
     </label>
     {settings.rememberKeys && <div className="warning-card">Stored unencrypted in this browser. Anyone with access to this device or browser profile can read it.</div>}
 

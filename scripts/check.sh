@@ -24,6 +24,7 @@ step "precompute check" pnpm -s precompute:check
 step "typecheck" pnpm -s typecheck
 step "unit tests" pnpm -s test
 step "web build" pnpm -s --filter @perfect-draw/web build
+step "update safety of the build" node scripts/check-updates.mjs
 
 if [ ${#failed[@]} -gt 0 ]; then
   echo "check.sh: failed: ${failed[*]}"

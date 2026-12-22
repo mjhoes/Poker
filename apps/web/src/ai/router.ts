@@ -4,12 +4,17 @@ import { costFor, modelFor } from "./models";
 import { aiService, usageService, useAiStore } from "./store";
 import { AiError } from "./types";
 import type { LLMProvider } from "./types";
+import { loadPart } from "../updates";
 
 /** Providers are loaded on first use, so the SDKs never weigh on app start. Tests swap in fakes. */
 type ProviderFactory = (provider: AiProvider, apiKey: string) => Promise<LLMProvider>;
-const defaultFactory: ProviderFactory = async (provider, apiKey) => provider === "anthropic"
-  ? (await import("./anthropic")).createAnthropicProvider(apiKey)
-  : (await import("./openai")).createOpenAIProvider(apiKey);
+const defaultFactory: ProviderFactory = async (provider, apiKey) => {
+  // Updating reloads the page, and a key that isn't remembered lasts only as long as the page.
+  const note = useAiStore.getState().settings?.rememberKeys ? "" : "You'll need to enter your API key again, because it isn't remembered on this device.";
+  return provider === "anthropic"
+    ? (await loadPart("This AI feature", () => import("./anthropic"), note)).createAnthropicProvider(apiKey)
+    : (await loadPart("This AI feature", () => import("./openai"), note)).createOpenAIProvider(apiKey);
+};
 let factory = defaultFactory;
 export function setProviderFactory(next: ProviderFactory | null) { factory = next ?? defaultFactory; }
 export function getProvider(provider: AiProvider) {
