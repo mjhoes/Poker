@@ -1,7 +1,7 @@
 import { getGameFamily } from "@perfect-draw/engine";
 import type { GameFamilyId } from "@perfect-draw/engine";
 import { handRankName } from "../components/UiHelpers";
-import { betShare } from "../components/ui/BetShare";
+import { betShare, comparedUnit } from "../components/ui/BetShare";
 
 /*
  * Why one hold beats another, from numbers the engine already computed: for each hold, the count of every final hand
@@ -66,15 +66,17 @@ export function comparisonSummary(comparison: HoldComparison, names: { a: string
   const { a, b } = comparison;
   if (Math.abs(comparison.delta) < 1e-9) return `${names.a} and ${names.b} are worth exactly the same: ${betShare(a.ev, coins, { long: true })}.`;
   const [stronger, weaker, strongName, weakName] = comparison.delta > 0 ? [a, b, names.a, names.b] : [b, a, names.b, names.a];
-  const sign = comparison.delta > 0 ? 1 : -1;
+  const sign = comparison.delta > 0 ? 1 : -1, unit = comparedUnit([a.ev, b.ev], coins);
+  // Said as the verdict says it, unless that would be a percentage beside parts given in bets.
+  const alone = betShare(Math.abs(comparison.delta), coins, { long: true }), more = unit.inBets && !alone.includes("×") ? betShare(Math.abs(comparison.delta), coins, { ...unit, long: true }) : alone;
   const gains = comparison.rows.filter(row => sign * row.delta > SHOWN_SHARE * coins).sort((x, y) => sign * y.delta - sign * x.delta).slice(0, 2);
   const describe = (row: ComparisonRow, index: number) => {
     const own = sign > 0 ? row.a : row.b;
     const rare = own.count > 0 && stronger.drawCount / own.count >= 20;
     // Rare hands get their odds spelled out: that is where "small chance, big pay" shows.
-    return `${row.name} (${rare || index === 0 ? `${oneIn(own.count, stronger.drawCount)} draws, ` : ""}${betShare(Math.abs(row.delta), coins, { signed: true })})`;
+    return `${row.name} (${rare || index === 0 ? `${oneIn(own.count, stronger.drawCount)} draws, ` : ""}${betShare(Math.abs(row.delta), coins, { ...unit, signed: true })})`;
   };
-  const value = `${strongName.toLowerCase().startsWith("the ") && weaker.winProbability > stronger.winProbability + 0.005 ? strongName.replace(/^The /, "the ") : strongName} is worth more by ${betShare(Math.abs(comparison.delta), coins, { long: true })}`;
+  const value = `${strongName.toLowerCase().startsWith("the ") && weaker.winProbability > stronger.winProbability + 0.005 ? strongName.replace(/^The /, "the ") : strongName} is worth more by ${more}`;
   const source = gains.length ? `, mostly from ${gains.map(describe).join(" and ")}` : "";
   const opening = weaker.winProbability > stronger.winProbability + 0.005
     ? `${weakName} wins more often (${pct(weaker.winProbability)} of draws vs ${pct(stronger.winProbability)}), but ${value}`

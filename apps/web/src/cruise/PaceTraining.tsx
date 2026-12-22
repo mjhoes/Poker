@@ -9,6 +9,7 @@ import { betCents } from "./economics";
 import type { Program } from "./economics";
 import { ACCURACY_CHOICES, bestPace, MIN_BAND_HANDS, mistakeCostPerPointCents, neededPace } from "./pace";
 import type { PaceBand } from "./pace";
+import { mistakeShare } from "./PaceMeter";
 
 const number = (value: number, digits = 0) => value.toLocaleString(undefined, { maximumFractionDigits: digits, minimumFractionDigits: digits });
 const hoursText = (hours: number) => !Number.isFinite(hours) ? "—" : hours < 10 ? `${number(hours, 1)} h` : `${number(hours)} h`;
@@ -50,7 +51,7 @@ export function PacePanel({ bands, withheld, program, need, accuracyPct, onAccur
       <p className="pace-summary">
         {best ? <>Your best pace keeping {accuracyLabel(accuracyPct)}: <strong>about {number(best.meanHandsPerHour ?? 0)} hands/hr</strong>.</>
           : <>None of your speeds keeps {accuracyLabel(accuracyPct)} over {MIN_BAND_HANDS}+ hands yet.</>}
-        {compare && compare.errorCostPct !== null && <> At about {number(compare.meanHandsPerHour ?? 0)} hands/hr your mistakes cost {number(compare.errorCostPct, 2)}% of return, adding {money(mistakeCostPerPointCents(program.dollarsPerPoint, compare.errorCostPct - (best!.errorCostPct ?? 0)))} a point{hoursSaved !== null && hoursSaved > 0 ? `, but save ${hoursText(hoursSaved)} on this trip` : ""}.</>}
+        {compare && compare.errorCostPct !== null && <> At about {number(compare.meanHandsPerHour ?? 0)} hands/hr your mistakes cost {mistakeShare(compare.errorCostPct)}, adding {money(mistakeCostPerPointCents(program.dollarsPerPoint, compare.errorCostPct - (best!.errorCostPct ?? 0)))} a point{hoursSaved !== null && hoursSaved > 0 ? `, but save ${hoursText(hoursSaved)} on this trip` : ""}.</>}
       </p>
       <div className="table-scroll"><table className="ledger pace-table">
         <thead><tr><th>Hands/hr</th><th>Hands</th><th>EV kept</th><th>Mistakes cost</th><th>Per point</th>{need && <th>Hours to target</th>}</tr></thead>
@@ -61,7 +62,7 @@ export function PacePanel({ bands, withheld, program, need, accuracyPct, onAccur
             <td>{bandLabel(band)}{band === best && <> <Badge tone="success">Best</Badge></>}</td>
             <td>{number(band.hands)}{band.hands < MIN_BAND_HANDS && <small className="cell-note">few hands</small>}</td>
             <td className={meets ? "positive" : "negative"}>{band.evKeptPct === null ? "—" : `${number(band.evKeptPct, 2)}%`}</td>
-            <td>{band.errorCostPct === null ? "—" : `${number(band.errorCostPct, 2)}% of return`}</td>
+            <td>{band.errorCostPct === null ? "—" : mistakeShare(band.errorCostPct)}</td>
             <td>{band.errorCostPct === null ? "—" : money(mistakeCostPerPointCents(program.dollarsPerPoint, band.errorCostPct))}</td>
             {need && <td>{hours === null ? "—" : hoursText(hours)}</td>}
           </tr>;
@@ -116,7 +117,7 @@ export function PaceDialog({ machines, wallets, program, need, tripId, accuracyP
         : `No trip pace to aim for, so this starts at ${number(fallbackPace)} hands/hr.`}</p>
       <p className="field-label">Accuracy bar (EV kept)</p>
       <ChoiceChips label="Accuracy bar" value={accuracy} onChange={setAccuracy} choices={ACCURACY_CHOICES.map(value => ({ value: String(value), label: accuracyLabel(value) }))} />
-      <p className="form-hint">99.9% is a sensible bar: mistakes then cost about 0.1% of return.</p>
+      <p className="form-hint">99.9% is a sensible bar: mistakes then cost about 0.1% of your bets.</p>
       <p className="field-label">Mistakes</p>
       <ChoiceChips label="Mistake feedback" value={feedback} onChange={setFeedback} choices={FEEDBACK_CHOICES.map(choice => ({ value: choice.value, label: choice.label }))} />
       <p className="form-hint">{FEEDBACK_CHOICES.find(choice => choice.value === feedback)?.note}</p>

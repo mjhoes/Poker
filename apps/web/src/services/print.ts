@@ -32,7 +32,7 @@ export const withoutDeuceCount = (text: string) =>
 export function printHeuristic(card: HeuristicCard, familyId: string): PrintHeuristic {
   const exact = card.aiModel ? Object.values(ruleWords(card.ruleAst as unknown as RuleAST, familyId)).flat().join(" ") : "";
   const cost = [
-    `Costs ${percent(card.costPct)} of return if followed${card.exceptions.length ? ` (${percent(card.costWithoutExceptionsPct)} without the exceptions)` : ""}`,
+    `Costs ${percent(card.costPct)} of your bets if followed${card.exceptions.length ? ` (${percent(card.costWithoutExceptionsPct)} without the exceptions)` : ""}`,
     `decides ${(card.appliesFreq * 1000).toFixed(1)} of every 1,000 deals`, `right on ${(card.rightFreq * 100).toFixed(1)}% of them`,
   ].join(" · ");
   return { rule: card.ruleText, exceptions: card.exceptions, mnemonic: card.mnemonic, cost: exact ? `${cost}. The engine's rule: ${exact}` : `${cost}.` };
@@ -58,7 +58,7 @@ export function printContent(input: { title: string; chart: LadderChart; coins: 
     walletNote: grouped ? "Hold the first match from the top. With “else”, the first one your hand has." : "Hold the first match from the top.",
     sections,
     heuristics: input.cards.map(card => printHeuristic(card, chart.familyId)),
-    heuristicsNote: `Scored at ${input.coins} ${input.coins === 1 ? "coin" : "coins"} on this pay table over every deal. Cost is the share of return you give up by following a card instead of perfect play.`,
+    heuristicsNote: `Scored at ${input.coins} ${input.coins === 1 ? "coin" : "coins"} on this pay table over every deal. Cost is the share of your bets you give up by following a card instead of perfect play.`,
     footer: `Perfect Draw · ${input.date.toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" })} · Check a casino's house rules before using a strategy card at the table.`,
   };
 }

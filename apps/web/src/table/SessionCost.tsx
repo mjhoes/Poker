@@ -50,13 +50,13 @@ function useGradedBets(session: Session): number | null {
  * What a session's mistakes cost: their share of everything bet on its hands, and dollars. `share` is null when the
  * bets aren't known (a drill whose hands were archived), so the dollars stand alone rather than beside a guess.
  */
-export function useSessionCost(session: Session): { share: string | null; dollars: string } {
-  const bets = useGradedBets(session), { evLost } = session.summary;
-  return { share: evLost === 0 ? betShare(0, 1) : bets === null ? null : betShare(evLost, bets), dollars: dollarsFor(evLost, session.machineSnapshot.denominationCents) };
+export function useSessionCost(session: Session, long = false): { share: string | null; dollars: string } {
+  const bets = useGradedBets(session), { evLost } = session.summary, format = { long: long && "bets" as const };
+  return { share: evLost === 0 ? betShare(0, 1, format) : bets === null ? null : betShare(evLost, bets, format), dollars: dollarsFor(evLost, session.machineSnapshot.denominationCents) };
 }
-/** "3.9% ($2.47)", or "$2.47" alone. */
-export function SessionCost({ session, of = "" }: { session: Session; /** Follows the share: " of your bets". */ of?: string }) {
-  const { share, dollars } = useSessionCost(session);
+/** "3.9% ($2.47)", with "of your bets" when `long`, or "$2.47" alone. */
+export function SessionCost({ session, long = false }: { session: Session; long?: boolean }) {
+  const { share, dollars } = useSessionCost(session, long);
   if (share === null) return <span className="coin-amount">{dollars}</span>;
-  return <span className="coin-amount"><span className="coin-amount-credits">{share}{share.endsWith("%") ? of : of && " your bets"}</span>{" "}<span className="coin-amount-dollars">({dollars})</span></span>;
+  return <span className="coin-amount"><span className="coin-amount-credits">{share}</span>{" "}<span className="coin-amount-dollars">({dollars})</span></span>;
 }

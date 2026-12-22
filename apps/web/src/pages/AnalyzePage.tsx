@@ -12,7 +12,7 @@ import type { HandReply } from "../photo/hand-photo";
 import type { PreparedImage } from "../photo/image";
 import { announceSave } from "../dialogs/PayTableDialogs";
 import { signal } from "../diagnostics";
-import { betShare, dollarsFor, shareDigits } from "../components/ui";
+import { betShare, dollarsFor, rankedShares } from "../components/ui";
 import { errorMessage } from "../hooks/useActionRunner";
 import { useAllPaytables } from "../paytables/catalog";
 import { preferencesService } from "../services/preferences";
@@ -158,7 +158,7 @@ export function AnalyzePage({ search, replaceSearch, machines, sessions, activeS
   const heldText = (mask: number) => maskIndexes(mask).map(index => shortCard(cards[index])).join(" ") || "Draw five";
   const value = (amount: number) => <>{betShare(amount, coins, { long: true })}{denomination !== null && <span className="analyzer-dollars"> ({dollarsFor(amount, denomination)})</span>}</>;
   // From every hold, so "Show all" doesn't change the rows already shown.
-  const digits = ranked ? shareDigits(ranked.rows.map(row => row.ev), coins) : 1;
+  const format = rankedShares(ranked?.rows.map(row => row.ev) ?? [], coins);
   const groups = useMemo(() => {
     const byFamily = new Map<string, typeof targets>();
     for (const item of targets.filter(item => item.kind === "table")) byFamily.set(item.familyId, [...(byFamily.get(item.familyId) ?? []), item]);
@@ -270,14 +270,14 @@ export function AnalyzePage({ search, replaceSearch, machines, sessions, activeS
                 </span>
                 <span className="hold-name">{heldName(row.label, row.mask, analysis.familyId)}
                   {row.best && <span className="hold-badge">Best</span>}{held === row.mask && <span className="hold-badge is-mine">Yours</span>}</span>
-                <span className="hold-ev">{betShare(row.ev, coins, { digits })}</span>
-                <span className="hold-behind">{row.best ? "—" : betShare(-row.behind, coins, { digits })}</span>
+                <span className="hold-ev">{betShare(row.ev, coins, format)}</span>
+                <span className="hold-behind">{row.best ? "—" : betShare(-row.behind, coins, format)}</span>
               </button>
             </li>)}
           </ol>
           {ranked.rows.length > SHOWN_HOLDS && <button type="button" className="link-button analyzer-show-all" onClick={() => setShowAll(!showAll)}>
             {showAll ? `Show the top ${SHOWN_HOLDS}` : `Show all ${ranked.rows.length} holds`}</button>}
-          <p className="analyzer-note">What each hold is worth, as a percentage of your bet of {coins} coin{coins === 1 ? "" : "s"}{denomination !== null ? `, with dollars at ${target?.name}'s denomination` : ""}. 100% is your bet back. Select a hold to see why the best hold beats it.</p>
+          <p className="analyzer-note">What each hold is worth, as a share of your bet of {coins} coin{coins === 1 ? "" : "s"}{denomination !== null ? `, with dollars at ${target?.name}'s denomination` : ""}. {format.inBets ? "1×" : "100%"} is your bet back. Select a hold to see why the best hold beats it.</p>
 
           {compared !== null && <div className="analyzer-why">
             <h3>{compared === best.mask ? "Best hold" : `Why the best hold beats ${held === compared ? "what you held" : heldText(compared)}`}</h3>

@@ -147,7 +147,7 @@ export function StatsPage({ machines, decisionCount, onTrainStarted, onGoMachine
    * Costs are shares of the bets they were made on; the report has them in credits (per line at this bet). Costs over
    * all hands show the three decimals the returns have: the optimal return less this cost is the return on those hands.
    */
-  const dollars = (credits: number, per = "") => dollarDenomination ? ` (${dollarsFor(credits, dollarDenomination)}${per})` : "";
+  const dollars = (credits: number, per = "") => dollarDenomination ? ` (${dollarsFor(credits, dollarDenomination)} per line${per})` : "";
   const bet = report?.coins ?? coinValue;
   const overall = (creditsPerHand: number) => betShare(creditsPerHand, bet, { digits: 3 });
   const mistakeCost = (credits: number) => `${betShare(credits, bet)}${dollars(credits)}`;
@@ -199,9 +199,9 @@ export function StatsPage({ machines, decisionCount, onTrainStarted, onGoMachine
       </div>}
 
       <section className="stats-overview" aria-label="Overall decision statistics">
-        <Metric emphasis label="Primary decisions" value={count(report.n)} note={`${count(report.errors)} mistakes${dollarDenomination ? ` · ${dollarsFor(report.evLostTotal, dollarDenomination)} cost in all` : ""}`} />
+        <Metric emphasis label="Primary decisions" value={count(report.n)} note={`${count(report.errors)} mistakes${dollarDenomination ? ` · ${dollarsFor(report.evLostTotal, dollarDenomination)} per line in all` : ""}`} />
         <Metric label="Accuracy" value={report.accuracyPct === null ? "—" : percent(report.accuracyPct)} note={`Unweighted actual decisions · n_eff ${report.weightedN.toFixed(1)} for recency estimates`} />
-        <Metric label="Cost of mistakes" value={report.evLostPer1000 === null ? "—" : overall(report.evLostPer1000 / 1000)} note={`Of all you bet: it comes straight off your return${report.evLostPer1000 !== null && dollarDenomination ? ` · ${dollarsFor(report.evLostPer1000, dollarDenomination)} per 1,000 hands` : ""}`} />
+        <Metric label="Cost of mistakes" value={report.evLostPer1000 === null ? "—" : overall(report.evLostPer1000 / 1000)} note={`Of all you bet: it comes straight off your return${report.evLostPer1000 !== null && dollarDenomination ? ` · ${dollarsFor(report.evLostPer1000, dollarDenomination)} per line per 1,000 hands` : ""}`} />
         <Metric label="Optimal return" value={percent(report.optimalReturnPct)} note="Engine reference · this exact paytable and coin count" />
       </section>
 
@@ -286,7 +286,7 @@ export function StatsPage({ machines, decisionCount, onTrainStarted, onGoMachine
       <details className="panel panel-pad stats-methodology">
         <summary>How to read these estimates</summary>
         <div className="stats-method-content">
-          <p>Overall accuracy, decision count, errors, and the cost of mistakes are unweighted primary decisions. Corrections are excluded and listed above. Costs are the engine's, divided by what was bet: 1% is one cent of every dollar. The optimal return less the cost of mistakes is what those decisions would return.</p>
+          <p>Overall accuracy, decision count, errors, and the cost of mistakes are unweighted primary decisions. Corrections are excluded and listed above. Costs are the engine's, divided by what was bet: 1% is one cent of every dollar. Dollars are for one line: a multi-line hand is one decision, and archived history doesn't keep how many lines were played. The optimal return less the cost of mistakes is what those decisions would return.</p>
           <p>Recency-weighted measures use a {report.halfLifeDays}-day half-life. Category posterior error uses Beta(1,1); the confidence factor is effective sample size divided by effective sample size plus {report.confidencePrior}. Weakness is posterior error probability × average mistake cost × real-play category frequency × confidence factor.</p>
           <p>As-drilled return uses recency-weighted sampled cost normalized to one line. Real-play weighting uses canonical optimal-category frequencies with suit multiplicities. A covered-return ceiling is optimistic and incomplete, not a full-game forecast or statistical confidence bound. Costs for unseen categories remain unknown.</p>
           <p>Once observed categories cover at least {(report.estimateMinCoverage * 100).toFixed(0)}% of real-play frequency, the separately labeled ESTIMATE fills the remaining frequency with pooled recency-weighted loss per observed decision. Its filled share is shown beside the number. The complete-coverage field and covered-return ceiling keep their original meanings.</p>

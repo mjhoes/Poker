@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { analyzeHandFast, computeStatistics, parseHand, standardVariant } from "@perfect-draw/engine";
 import { getLibraryPayTable, PAY_TABLE_LIBRARY } from "@perfect-draw/paytables";
-import { betShare, shareDigits } from "../src/components/ui/BetShare";
+import { betShare, comparedUnit, rankedShares } from "../src/components/ui/BetShare";
 import { dollarsFor } from "../src/components/ui/CoinAmount";
 
 describe("costs and hold values are a share of the bet", () => {
@@ -52,8 +52,21 @@ describe("costs and hold values are a share of the bet", () => {
     expect([12.34, 1.234, 0.5, 0.0123, 0.00123, 0.00001].map(fine)).toEqual(["12.3%", "1.2%", "0.50%", "0.012%", "0.0012%", "<0.0001%"]);
   });
   it("gives a ranked list a second decimal only when different holds would read the same", () => {
-    expect(shareDigits([4.07, 3.33, 3.33, 2.38], 5)).toBe(1);
-    expect(shareDigits([4.07, 1.802, 1.8, 1.8], 5)).toBe(2); // 36.04% and 36.00%
+    expect(rankedShares([4.07, 3.33, 3.33, 2.38], 5)).toEqual({ inBets: false, digits: 1 });
+    expect(rankedShares([4.07, 1.802, 1.8, 1.8], 5)).toEqual({ inBets: false, digits: 2 }); // 36.04% and 36.00%
+  });
+  it("gives a list or a comparison one unit: all in bets when the best is 1,000% or more", () => {
+    const evs = [4000, 12.555, 12.55, 2.35, 0.0001], format = rankedShares(evs, 5);
+    expect(evs.map(ev => betShare(ev, 5, format))).toEqual(["800.000×", "2.511×", "2.510×", "0.470×", "<0.001×"]);
+    expect(betShare(12.555 - 4000, 5, format)).toBe("−797.489×");
+    const plain = rankedShares([4000, 12.555, 2.35], 5);
+    expect([4000, 12.555, 2.35].map(ev => betShare(ev, 5, plain))).toEqual(["800.0×", "2.5×", "0.5×"]);
+    // Up to 999.9% as shown it stays a percentage.
+    expect(rankedShares([49.99, 5], 5).inBets).toBe(false);
+    expect(rankedShares([49.999, 5], 5).inBets).toBe(true);
+    const parts = comparedUnit([97.234, 12.555], 5);
+    expect([97.234, 0.5, 0.0004, 0].map(ev => betShare(ev, 5, { ...parts, signed: true }))).toEqual(["+19.45×", "+0.10×", "+<0.01×", "0×"]);
+    expect(comparedUnit([4.068, 3.335], 5)).toEqual({});
   });
 });
 

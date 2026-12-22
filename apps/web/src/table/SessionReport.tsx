@@ -96,7 +96,7 @@ export function SessionReport({ session, machine, notes, busy, onDrill, onPlayAg
     <p className="report-headline">
       <span>{plural(summary.hands, "hand")}</span>
       <span>{missCount(summary.errors)}{summary.hands ? ` (${errorRate})` : ""}</span>
-      <span>Mistakes cost <SessionCost session={session} of=" of your bets" /></span>
+      <span>Mistakes cost <SessionCost session={session} long /></span>
       {freePlay && summary.hands > 0 && <span className={summary.netCents < 0 ? "negative" : "positive"}>Net {money(summary.netCents)}</span>}
     </p>
     {notes}

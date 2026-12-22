@@ -7,7 +7,7 @@ import { pairNames } from "../table/hold-names";
 import { familyName } from "../components/UiHelpers";
 import { betShare } from "../components/ui/BetShare";
 import { findingText } from "../components/StatsContext";
-import { checkNumbers, factNumbers } from "./explain-facts";
+import { figureProblem } from "./explain-facts";
 import { estimateCallCost, modelFor, modelInfo } from "./models";
 import { runTask } from "./router";
 
@@ -22,7 +22,6 @@ export const inCredits = (report: { promptVersion: number }) => report.promptVer
 export type CoachReport = Records["coachReports"];
 export type CoachScope = CoachReport["scope"];
 
-const pct = (value: number | null, digits = 1) => value === null ? null : Number(value.toFixed(digits));
 const fixed = (value: number, digits: number) => Number(value.toFixed(digits));
 
 /** The facts the coach is given: the scope, the overall figures, weaknesses, confusions, the recent trend and context. */
@@ -31,27 +30,29 @@ export function coachFacts(report: StatsReportView, scope: { payTable: string; s
   // Written as the Statistics page shows them.
   const overall = (creditsPerHand: number) => betShare(creditsPerHand, report.coins, { digits: 3 });
   const observed = report.categories.filter(category => category.n > 0);
+  // Percentages carry their sign, so the unit check can tell them from counts.
+  const percent = (value: number | null, digits = 1) => value === null ? null : `${fixed(value, digits)}%`;
   return {
     game: familyName(report.familyId), payTable: scope.payTable, scope: scope.summary, coinsBet: report.coins,
-    firstAnswers: report.n, mistakes: report.errors, accuracyPct: pct(report.accuracyPct),
+    firstAnswers: report.n, mistakes: report.errors, accuracy: percent(report.accuracyPct),
     costOfMistakes: report.evLostPer1000 === null ? null : overall(report.evLostPer1000 / 1000),
-    optimalReturnPct: pct(report.optimalReturnPct, 3), returnAsPlayedPct: pct(report.asDrilledReturnPct, 3),
+    optimalReturn: percent(report.optimalReturnPct, 3), returnAsPlayed: percent(report.asDrilledReturnPct, 3),
     // Observed counts and their plain share, not the ranking's recency-weighted estimate (which pulls few hands toward
     // 50%: one right answer would read 33.3%), so the coach can't state an estimate as a record.
     biggestWeaknesses: observed.slice(0, 5).map(category => ({
       hand: name(category.label), decisions: category.n, mistakes: category.errors,
-      mistakesPctOfDecisions: fixed(category.errors / category.n * 100, 1), avgCostPerMistake: betShare(category.avgEvLoss, report.coins),
+      mistakeShareOfDecisions: percent(category.errors / category.n * 100), avgCostPerMistake: betShare(category.avgEvLoss, report.coins),
     })),
     costliestConfusions: report.confusion.filter(row => row.errors > 0).sort((a, b) => b.evLostTotal - a.evLostTotal).slice(0, 3).map(row => {
       const names = pairNames(row, report.familyId);
       return { bestHold: names.best, youHeld: names.chosen, times: row.errors, costOfAllBets: overall(row.evLostTotal / report.n) };
     }),
-    recentDays: report.trend.slice(-7).map(day => ({ day: new Date(day.at).toISOString().slice(0, 10), decisions: day.n, accuracyPct: fixed(day.accuracyPct, 1) })),
+    recentDays: report.trend.slice(-7).map(day => ({ day: new Date(day.at).toISOString().slice(0, 10), decisions: day.n, accuracy: percent(day.accuracyPct) })),
     whenMistakesHappen: report.context.n < report.context.minHands
       ? `Not enough recent hands to check (${report.context.n} of ${report.context.minHands}).`
       : report.context.findings.length ? report.context.findings.map(findingText)
         : "Checked decision time, hand in the session, pay table changes, the previous hand and the previous draw: nothing stands out beyond what the hands explain.",
-    units: "Costs are percentages of the bet: costOfMistakes and costOfAllBets of everything bet on these hands, avgCostPerMistake of one hand's bet. accuracyPct and mistakesPctOfDecisions are observed shares of first answers (mistakes ÷ decisions). biggestWeaknesses are listed in the app's weakness order (estimated cost per real hand), most costly first.",
+    units: "Costs are percentages of the bet: costOfMistakes and costOfAllBets of everything bet on these hands, avgCostPerMistake of one hand's bet. accuracy and mistakeShareOfDecisions are observed shares of first answers (mistakes ÷ decisions). biggestWeaknesses are listed in the app's weakness order (estimated cost per real hand), most costly first.",
     appFeatures: "Train page: today's review, Weakness Trainer, Close Calls, Strategy Ladder, Pay Table Switcher. Heuristics page: personal rule cards from your mistakes, and a printable strategy PDF. Statistics: Train this, for a focused Rapid Drill.",
   };
 }
@@ -59,7 +60,7 @@ export type CoachFacts = ReturnType<typeof coachFacts>;
 
 export const COACH_SYSTEM = [
   "You are a video poker coach writing a short report for one player from their own statistics.",
-  "Use only the DATA. Every number you write must appear in the DATA exactly, in the same units: don't calculate, round differently, compare with arithmetic or invent figures. Costs are percentages of the bet, never credits or dollars.",
+  "Use only the DATA. Every number you write must appear in the DATA exactly, in the same units: don't calculate, round differently, compare with arithmetic or invent figures. Costs are percentages of the bet, never coins, credits, dollars or multiples of the bet.",
   "Mention a situation from whenMistakesHappen only as the DATA states it; if nothing stands out, you may say so.",
   "Reply with JSON: {\"headline\": one sentence, \"wins\": 0-3 short sentences on what is going well, \"focus\": 1-3 short sentences on the costliest things to fix, \"plan\": 1-4 concrete next steps that use the appFeatures}.",
   "Plain, encouraging, specific. No gambling advice beyond playing the strategy correctly.",
@@ -76,9 +77,8 @@ export function coachProblem(reply: Reply, facts: CoachFacts): string | null {
   if (reply.plan.length < 1 || reply.plan.length > 4) return "Give 1 to 4 plan steps.";
   if ([...reply.wins, ...reply.focus, ...reply.plan].some(text => !text.trim() || text.length > 400)) return "Each item must be one or two sentences under 400 characters.";
   const text = [reply.headline, ...reply.wins, ...reply.focus, ...reply.plan].join(" ");
-  if (/\d[\s-]*credits?\b/i.test(text)) return "Write costs as the DATA does, as percentages of the bet: no credits.";
-  const bad = checkNumbers(text, factNumbers(facts));
-  return bad.length ? `Numbers not in the DATA: ${bad.join(", ")}. Use only numbers that appear in the DATA.` : null;
+  const problem = figureProblem(text, facts);
+  return problem && `${problem}. Use only numbers that appear in the DATA, in its units.`;
 }
 
 const TYPICAL_OUTPUT_TOKENS = 1400;

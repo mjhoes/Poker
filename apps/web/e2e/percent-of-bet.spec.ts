@@ -6,13 +6,13 @@ import { chooseMask, createPlayTable, readPlayState } from "./play-helpers";
 // 7♣ 7♦ K♠ 4♥ 2♣ on 8/5 Jacks or Better: at 5 coins the pair is worth 4.068 credits, and keeping the king too costs 0.733.
 const HAND = "7c 7d Ks 4h 2c", PAIR = 0b00011, KICKER = 0b00111;
 const packagePath = (name: string) => `/@fs${fileURLToPath(new URL(`../../../packages/${name}/src/index.ts`, import.meta.url))}`;
-const PACKAGES = { engine: packagePath("engine"), paytables: packagePath("paytables") };
+const PACKAGES = { engine: packagePath("engine"), paytables: packagePath("paytables"), shared: packagePath("shared") };
 const deal = (page: Page) => page.getByRole("button", { name: "Deal hand", exact: true });
 
-/** A Free Play session on 8/5 Jacks or Better at $1. */
-async function startTable(page: Page, lines: 1 | 10) {
+/** A Free Play session on 8/5 Jacks or Better at $1, timed when `pace`. */
+async function startTable(page: Page, lines: 1 | 10, pace = false) {
   await createPlayTable(page, { mode: "drill" });
-  await page.evaluate(async ({ paytables, lines }) => {
+  await page.evaluate(async ({ paytables, lines, pace }) => {
     const { getLibraryPayTable } = await import(paytables) as typeof import("@perfect-draw/paytables");
     const { db } = await import("/src/data/db.ts" as string) as typeof import("../src/data/db");
     const { machineService } = await import("/src/services/machines.ts" as string) as typeof import("../src/services/machines");
@@ -21,8 +21,8 @@ async function startTable(page: Page, lines: 1 | 10) {
     for (const row of await db.records("sessions").toArray()) await sessionService.close(row.id);
     const wallet = await walletService.create({ name: "Dollars", initialCents: 100_000 });
     const machine = await machineService.save({ name: "Dollar 8/5", paytableId: getLibraryPayTable("jacks-or-better-8-5").id, defaultWalletId: wallet.id, denominationCents: 100, coins: 5, lines });
-    await sessionService.start({ machineId: machine.id, mode: "free_play" });
-  }, { ...PACKAGES, lines });
+    await sessionService.start({ machineId: machine.id, mode: "free_play", ...pace ? { pace: { targetHandsPerHour: 600, accuracyPct: 99.9 } } : {} });
+  }, { ...PACKAGES, lines, pace });
   await expect(page.getByRole("region", { name: "Dollar 8/5" }).or(page.getByText("Dollar 8/5").first())).toBeVisible();
 }
 /** Deals, then puts the known hand in the saved session (a real deal is random) and reopens the page on it. */
@@ -63,7 +63,7 @@ async function fits(page: Page, clips: string[] = []) {
 
 test("one mistake reads the same, as a percentage of the bet, everywhere it is shown", async ({ page }) => {
   const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
-  await startTable(page, 1);
+  await startTable(page, 1, true);
   await dealKnownHand(page, 5);
   await answer(page, KICKER);
 
@@ -97,6 +97,8 @@ test("one mistake reads the same, as a percentage of the bet, everywhere it is s
   await page.getByRole("dialog").getByRole("button", { name: "Close session", exact: true }).click();
   const report = page.getByRole("region", { name: "Session report" });
   await expect(report.locator(".report-headline")).toContainText("Mistakes cost 12.2% of your bets ($0.73)");
+  // Casino Pace weights the hands by their bets too, so it agrees (their plain average would be 7.33%).
+  await expect(page.getByRole("region", { name: "Casino pace" }).locator(".metric-row").filter({ hasText: "Mistakes cost" })).toContainText("12.21% of your bets");
   await expect(report.locator(".report-miss")).toContainText("Cost 14.7% of your bet ($0.73)");
   await fits(page);
 
@@ -106,10 +108,10 @@ test("one mistake reads the same, as a percentage of the bet, everywhere it is s
   await page.getByLabel("Saved paytable").selectOption({ label: "8/5 Jacks or Better" });
   const cost = page.locator(".stats-metric").filter({ hasText: "Cost of mistakes" });
   await expect(cost.locator("strong")).toHaveText("14.653%", { timeout: 60_000 });
-  await expect(cost).toContainText("$732.65 per 1,000 hands");
+  await expect(cost).toContainText("$732.65 per line per 1,000 hands");
   const row = page.locator(".confusion-table tbody tr");
-  await expect(row.getByRole("cell").nth(3)).toHaveText("14.653% ($0.73)");
-  await expect(row.getByRole("cell").nth(5)).toHaveText("14.7% ($0.73)");
+  await expect(row.getByRole("cell").nth(3)).toHaveText("14.653% ($0.73 per line)");
+  await expect(row.getByRole("cell").nth(5)).toHaveText("14.7% ($0.73 per line)");
   await fits(page);
 
   // The analyzer, from the report's link.
@@ -129,4 +131,43 @@ test("on ten lines the percentage is of each line's bet and the dollars cover ev
   await expect(page.locator(".grade-cost")).toHaveText("Cost 14.7% of your bet ($7.33)all 10 lines");
   await expect(page.locator(".session-stats .metric-row").filter({ hasText: "Cost of mistakes" }).locator("strong")).toHaveText("14.7% ($7.33)");
   await fits(page, [".grade-cost", ".hold-option-body"]);
+
+  // Statistics grades the hand once and archives without its lines, so its dollars say they are for one.
+  await page.getByRole("link", { name: "Statistics", exact: true }).click();
+  await page.getByLabel("Saved paytable").selectOption({ label: "8/5 Jacks or Better" });
+  await expect(page.locator(".stats-metric").filter({ hasText: "Primary decisions" })).toContainText("1 mistakes · $0.73 per line in all", { timeout: 60_000 });
+  await expect(page.locator(".stats-metric").filter({ hasText: "Cost of mistakes" })).toContainText("$732.65 per line per 1,000 hands");
+  // Every dollar figure on the page, closed tables included.
+  const dollars = (await page.locator("main").evaluate(node => node.textContent!)).match(/\$[\d,]+\.\d+(?: per line)?/g)!;
+  expect(dollars.length).toBeGreaterThan(5);
+  expect(dollars.filter(text => !text.endsWith(" per line"))).toEqual([]);
+  await fits(page);
+});
+
+test("a coach report written when costs were in credits says so; a new one doesn't", async ({ page }) => {
+  await startTable(page, 1);
+  await dealKnownHand(page, 5);
+  await answer(page, KICKER);
+  await page.evaluate(async ({ shared }) => {
+    const { newId } = await import(shared) as typeof import("@perfect-draw/shared");
+    const { db } = await import("/src/data/db.ts" as string) as typeof import("../src/data/db");
+    const [{ paytableId }] = await db.records("decisions").toArray();
+    const save = (createdAt: number, promptVersion: number, headline: string) => db.records("coachReports").put({
+      id: newId(), createdAt, updatedAt: createdAt, deletedAt: null, facts: {}, provider: "anthropic", model: "claude-opus-5-5", promptVersion, inputTokens: 1, outputTokens: 1, estCost: 0.01,
+      scope: { paytableId, coins: 5, mode: "all", since: null, until: null, denominationCents: null, summary: "8/5 Jacks or Better" },
+      report: { headline, wins: [], focus: ["Low pairs."], plan: ["Train."] },
+    });
+    await save(Date.now() - 60_000, 1, "Mistakes cost 0.733 credits a hand.");
+    await save(Date.now(), 2, "Mistakes cost 14.653% of your bets.");
+  }, PACKAGES);
+  await page.getByRole("link", { name: "Statistics", exact: true }).click();
+  await page.getByLabel("Saved paytable").selectOption({ label: "8/5 Jacks or Better" });
+  const latest = page.getByRole("article", { name: "Latest coach report" });
+  await expect(latest).toContainText("Mistakes cost 14.653% of your bets.", { timeout: 60_000 });
+  await expect(latest.locator(".coach-old-units")).toHaveCount(0);
+  await page.getByText("Earlier reports (1)").click();
+  const older = page.locator(".coach-older .coach-report");
+  await expect(older).toContainText("Mistakes cost 0.733 credits a hand.");
+  await expect(older.locator(".coach-old-units")).toBeVisible();
+  await expect(older.locator(".coach-old-units")).toContainText("Written when costs were in credits.");
 });

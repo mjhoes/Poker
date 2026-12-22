@@ -74,12 +74,16 @@ describe("the unit check", () => {
     expect(checkUnits("Worth 138.7% of your bet; a royal pays 4,000 credits at 5 coins, 74% of the value, 1 in 1,081 draws.", facts)).toEqual([]);
     expect(checkUnits("The royal adds 74.0 credits.", facts)).toEqual(["74.0 credits"]);
     expect(checkUnits("It wins 1,081% of the time.", facts)).toEqual(["1,081%"]);
+    // A percentage is not a multiple of the bet, and never money.
+    for (const wrong of ["138.7 × your bet", "138.7× your bet", "138.7x", "138.7 times your bet", "138.7 times the bet", "138.7 times", "$138.70", "138.7 dollars", "138.7 cents", "74 dollars"])
+      expect(checkUnits(`Worth ${wrong}.`, facts).length, wrong).toBe(1);
+    expect(checkUnits("Worth seventy-four dollars.", facts)).toEqual(["74 dollars"]);
   });
   it("knows a worth of many bets isn't credits either", () => {
     const large = analyzeHandFast(parseHand("Kh Qh Jh Th 9c"), standardVariant.valueVector(table, 5, {}), table.familyId);
     const versus = compareHolds(large, 0b01111, 0b11111);
     const data = explainFacts({ ...baseInput, hand: large.hand, comparison: versus, best: { mask: 0b01111, name: "4 to a Royal Flush" }, other: { mask: 0b11111, name: "Straight", role: "Your hold" }, summary: comparisonSummary(versus, { a: "The best hold", b: "Your hold" }, 5) });
-    const worth = data.bestHold.worth.match(/^(\d+\.\d)\s× your bet$/)![1];
+    const worth = data.bestHold.worth.match(/^(\d+\.\d\d)\s× your bet$/)![1];
     expect(checkNumbers(`Worth ${worth} × your bet.`, factNumbers(data))).toEqual([]);
     expect(checkUnits(`Worth ${worth} × your bet.`, data)).toEqual([]);
     expect(checkUnits(`Worth ${worth} credits, or ${worth}%.`, data)).toEqual([`${worth}%`, `${worth} credits`]);

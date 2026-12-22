@@ -241,7 +241,8 @@ Phase 2 (done):
 - **Costs and hold values** are a percentage of the bet, dollars beside when one denomination is known: "Cost 14.7% of
   your bet ($0.73)". Use `<BetShare credits coins denominationCents lines />` or `betShare()`, with the coins per line of
   that hand (`state.handCoins`, the decision's or report's `coins`), never the machine's default. From 1,000% it reads
-  "19.4 × your bet"; a real cost never reads 0% ("<0.1%"). Saved records and the engine keep credits. A session's share
+  "19.4 × your bet"; a real cost never reads 0% ("<0.1%"). Ranked lists and
+  comparisons keep one unit (`rankedShares`, `comparedUnit`). Saved records and the engine keep credits. A session's share
   is of what was bet on its graded hands (`table/SessionCost.tsx`), or dollars alone when that isn't known. See
   `docs/22-BETTER-TEACHING.md`.
 - `App.tsx` only composes the app. Dialogs (`src/dialogs/`) own their form and inline error
@@ -349,7 +350,8 @@ Phase 5 (done) — custom pay tables:
 Phase 6 (done) — statistics in dollars, deck colors, charts, icons:
 - Statistics accept an optional `denominationCents` filter. Reports also return `denominations`
   (in scope) and `undenominatedArchived` (archived decisions with no recorded denomination).
-  The page shows dollars beside costs when the scope has one known denomination,
+  The page shows dollars beside costs when the scope has one known denomination, always labelled "per line"
+  (archived decisions don't record their lines, so an all-lines total can't be exact),
   and otherwise explains why there is only a percentage of the bet.
 - Daily aggregates now record `denominationCents` (also appended to `bucketKey`). Buckets archived
   earlier have neither; they stay valid, count in totals, and are excluded from a denomination view.
@@ -466,8 +468,10 @@ R3 — why one hold beats another:
     requested one, never $0.
   - `checkNumbers` also checks number words ("ninety-nine percent"; counts 0–5 allowed as words unless a percentage)
     and rejects ratio claims ("twice", "half", "three times as"). Facts give pays as `paysCreditsAtThisBet`; worth, value and
-    difference are percentages of the bet, and `checkUnits` refuses a percentage called credits (or the reverse).
-  - Saved explanations are keyed by the model that actually answered (`v2|provider|model|comparison`).
+    difference are percentages of the bet, and `checkUnits` refuses a figure in another unit (credits, coins, money, "× your
+    bet", or a count as a percentage). `figureProblem` is both checks; Explain and the coach share it.
+  - Saved explanations are keyed by the model that actually answered and by the chart whose line was given, or "none"
+    (`v2|provider|model|comparison|chart`).
     Version 1 texts were written in credits; the key no longer finds them.
   - `ExplainPanel` tags lookups and replies with the comparison+model they were for and shows them only while that is
     still on screen.
@@ -584,7 +588,8 @@ R3 — why one hold beats another:
   99.9 (default) / 99.95% EV kept; feedback quiet (`silent_report`, default), after each draw, or before the draw. The
   bar and feedback start from your last pace session.
 - Arithmetic in `cruise/pace.ts`: a hand's pace = time since the previous hand in the session (gaps over 60 s aren't a
-  pace); EV kept = Σ chosen EV ÷ Σ best EV; mistakes' cost = mean EV lost per coin bet, as % of return, and × $/point.
+  pace); EV kept = Σ chosen EV ÷ Σ best EV; mistakes' cost = EV lost ÷ money bet (coins × lines ×
+  denomination, so it agrees with the session's cost of mistakes), as % of your bets, and × $/point.
   `paceBands` groups Free Play hands into under 500 / 500–700 / 700–900 / 900–1,100 / 1,100+ hands/hr;
   `bestPace` = the fastest band with ≥ 50 hands that keeps the bar. Archived decisions have no timing, so the bands
   cover the raw-decision window.
@@ -767,7 +772,7 @@ R3 — why one hold beats another:
   - **Coverage:** decisions not yet archived (90 days).
 - **AI coach report.** `ai/coach.ts` and `components/CoachReportPanel.tsx`.
   - **Facts:** `coachFacts`, from the report only.
-  - **Reply:** `{ headline, wins, focus, plan }`. Every number is checked (`coachProblem`), with one retry. Costs are
+  - **Reply:** `{ headline, wins, focus, plan }`. Every number and its unit is checked (`coachProblem`), with one retry. Costs are
     percentages of the bet; saved reports from prompt version 1 are in credits and say so (`inCredits`).
   - **Saved** in `coachReports` (Dexie v7), with its scope and facts, and listed per pay table and bet.
   - **Backups:** included. `backup.ts` `ADDED_LATER` lets backups made before the table existed restore with none.

@@ -50,13 +50,13 @@ function fake(replies: object[]) {
 describe("the coach report", () => {
   it("is given the report's own figures: weaknesses with hands seen, confusions with mistakes, the trend and context", () => {
     const facts = coachFacts(report, { payTable: "9/6 Jacks or Better", summary: scope.summary });
-    expect(facts).toMatchObject({ game: "Jacks or Better", firstAnswers: 240, mistakes: 31, accuracyPct: 87.1, costOfMistakes: "1.225%", optimalReturnPct: 99.544 });
+    expect(facts).toMatchObject({ game: "Jacks or Better", firstAnswers: 240, mistakes: 31, accuracy: "87.1%", costOfMistakes: "1.225%", optimalReturn: "99.544%" });
     expect(facts.biggestWeaknesses).toEqual([
-      { hand: "4 to a Flush", decisions: 40, mistakes: 9, mistakesPctOfDecisions: 22.5, avgCostPerMistake: "8.2%" },
-      { hand: "Low pair (Tens or lower)", decisions: 60, mistakes: 4, mistakesPctOfDecisions: 6.7, avgCostPerMistake: "6.2%" },
+      { hand: "4 to a Flush", decisions: 40, mistakes: 9, mistakeShareOfDecisions: "22.5%", avgCostPerMistake: "8.2%" },
+      { hand: "Low pair (Tens or lower)", decisions: 60, mistakes: 4, mistakeShareOfDecisions: "6.7%", avgCostPerMistake: "6.2%" },
     ]);
     expect(facts.costliestConfusions).toEqual([{ bestHold: "4 to a Flush", youHeld: "Low pair (Tens or lower)", times: 7, costOfAllBets: "0.242%" }]);
-    expect(facts.recentDays).toEqual([{ day: "2026-11-26", decisions: 120, accuracyPct: 83.3 }, { day: "2026-11-27", decisions: 120, accuracyPct: 90.8 }]);
+    expect(facts.recentDays).toEqual([{ day: "2026-11-26", decisions: 120, accuracy: "83.3%" }, { day: "2026-11-27", decisions: 120, accuracy: "90.8%" }]);
     expect(facts.whenMistakesHappen).toBe("Not enough recent hands to check (0 of 30).");
   });
 
@@ -76,20 +76,24 @@ describe("the coach report", () => {
     const lowPair = stats.categories.find(category => category.label === "LP")!;
     expect([lowPair.n, lowPair.errors, Number((lowPair.errorRate * 100).toFixed(1))]).toEqual([1, 0, 33.3]); // the estimate
     const facts = coachFacts({ ...stats, denominations: [25], undenominatedArchived: 0, context: analyzeContext([]) }, { payTable: "9/6 Jacks or Better", summary: scope.summary });
-    expect(facts.biggestWeaknesses).toEqual([{ hand: "Low pair (Tens or lower)", decisions: 1, mistakes: 0, mistakesPctOfDecisions: 0, avgCostPerMistake: "0%" }]);
+    expect(facts.biggestWeaknesses).toEqual([{ hand: "Low pair (Tens or lower)", decisions: 1, mistakes: 0, mistakeShareOfDecisions: "0%", avgCostPerMistake: "0%" }]);
     expect(facts.units).toContain("observed shares of first answers (mistakes ÷ decisions)");
     const reply = { headline: "Low pairs: 33.3% wrong.", wins: [], focus: ["Low pairs."], plan: ["Train."] };
-    expect(coachProblem(reply, facts)).toBe("Numbers not in the DATA: 33.3. Use only numbers that appear in the DATA.");
+    expect(coachProblem(reply, facts)).toBe("Numbers not in the DATA: 33.3. Use only numbers that appear in the DATA, in its units.");
   });
 
   it("only takes replies whose numbers are all in the facts, and of the right shape", () => {
     const facts = coachFacts(report, { payTable: "9/6 Jacks or Better", summary: scope.summary });
     const good = { headline: "Accuracy reached 90.8% on your latest day.", wins: ["Low pairs: 4 mistakes in 60."], focus: ["4 to a Flush: 22.5% wrong."], plan: ["Run the Weakness Trainer."] };
     expect(coachProblem(good, facts)).toBeNull();
-    expect(coachProblem({ ...good, headline: "You improved by 7.5 points." }, facts)).toBe("Numbers not in the DATA: 7.5. Use only numbers that appear in the DATA.");
+    expect(coachProblem({ ...good, headline: "You improved by 7.5 points." }, facts)).toBe("Numbers not in the DATA: 7.5. Use only numbers that appear in the DATA, in its units.");
     expect(coachProblem({ ...good, headline: "Mistakes cost 1.225% of your bets." }, facts)).toBeNull();
-    // The same figure given in the units reports used to have.
-    expect(coachProblem({ ...good, headline: "Mistakes cost 1.225 credits." }, facts)).toBe("Write costs as the DATA does, as percentages of the bet: no credits.");
+    // The same figure in any other unit (credits, which reports used to have, coins, money, bets) is refused.
+    for (const wrong of ["1.225 credits", "1.225 coins", "$1.225", "1.225 dollars", "1.225 cents", "1.225 × your bet", "1.225 times your bet", "1.225x"])
+      expect(coachProblem({ ...good, headline: `Mistakes cost ${wrong}.` }, facts), wrong).toMatch(/^Figures not in the DATA's units: /);
+    // So is a count given as a percentage; the count itself is fine.
+    expect(coachProblem({ ...good, headline: "Mistakes cost 31% of your bets." }, facts)).toContain("units: 31%.");
+    expect(coachProblem({ ...good, headline: "31 mistakes in 240 first answers at 5 coins: 87.1% right." }, facts)).toBeNull();
     expect(coachProblem({ ...good, focus: [] }, facts)).toBe("Give 1 to 3 focus items.");
     expect(coachProblem({ ...good, plan: ["a", "b", "c", "d", "e"] }, facts)).toBe("Give 1 to 4 plan steps.");
   });

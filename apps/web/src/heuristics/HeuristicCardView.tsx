@@ -34,7 +34,7 @@ export function ExampleHand({ example, coins }: { example: Example; coins: numbe
 /** The engine's figures for a card or a Rule Lab rule. */
 export function CostLine({ costPct, costWithoutExceptionsPct, appliesFreq, rightFreq, hasExceptions }: { costPct: number; costWithoutExceptionsPct: number; appliesFreq: number; rightFreq: number; hasExceptions: boolean }) {
   return <p className="heuristic-cost">
-    <span><strong>{percent(costPct)}</strong> of return if you follow it{hasExceptions ? <> ({percent(costWithoutExceptionsPct)} without the exceptions)</> : null}</span>
+    <span>Costs <strong>{percent(costPct)}</strong> of your bets if you follow it{hasExceptions ? <> ({percent(costWithoutExceptionsPct)} without the exceptions)</> : null}</span>
     <span>Decides {(appliesFreq * 1000).toFixed(1)} of every 1,000 deals · right on {(rightFreq * 100).toFixed(1)}% of them</span>
   </p>;
 }

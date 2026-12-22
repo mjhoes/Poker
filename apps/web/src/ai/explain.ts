@@ -2,7 +2,7 @@ import * as z from "zod/v4";
 import { aiExplanationSchema } from "@perfect-draw/shared";
 import type { AiExplanation, AiProvider, AiTier } from "@perfect-draw/shared";
 import { db } from "../data/db";
-import { checkNumbers, checkUnits, EXPLAIN_PROMPT_VERSION, EXPLAIN_SYSTEM, explainPrompt, explainRetryNote, factNumbers } from "./explain-facts";
+import { EXPLAIN_PROMPT_VERSION, EXPLAIN_SYSTEM, explainPrompt, explainRetryNote, figureProblem, isFigureProblem } from "./explain-facts";
 import type { ExplainFacts } from "./explain-facts";
 import type { LadderTier } from "../worker/engine-api";
 import { estimateCallCost, modelFor, modelInfo } from "./models";
@@ -17,8 +17,6 @@ export type Explanation = z.infer<typeof explanationSchema>;
 /** Typical reply size in tokens, including thinking or reasoning (billed as output), for the cost estimate. */
 const TYPICAL_OUTPUT_TOKENS = 1200;
 
-/** Prefixes of the number checks' failures, so they can be told apart from other malformed replies. */
-const STRAY_NUMBERS = "Numbers not in the DATA: ", WRONG_UNITS = "Figures not in the DATA's units: ";
 /**
  * Saved under the model that actually wrote it (a fallback may answer for the one asked), so lookups never mix models,
  * and under the strategy chart whose line it was given ("none" when there was none). Rows from prompt version 1 have
@@ -54,15 +52,11 @@ export const explainService = {
    * returns it with its cost. A reply that still invents numbers is never returned.
    */
   async explain(options: { key: string; facts: ExplainFacts; provider: AiProvider; tier: AiTier }) {
-    const allowed = factNumbers(options.facts);
     try {
       const result = await runTask({
         task: "explain_hand", provider: options.provider, tier: options.tier,
         system: EXPLAIN_SYSTEM, prompt: explainPrompt(options.facts), schema: explanationSchema,
-        check: data => {
-          const text = textOf(data), bad = checkNumbers(text, allowed), units = checkUnits(text, options.facts);
-          return bad.length ? `${STRAY_NUMBERS}${bad.join(", ")}` : units.length ? `${WRONG_UNITS}${units.join(", ")}` : null;
-        },
+        check: data => figureProblem(textOf(data), options.facts),
         retryNote: explainRetryNote,
       });
       const now = Date.now();
@@ -76,7 +70,7 @@ export const explainService = {
       await db.records("aiExplanations").put(record);
       return { record, calls: result.calls };
     } catch (error) {
-      if (error instanceof AiError && error.kind === "invalid_output" && (error.message.startsWith(STRAY_NUMBERS) || error.message.startsWith(WRONG_UNITS))) {
+      if (error instanceof AiError && error.kind === "invalid_output" && isFigureProblem(error.message)) {
         throw new AiError("invalid_output", "The explanation didn't match the engine's numbers, so it isn't shown. Try again or try another model.");
       }
       throw error;

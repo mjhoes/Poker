@@ -1,7 +1,7 @@
 import type { HoldComparison } from "../table/hold-breakdown";
 import { oneIn } from "../table/hold-breakdown";
 import { maskIndexes, shortCard } from "../table/cards";
-import { betShare } from "../components/ui/BetShare";
+import { betShare, comparedUnit } from "../components/ui/BetShare";
 import type { LadderTier } from "../worker/engine-api";
 
 /*
@@ -27,7 +27,8 @@ const holdCards = (hand: readonly number[], mask: number) => maskIndexes(mask).m
 /** The data the model is given, as plain JSON-ready values (all figures already formatted the way the app shows them). */
 export function explainFacts(input: ExplainInput) {
   const { comparison: c, coins } = input;
-  const worth = (credits: number) => betShare(credits, coins, { long: true });
+  // The unit the breakdown beside it uses.
+  const unit = comparedUnit([c.a.ev, c.b.ev], coins), worth = (credits: number) => betShare(credits, coins, { ...unit, long: true });
   return {
     game: input.gameName,
     payTable: input.payTableName,
@@ -38,14 +39,14 @@ export function explainFacts(input: ExplainInput) {
     bestHoldIsWorthMoreBy: worth(c.delta),
     finalHands: c.rows.map(row => ({
       hand: row.name, paysCreditsAtThisBet: row.a.pay,
-      bestHold: { chance: oneIn(row.a.count, c.a.drawCount), value: betShare(row.a.ev, coins) },
-      comparedHold: { chance: oneIn(row.b.count, c.b.drawCount), value: betShare(row.b.ev, coins) },
-      difference: betShare(row.delta, coins, { signed: true }),
+      bestHold: { chance: oneIn(row.a.count, c.a.drawCount), value: betShare(row.a.ev, coins, unit) },
+      comparedHold: { chance: oneIn(row.b.count, c.b.drawCount), value: betShare(row.b.ev, coins, unit) },
+      difference: betShare(row.delta, coins, { ...unit, signed: true }),
       deciding: c.decisive.includes(row.rank),
     })),
     engineSummary: input.summary,
     ...(input.chart ? { strategyChart: input.chart } : {}),
-    units: `Worth, value and difference are percentages of the bet (${coins} coin${coins === 1 ? "" : "s"} per line), or "× your bet" for very large ones; value = chance × pay. Only pays are in credits.`,
+    units: `Worth, value and difference are percentages of the bet (${coins} coin${coins === 1 ? "" : "s"} per line), or "×" (times the bet) for very large ones; value = chance × pay. Only pays are in credits.`,
   };
 }
 export type ExplainFacts = ReturnType<typeof explainFacts>;
@@ -110,24 +111,46 @@ export function checkNumbers(text: string, allowed: readonly number[]): string[]
 }
 
 /**
- * Figures given the wrong unit: the facts mix percentages of the bet with pays in credits, so "14.7 credits" for 14.7%
- * would pass `checkNumbers`. A figure called credits must be one the facts state without a "%", and the reverse.
+ * Figures given a unit the facts don't give them. The facts mix percentages, multiples of the bet, pays in credits and
+ * plain counts, so "14.7 credits" for 14.7%, or "12% of your bets" for 12 mistakes, would pass `checkNumbers`. Each unit
+ * has its own figures: a percentage must be one the facts write with "%", a multiple of the bet one they write with "×",
+ * and credits or coins one they name so. No fact is a sum of money, so any is refused.
  */
 export function checkUnits(text: string, facts: unknown): string[] {
-  const data = JSON.stringify(facts), PERCENT = /(\d[\d,]*(?:\.\d+)?)\s*(?:%|percent\b|per cent\b)/gi;
-  const percents = [...data.matchAll(PERCENT)].map(match => match[1]), plain = factNumbers(data.replace(PERCENT, "").replace(/\d[\d,.]*\s*×/g, ""));
-  return [
-    ...[...text.matchAll(PERCENT)].filter(match => checkNumbers(match[1], factNumbers(percents)).length),
-    ...[...text.matchAll(/(\d[\d,]*(?:\.\d+)?)[\s-]*(?:credits?|coins?)\b/gi)].filter(match => checkNumbers(match[1], plain).length),
-  ].map(match => match[0]);
+  const percents: string[] = [], times: string[] = [], credits: string[] = [];
+  const visit = (node: unknown, key = "") => {
+    if (typeof node === "number") { if (/credits|coins/i.test(key)) credits.push(String(node)); }
+    else if (typeof node === "string") for (const [found, pattern] of [[percents, PERCENT], [times, /(\d[\d,]*(?:\.\d+)?)\s*×/g], [credits, CREDITS]] as const) found.push(...[...node.matchAll(pattern)].map(match => match[1]));
+    else if (Array.isArray(node)) node.forEach(item => visit(item, key));
+    else if (node && typeof node === "object") for (const [name, value] of Object.entries(node)) visit(value, name);
+  };
+  visit(facts);
+  // Figures in words count too: "twelve percent".
+  const digits = text.replace(NUMBER_WORDS, phrase => String(wordsValue(phrase)));
+  const foreign = (pattern: RegExp, allowed: readonly string[]) => [...digits.matchAll(pattern)].filter(match => checkNumbers(match[1] ?? match[2], factNumbers(allowed)).length);
+  return [...foreign(PERCENT, percents), ...foreign(TIMES, times), ...foreign(CREDITS, credits), ...digits.matchAll(MONEY)].map(match => match[0].trim());
 }
+const PERCENT = /(\d[\d,]*(?:\.\d+)?)[\s-]*(?:%|percent(?:age points?)?\b|per cent\b)/gi;
+/** "19.4×", "19.4x", "19.4 times your bet", "19.4 bets"; whole "7 times" and "240 bets" are counts. */
+const TIMES = /(\d[\d,]*(?:\.\d+)?)[\s-]*(?:×|x\b|times\s+(?:[a-z]+\s+){0,3}(?:bets?|wagers?|stakes?)\b)|(\d[\d,]*\.\d+)[\s-]*(?:times|bets?)\b/gi;
+const CREDITS = /(\d[\d,]*(?:\.\d+)?)[\s-]*(?:credits?|coins?)\b/gi;
+const MONEY = /[$€£]\s*\d[\d,]*(?:\.\d+)?|\d[\d,]*(?:\.\d+)?[\s-]*(?:[$€£¢]|dollars?\b|cents?\b|bucks?\b|usd\b)/gi;
+
+const STRAY_NUMBERS = "Numbers not in the DATA: ", WRONG_UNITS = "Figures not in the DATA's units: ";
+/** What is wrong with a reply's figures, or null: the one check Explain and the coach share. */
+export function figureProblem(text: string, facts: unknown): string | null {
+  const bad = checkNumbers(text, factNumbers(facts)), units = checkUnits(text, facts);
+  return bad.length ? `${STRAY_NUMBERS}${bad.join(", ")}` : units.length ? `${WRONG_UNITS}${units.join(", ")}` : null;
+}
+/** Whether a reply failed for its figures, rather than for being malformed. */
+export const isFigureProblem = (message: string) => message.startsWith(STRAY_NUMBERS) || message.startsWith(WRONG_UNITS);
 
 export const EXPLAIN_SYSTEM = [
   "You are a friendly video poker coach. You explain why one hold is better than another, for a player learning",
   "perfect strategy, in plain English.",
   "",
   "Use only the numbers in the DATA you are given, written the same way and in the same units: what a hold is worth is a",
-  "percentage of the bet (or \"× your bet\"), never credits. Never calculate, estimate or round to a new number, and",
+  "percentage of the bet, or \"× your bet\" only where the DATA says ×, never credits. Never calculate, estimate or round to a new number, and",
   "never mention money or dollars. You may describe numbers in words (\"about one draw in twelve\") only by",
   "quoting the DATA's own figure alongside. Refer to holds by the cards kept or by their names.",
   "",

@@ -1,4 +1,4 @@
-import { betShare, dollarsFor } from "../components/ui";
+import { betShare, comparedUnit, dollarsFor } from "../components/ui";
 import { maskIndexes, shortCard } from "./cards";
 import { heldName } from "./hold-names";
 import { compareHolds, comparisonSummary, oneIn, SHOWN_SHARE } from "./hold-breakdown";
@@ -18,14 +18,14 @@ export function category(rank: string) {
 
 /** What a hold's worth is made of: one segment per final hand, sized by its share of value. */
 export function EvBar({ label, comparison, side, scale, coins }: { label: string; comparison: Comparison; side: "a" | "b"; scale: number; /** The bet, per line. */ coins: number }) {
-  const hold = comparison[side];
+  const hold = comparison[side], unit = comparedUnit([comparison.a.ev, comparison.b.ev], coins);
   return <div className="ev-bar-row">
     <span className="ev-bar-label">{label}</span>
-    <span className="ev-bar" role="img" aria-label={`${label}: worth ${betShare(hold.ev, coins, { long: true })}, ${hold.rows.filter(row => row.ev > SHOWN_SHARE * coins).map(row => `${row.name} ${betShare(row.ev, coins)}`).join(", ")}`}>
+    <span className="ev-bar" role="img" aria-label={`${label}: worth ${betShare(hold.ev, coins, { inBets: unit.inBets, long: true })}, ${hold.rows.filter(row => row.ev > SHOWN_SHARE * coins).map(row => `${row.name} ${betShare(row.ev, coins, unit)}`).join(", ")}`}>
       {hold.rows.filter(row => row.ev > 0).map(row => <span key={row.rank} className={`ev-seg seg-${category(row.rank)}`}
-        style={{ width: `${(row.ev / scale) * 100}%` }} title={`${row.name}: ${betShare(row.ev, coins, { long: true })}`} />)}
+        style={{ width: `${(row.ev / scale) * 100}%` }} title={`${row.name}: ${betShare(row.ev, coins, { ...unit, long: true })}`} />)}
     </span>
-    <strong className="ev-bar-value">{betShare(hold.ev, coins)}</strong>
+    <strong className="ev-bar-value">{betShare(hold.ev, coins, { inBets: unit.inBets })}</strong>
   </div>;
 }
 
@@ -67,6 +67,7 @@ export function HoldComparisonPanel({ analysis, bestMask, other, mine, coins, de
   const comparison = compareHolds(analysis, bestMask, other);
   const otherName = mine !== null && other === mine ? "Your hold" : other === runnerUp ? "The runner-up" : "This hold";
   const bShort = otherName === "The runner-up" ? "Runner-up" : otherName;
+  const unit = comparedUnit([comparison.a.ev, comparison.b.ev], coins);
   const scale = Math.max(comparison.a.ev, comparison.b.ev, 1e-9);
   const dollars = (value: number) => denominationCents === null ? "" : ` (${dollarsFor(value, denominationCents)})`;
   const heldShort = (mask: number) => maskIndexes(mask).map(index => shortCard(analysis.hand[index])).join(" ") || "Draw five";
@@ -82,25 +83,25 @@ export function HoldComparisonPanel({ analysis, bestMask, other, mine, coins, de
 
     <div className="why-table-wrap">
       <table className="why-table">
-        <caption className="visually-hidden">Final hands each hold can make, their chances and what they add to its worth, as a percentage of your bet</caption>
+        <caption className="visually-hidden">Final hands each hold can make, their chances and what they add to its worth, as a share of your bet</caption>
         <thead>
           <tr><th scope="col" rowSpan={2}>Final hand</th><th scope="colgroup" colSpan={2}>Best hold · {heldShort(bestMask)}<span className="why-hold-label">{heldName(comparison.a.label, bestMask, familyId)}</span></th><th scope="colgroup" colSpan={2}>{bShort} · {heldShort(other)}<span className="why-hold-label">{heldName(comparison.b.label, other, familyId)}</span></th><th scope="col" rowSpan={2}>Difference</th></tr>
           <tr><th scope="col">Chance</th><th scope="col">Value</th><th scope="col">Chance</th><th scope="col">Value</th></tr>
         </thead>
         <tbody>{comparison.rows.map(row => <tr key={row.rank} className={comparison.decisive.includes(row.rank) ? "is-decisive" : ""}>
           <th scope="row"><i className={`ev-swatch seg-${category(row.rank)}`} />{row.name}<span className="why-pay"> pays {row.a.pay.toLocaleString("en-US")}</span></th>
-          <td data-label="Best">{oneIn(row.a.count, comparison.a.drawCount)}</td><td data-label="worth">{betShare(row.a.ev, coins)}</td>
-          <td data-label={bShort}>{oneIn(row.b.count, comparison.b.drawCount)}</td><td data-label="worth">{betShare(row.b.ev, coins)}</td>
-          <td data-label="Difference" className={deltaClass(row.delta)}>{betShare(row.delta, coins, { signed: true })}</td>
+          <td data-label="Best">{oneIn(row.a.count, comparison.a.drawCount)}</td><td data-label="worth">{betShare(row.a.ev, coins, unit)}</td>
+          <td data-label={bShort}>{oneIn(row.b.count, comparison.b.drawCount)}</td><td data-label="worth">{betShare(row.b.ev, coins, unit)}</td>
+          <td data-label="Difference" className={deltaClass(row.delta)}>{betShare(row.delta, coins, { ...unit, signed: true })}</td>
         </tr>)}</tbody>
         <tfoot>
           <tr><th scope="row">Wins on</th><td colSpan={2} data-label="Best">{(comparison.a.winProbability * 100).toFixed(1)}% of draws</td><td colSpan={2} data-label={bShort}>{(comparison.b.winProbability * 100).toFixed(1)}% of draws</td><td className="why-empty" /></tr>
-          <tr><th scope="row">Worth</th><td colSpan={2} data-label="Best"><strong>{betShare(comparison.a.ev, coins)}</strong>{dollars(comparison.a.ev)}</td><td colSpan={2} data-label={bShort}><strong>{betShare(comparison.b.ev, coins)}</strong>{dollars(comparison.b.ev)}</td>
-            <td data-label="Difference" className={deltaClass(comparison.delta)}><strong>{betShare(comparison.delta, coins, { signed: true })}</strong></td></tr>
+          <tr><th scope="row">Worth</th><td colSpan={2} data-label="Best"><strong>{betShare(comparison.a.ev, coins, unit)}</strong>{dollars(comparison.a.ev)}</td><td colSpan={2} data-label={bShort}><strong>{betShare(comparison.b.ev, coins, unit)}</strong>{dollars(comparison.b.ev)}</td>
+            <td data-label="Difference" className={deltaClass(comparison.delta)}><strong>{betShare(comparison.delta, coins, { ...unit, signed: true })}</strong></td></tr>
         </tfoot>
       </table>
     </div>
-    <p className="why-note">Value = chance × pay, as a percentage of your bet. {comparison.a.drawCount.toLocaleString("en-US")} possible draws for the best hold; {comparison.b.drawCount.toLocaleString("en-US")} for {otherName.toLowerCase().replace(/^the /, "the ")}.</p>
+    <p className="why-note">Value = chance × pay, as a share of your bet. {comparison.a.drawCount.toLocaleString("en-US")} possible draws for the best hold; {comparison.b.drawCount.toLocaleString("en-US")} for {otherName.toLowerCase().replace(/^the /, "the ")}.</p>
     {context && <ExplainPanel paytableId={context.paytableId} input={{
       hand: analysis.hand, gameName: familyName(familyId), payTableName: findPaytable(context.paytableId)?.name ?? "this pay table", coins,
       best: { mask: bestMask, name: heldName(comparison.a.label, bestMask, familyId) },

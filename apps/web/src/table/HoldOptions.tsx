@@ -6,7 +6,7 @@ import { compareHolds, comparisonSummary, oneIn } from "./hold-breakdown";
 import type { HoldComparison as Comparison } from "./hold-breakdown";
 import { EvBar, EvLegend, category, deltaClass, runnerUpMask } from "./HoldComparison";
 import { heldName, shortHoldName } from "./hold-names";
-import { betShare, shareDigits } from "../components/ui";
+import { betShare, comparedUnit, rankedShares } from "../components/ui";
 import { Icon } from "../components/Icons";
 import { ExplainPanel } from "../ai/ExplainPanel";
 import { familyName } from "../components/UiHelpers";
@@ -64,10 +64,11 @@ function DealtRow({ hand, bestMask, chosenMask }: { hand: readonly number[]; bes
 
 /** The final hands that make most of the difference, as chips (green: the best hold gains; red: it gives up). */
 function Differences({ comparison, coins }: { comparison: Comparison; coins: number }) {
+  const unit = comparedUnit([comparison.a.ev, comparison.b.ev], coins);
   const rows = comparison.rows.filter(row => Math.abs(row.delta) >= 0.01 * coins).sort((x, y) => Math.abs(y.delta) - Math.abs(x.delta)).slice(0, 5);
   if (!rows.length) return null;
   return <ul className="hold-chips" aria-label="Biggest differences, for the best hold">
-    {rows.map(row => <li key={row.rank} className={row.delta > 0 ? "is-plus" : "is-minus"}><i className={`ev-swatch seg-${category(row.rank)}`} />{row.name} {betShare(row.delta, coins, { signed: true })}</li>)}
+    {rows.map(row => <li key={row.rank} className={row.delta > 0 ? "is-plus" : "is-minus"}><i className={`ev-swatch seg-${category(row.rank)}`} />{row.name} {betShare(row.delta, coins, { ...unit, signed: true })}</li>)}
   </ul>;
 }
 
@@ -78,14 +79,15 @@ function Odds({ text }: { text: string }) {
 
 /** The chances of every final hand for both holds; shaded rows decide the comparison. */
 function Breakdown({ comparison, otherLabel, coins }: { comparison: Comparison; otherLabel: string; coins: number }) {
+  const unit = comparedUnit([comparison.a.ev, comparison.b.ev], coins);
   return <table className="hold-table">
-    <caption className="visually-hidden">Chance of each final hand for the best hold and {otherLabel.toLowerCase()}, and the difference it makes as a percentage of your bet</caption>
-    <thead><tr><th scope="col">Makes</th><th scope="col">Best<span className="hold-table-unit"> 1 in</span></th><th scope="col">{otherLabel}<span className="hold-table-unit"> 1 in</span></th><th scope="col"><abbr title="Difference, as a percentage of your bet">±</abbr></th></tr></thead>
+    <caption className="visually-hidden">Chance of each final hand for the best hold and {otherLabel.toLowerCase()}, and the difference it makes as a share of your bet</caption>
+    <thead><tr><th scope="col">Makes</th><th scope="col">Best<span className="hold-table-unit"> 1 in</span></th><th scope="col">{otherLabel}<span className="hold-table-unit"> 1 in</span></th><th scope="col"><abbr title="Difference, as a share of your bet">±</abbr></th></tr></thead>
     <tbody>{comparison.rows.map(row => <tr key={row.rank} className={comparison.decisive.includes(row.rank) ? "is-decisive" : ""}>
       <th scope="row"><i className={`ev-swatch seg-${category(row.rank)}`} /><span className="hold-table-name">{row.name}</span> <span className="hold-table-pay">{row.a.pay.toLocaleString("en-US")}</span></th>
       <td><Odds text={oneIn(row.a.count, comparison.a.drawCount)} /></td>
       <td><Odds text={oneIn(row.b.count, comparison.b.drawCount)} /></td>
-      <td className={deltaClass(row.delta)}>{betShare(row.delta, coins, { signed: true })}</td>
+      <td className={deltaClass(row.delta)}>{betShare(row.delta, coins, { ...unit, signed: true })}</td>
     </tr>)}</tbody>
     <tfoot><tr><th scope="row">Wins on</th><td>{(comparison.a.winProbability * 100).toFixed(1)}%</td><td>{(comparison.b.winProbability * 100).toFixed(1)}%</td><td /></tr></tfoot>
   </table>;
@@ -121,7 +123,7 @@ export function HoldOptions({ session, grade, onHide }: { session: Session; grad
   const paytableId = handPaytableId(session);
   const coins = session.state.handCoins ?? session.machineSnapshot.coins;
 
-  const digits = shareDigits([...top, ...below ? [below] : []].map(item => item.ev), coins);
+  const format = rankedShares([...top, ...below ? [below] : []].map(item => item.ev), coins);
 
   const row = (item: Ranked) => {
     const isBest = item === best, isMine = item.mask === mine, isOpen = !isBest && open === item.mask;
@@ -132,7 +134,7 @@ export function HoldOptions({ session, grade, onHide }: { session: Session; grad
         <span className="hold-option-cards"><HeldCards hand={hand} mask={item.mask} />{isMine && <small>yours</small>}</span>
         <span className="hold-option-name">{heldName(item.label, item.mask, familyId, shortHoldName)}</span>
       </span>
-      <span className="hold-option-ev">{betShare(item.ev, coins, { digits })}{!isBest && <>{" "}<span className="hold-option-gap">{gap > EPSILON ? betShare(-gap, coins, { digits }) : "same"}</span></>}</span>
+      <span className="hold-option-ev">{betShare(item.ev, coins, format)}{!isBest && <>{" "}<span className="hold-option-gap">{gap > EPSILON ? betShare(-gap, coins, format) : "same"}</span></>}</span>
     </>;
     const comparison = isOpen ? compareHolds(analysis, best.mask, item.mask) : null;
     const label = who(item.mask);
