@@ -1,10 +1,10 @@
 import "fake-indexeddb/auto";
 import Dexie from "dexie";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { analyzeContext, canonicalizeHand, parseHand, standardVariant } from "@perfect-draw/engine";
+import { analyzeContext, analyzeHandFast, canonicalizeHand, parseHand, standardVariant } from "@perfect-draw/engine";
 import type { GameAnalysis } from "@perfect-draw/engine";
 import { analysisKey, getLibraryPayTable } from "@perfect-draw/paytables";
-import { decisionSchema, newId } from "@perfect-draw/shared";
+import { decisionSchema, newId, pairHistoryId } from "@perfect-draw/shared";
 import type { Session } from "@perfect-draw/shared";
 import { db, initializeDatabase, LocalDatabase, stamp } from "../src/data/db";
 import { machineService } from "../src/services/machines";
@@ -105,8 +105,7 @@ describe("statistics worker and local service", () => {
     expect((await engine.report({ paytableId: table.id, coins: 5, timeZone: "America/New_York" })).confusion)
       .toContainEqual(expect.objectContaining({ bestLabel: "PAIR_A", chosenLabel: "DRAW5" }));
     expect(await engine.pairStreaks(table.id, 5, [pair], 10)).toEqual([10]);
-    expect((await db.records("pairHistory").toArray()).map(row => [row.bestLabel, row.secondLabel, row.recent.length]))
-      .toEqual(expect.arrayContaining([["PAIR_A", "DRAW5", 10], ["DRAW5", "OTHER_1", 1]]));
+    expect((await db.records("pairHistory").toArray()).map(row => [row.kind, row.bestLabel, row.secondLabel, row.recent.length])).toEqual([["confusion", "PAIR_A", "DRAW5", 10]]);
     // A backup carries it; a backup from before the table existed restores without it.
     const envelope = JSON.parse(await backupService.export());
     await backupService.import(JSON.stringify(envelope));
@@ -138,6 +137,71 @@ describe("statistics worker and local service", () => {
     // Runs are read up to the Weakness Trainer's 10; the archive keeps enough for that.
     expect(await engine.pairStreaks(table.id, 5, [{ correct: "PAIR_A", confusedWith: "DRAW5" }], 10)).toEqual([10]);
     expect(await engine.pairStreaks(table.id, 5, [{ correct: "PAIR_A", confusedWith: "DRAW5" }], 5)).toEqual([5]);
+  });
+  /*
+   * The pair "low pair, but you drew to an inside straight" on three low pairs: two that offer the straight draw, one of
+   * them as the runner-up, and one that doesn't.
+   */
+  const lowPairs = (() => {
+    const row = (cards: string, secondLabel: string) => {
+      const { id, hand } = canonicalizeHand(parseHand(cards)), { best, results } = analyzeHandFast(hand, vector, table.familyId);
+      return [id, { bestLabel: best.label, secondLabel, weight: 12, bestMask: best.mask, secondMask: 0, ev: best.ev, secondEv: results[1].ev }] as const;
+    };
+    const rows = [row("5c 5d 6h 7s 9c", "OTHER_3"), row("5c 5d 8h Ts Kc", "OTHER_3"), row("6c 6d 7h 8s Tc", "4ST_inside_h0")];
+    const [tempting, plain, runnerUp] = rows.map(([id]) => id);
+    return { game: { ...game, perHand: new Map(rows) } satisfies GameAnalysis, tempting, plain, runnerUp, pair: { correct: "LP", confusedWith: "4ST_inside_h0" } };
+  })();
+  it("archives a pair's own hands: right answers that couldn't show the mistake neither count nor crowd out its run", async () => {
+    const now = Date.now(); vi.spyOn(Date, "now").mockReturnValue(now);
+    const { session } = await setup();
+    const { tempting, plain, runnerUp, pair } = lowPairs, engine = new StatsEngine(async () => lowPairs.game);
+    let at = now - 95 * 86_400_000;
+    const add = (canonicalHandId: number, count: number, loss = 0) => db.records("decisions").bulkAdd(
+      Array.from({ length: count }, () => ({ ...decision(session, { at: at += 1000, loss }), canonicalHandId, chosenLabel: loss ? "4ST_inside_h0" : "LP" })));
+    const rollup = () => rollupDecisions("America/New_York", (id, coins) => engine.game(id, coins), now);
+    await add(tempting, 1, 2); await add(tempting, 4); await add(plain, 12);
+    expect(await engine.pairStreaks(table.id, 5, [pair], 10)).toEqual([4]);
+    await rollup();
+    expect(await engine.pairStreaks(table.id, 5, [pair], 10)).toEqual([4]);
+    // A later batch without a miss carries the same pair on, and answers not yet archived add to it.
+    await add(runnerUp, 2); await add(plain, 12);
+    await rollup();
+    expect(await db.records("decisions").count()).toBe(0);
+    expect(await engine.pairStreaks(table.id, 5, [pair], 10)).toEqual([6]);
+    at = now - 60_000;
+    await add(plain, 12); await add(tempting, 3);
+    expect(await engine.pairStreaks(table.id, 5, [pair], 10)).toEqual([9]);
+    await add(runnerUp, 1);
+    expect(await engine.pairStreaks(table.id, 5, [pair], 10)).toEqual([10]);
+  });
+  it("reads answers archived by runner-up only as far as they prove: a right one counts when its hand must be the pair's, a mistake when it may be", async () => {
+    const now = Date.now(); vi.spyOn(Date, "now").mockReturnValue(now);
+    await setup();
+    const { pair } = lowPairs, engine = new StatsEngine(async () => lowPairs.game);
+    // As written before rows had a kind: every deal with the runner-up 4ST_inside_h0 is the pair's, only some with OTHER_3 are.
+    const archive = async (secondLabel: string, oks: boolean[], from: number) => {
+      const row = { paytableId: table.id, coins: 5, analysisKey: key, bestLabel: "LP", secondLabel };
+      await db.table("pairHistory").put({ id: pairHistoryId(row), updatedAt: now, deletedAt: null, ...row, recent: oks.map((ok, i) => ({ at: from - 10 * i, ok })) });
+    };
+    const right = (count: number) => Array.from({ length: count }, () => true);
+    await archive("OTHER_3", right(10), 1000);
+    expect(await engine.pairStreaks(table.id, 5, [pair], 10)).toEqual([0]);
+    await archive("4ST_inside_h0", right(10), 2000);
+    expect(await engine.pairStreaks(table.id, 5, [pair], 10)).toEqual([10]);
+    await archive("OTHER_3", [false, ...right(9)], 1955); // five of the pair's ten came after this mistake
+    expect(await engine.pairStreaks(table.id, 5, [pair], 10)).toEqual([5]);
+    // A full row has dropped its older answers, and one may have been a mistake on the pair's hand: the run can't reach past it.
+    await archive("OTHER_3", right(10), 2045); // its oldest is at 1955
+    expect(await engine.pairStreaks(table.id, 5, [pair], 10)).toEqual([5]);
+    await archive("OTHER_3", right(9), 2045); // not full: that's all there was
+    expect(await engine.pairStreaks(table.id, 5, [pair], 10)).toEqual([10]);
+    await archive("OTHER_3", [false, ...right(9)], 1955);
+    // A backup from then (its rows have no kind) restores and reads the same.
+    const envelope = JSON.parse(await backupService.export());
+    for (const row of envelope.tables.pairHistory) delete row.kind;
+    await backupService.import(JSON.stringify(envelope));
+    expect((await db.records("pairHistory").toArray()).map(row => row.kind)).toEqual(["runner_up", "runner_up"]);
+    expect(await engine.pairStreaks(table.id, 5, [pair], 10)).toEqual([5]);
   });
   it("records a prepared backup as exported only when asked, with the count of decisions it holds", async () => {
     const { session } = await setup();

@@ -26,7 +26,7 @@ The Weakness Trainer had other problems:
 | **Job** | Keep every hold you've played fresh (retention and coverage) | Fix the particular mistakes that cost you most |
 | **Unit** | A card: one hold type (`categoryMastery`), on its own FSRS schedule | A confusion pair: the right hold and the hold you chose instead |
 | **Picks hands by** | The schedule: due first, then coming due, then rarely seen | Your costliest pairs on this table (Statistics, recency-weighted) |
-| **Hands dealt** | Due → misses again → coming due / rarely seen / ordinary | 70% a pair's hands (where the wrong hold looks right), 10% due cards, 20% ordinary hands |
+| **Hands dealt** | Due → misses again → coming due / rarely seen / ordinary | 70% a pair's hands (where the wrong hold can be made, at a cost), 10% due cards, 20% ordinary hands |
 | **Length** | Set (default 50, 10–200), then "Another round" | Open-ended |
 | **Something leaves when** | It's answered right (FSRS spaces it out: days, then weeks) | A pair: 10 of its hands right in a row |
 | **When to use** | Once a day | After the review, as long as you like |
@@ -80,19 +80,35 @@ so a long session still keeps them moving.
   half-life), at most five. Candidates are read costliest first, 15 runs at a time, until five unfixed pairs are found
   or the list runs out (fixing the costliest pairs brings on the next ones). Left out:
   - pairs you've fixed;
+  - pairs the table never deals at this bet;
   - categories whose card has graduated (under 2% mistakes over 30+ hands);
   - categories answered in an open quiet session.
+- **A pair's hands** (`pairHands` in `packages/engine/src/pairs.ts`): the deals that can show the mistake. By the hand's
+  canonical analysis the right hold is best, and a hold of the other category is there among the 32 and costs EV (more
+  than the 1e-9 tolerance grading uses, so a tied best play is never a mistake). Labels match exactly or by their base.
+  - **One rule everywhere:** the hands dealt for a pair (`generateHand`'s `targetPairs`, by real frequency), which pairs
+    a dealt hand belongs to (`pairHits`), runs (`pairStreaks`) and what archiving keeps.
+  - **Why it changed:** it used to be only the deals where the other hold was the runner-up, or every hand with that best
+    hold when no deal had that. Drawing to an inside straight over a low pair is never the runner-up on 9/6 Jacks, so
+    any ten low pairs "fixed" it: a simulated player who always made that mistake was told it was fixed at hand 61.
+  - **A pair the table never deals** at the bet (the bet changed since the targets were read) has no run: `pairStreaks`
+    gives null, it leaves the targets without counting as fixed, and no hand is dealt in its name.
+  - **Same name on both sides** (low pair → low pair: a kicker was kept): the same rule, so every low pair counts, because
+    a kicker is always there to keep. Labels can't say which kicker, so such a pair can still be called fixed without
+    meeting the tempting one.
 - **A pair's run** (`StatsEngine.pairStreaks`): first answers on this table at this bet (any session, however the hand
-  was dealt; never a correction), newest first, on the pair's own hands: by the hand's canonical analysis, the right
-  hold is best and the other is the runner-up. Where no deal on the table has that runner-up, it uses every hand with
-  that best hold. Right answers in a row count; any mistake on one ends the run. `PAIR_FIXED_STREAK` (10) in a row
-  means fixed.
+  was dealt; never a correction), newest first, on the pair's own hands. Right answers in a row count; any mistake on one
+  ends the run. `PAIR_FIXED_STREAK` (10) in a row means fixed.
 - **Through history retention:** raw decisions older than 90 days are archived into `dailyAggregates` and deleted
-  (`services/retention.ts`). In the same transaction each archived first answer goes into `pairHistory`: one row per
-  table, bet, analysis and canonical (best hold, runner-up), keeping its newest `PAIR_HISTORY_KEEP` (10) answers
-  (`{at, ok}`, newest first). `pairStreaks` reads these with the raw decisions, so archiving never resets a run (a
-  pair's newest 10 answers are always among its groups' newest 10). `pairHistory` is in backups (a backup from before
-  it existed restores it empty) and the IndexedDB schema is version 8.
+  (`services/retention.ts`). In the same transaction, each pair missed so far (in this batch, or archived before) keeps
+  its newest `PAIR_HISTORY_KEEP` (10) archived first answers in `pairHistory` (`{at, ok}`, newest first; `kind:
+  "confusion"`). A pair first missed later needs none: that mistake ends its run before a run reaches the archive. So
+  archiving never resets a run. `pairHistory` is in backups (a backup from before it existed restores it empty) and the
+  IndexedDB schema is version 8.
+  - **Older rows** (`kind: "runner_up"`, the default) name only the best hold and the runner-up. They're read
+    conservatively: a right answer counts only when every deal with those two labels is one of the pair's hands; a mistake
+    also ends the run when only some are, and so does the end of a full row (10 answers), because the older ones it
+    dropped may hold a mistake. So a pair fixed long ago under the old rule can come back until it's shown again.
 - **In a session:**
   - Each deal records every target the hand belongs to (`training.pendingPairs`, from the worker's `pairHits`: the same
     canonical rule as `pairStreaks`), whether it was dealt for a target, as a due card or as an ordinary hand. Its first
@@ -105,7 +121,9 @@ so a long session still keeps them moving.
     transaction), which covers a hand dealt before a pause and answered after. The live state and a re-read from
     history always agree.
   - `pairStreaks` reads newest first and stops once every run is settled (raw decisions by `createdAt`, then the
-    archive), so these reads stay quick with a long history.
+    archive). A pair's hands can be rare, so a run can reach back through thousands of answers; the worker keeps the runs
+    it has read and carries them on with the answers added since. When history changed any other way (a restored backup,
+    archiving, a clock set back), it reads it afresh.
   - At 10 the pair leaves the list at once and is kept as fixed (`training.fixed`).
   - `training.fixed` holds each pair once (`addFixed`, keyed by best hold and hold chosen). A pair that comes back after a later mistake shows only on the list, with its new run, until it's fixed again; then its one entry is updated, not repeated (`fixedPairs`).
   - **Where it shows:** in play there's no box above the table. The table's top line reads "Weakness 4 pairs · 2 fixed"
@@ -146,7 +164,10 @@ so a long session still keeps them moving.
   - with the real 9/6 Jacks analysis: a miss in another session ends a paused trainer's run, paused between hands or
     with a hand already dealt, and the live run then fixes the pair at the same answer history does; a pair fixed in
     another session leaves on the next deal;
-  - fixed pairs left out of the targets, and reading past 15 fixed pairs to find unfixed ones.
-- `tests/training-tables.test.ts`: the catalog, pair runs and `pairHits` on the real NSUD analysis.
-- `tests/statistics.test.ts`: pair runs kept through retention, in backups, and combined with new answers.
+  - fixed pairs left out of the targets, and reading past 15 fixed pairs to find unfixed ones;
+  - an unchanged habit is never fixed over 60 hands, and is once the player learns it.
+- `packages/engine/tests/pairs.test.ts`: a pair's hands against grading itself, on four games at different bets, ties included.
+- `tests/training-tables.test.ts`: the catalog, pair runs, `pairHits` and deals for a pair on real analyses, a pair no deal
+  shows, and runs carried on from the last read.
+- `tests/statistics.test.ts`: pair runs kept through retention, in backups, and combined with new answers; older archive rows.
 - `e2e/train.spec.ts`: the Train page explainer, a 10-hand review with Another round, and runs on the Weakness Trainer.
