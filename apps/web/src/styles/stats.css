@@ -105,7 +105,8 @@
 .stats-training-machine p { margin: 0 0 3px; color: var(--muted); font-size: 10px; line-height: 1.5; }
 .stats-no-machine { margin-top: 16px; padding: 13px 15px; border-left: 3px solid var(--signal); background: #f5f0df; }
 .stats-no-machine p { margin: 0 0 7px; color: #625e4e; font-size: 11px; line-height: 1.5; }
-.table-scroll { width: 100%; overflow-x: auto; }
+/* Positioned, so a .visually-hidden heading in a wide table scrolls with it instead of widening the page. */
+.table-scroll { position: relative; width: 100%; overflow-x: auto; }
 .stats-table { width: 100%; min-width: 680px; border-collapse: collapse; font-size: 11px; }
 .stats-table caption { padding: 0 0 10px; color: var(--muted); font: 600 10px var(--font-ui); text-align: left; }
 .stats-table th, .stats-table td { padding: 11px 9px; border-bottom: 1px solid #e4e8df; text-align: right; white-space: nowrap; }

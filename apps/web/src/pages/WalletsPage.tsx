@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { Button } from "../components/ui";
 import type { Wallet, WalletLedger } from "@perfect-draw/shared";
 import { dateTime, money } from "../components/UiHelpers";
+import { followsIds } from "../services/ledger-order";
 
 export function WalletsPage({ wallets, selectedWallet, ledger, onSelect, onCreate, onRename, onTopup, onTransfer, busy }: {
   wallets: Wallet[]; selectedWallet: string; ledger: WalletLedger[]; onSelect: (id: string) => void; onCreate: () => void;
@@ -27,7 +28,7 @@ export function WalletsPage({ wallets, selectedWallet, ledger, onSelect, onCreat
       <section className="panel panel-pad">
         <div className="panel-title"><div><p className="eyebrow">ACTIVITY</p><h2>{chosen?.name ?? "Wallet activity"}</h2></div><span className="wallet-balance">{money(chosen?.balanceCents ?? 0)}</span></div>
         {!ledger.length ? <div className="empty-state"><div className="empty-mark" aria-hidden="true">—</div><h2>No activity yet</h2><p>Add credits to give this wallet a balance.</p><button className="btn gold" type="button" onClick={() => chosen && onTopup(chosen)}>Add credits</button></div> :
-          <div style={{ overflowX: "auto" }}><table className="ledger"><thead><tr><th>When</th><th>Entry</th><th>Amount</th><th>Balance</th></tr></thead><tbody>{ledger.map(row => <tr key={row.id}><td>{dateTime(row.createdAt)}</td><td>{row.type === "topup" ? "Credits added" : row.type === "transfer" ? "Transfer" : row.type === "bet" ? "Bet" : row.type === "win" ? "Win" : "Adjustment"}</td><td className={row.amountCents < 0 ? "negative" : "positive"}>{row.amountCents < 0 ? "−" : "+"}{money(Math.abs(row.amountCents))}</td><td>{money(row.balanceAfterCents)}</td></tr>)}</tbody></table></div>}
+          <div style={{ overflowX: "auto" }}>{!followsIds(ledger) && <p className="ledger-note">The device's clock moved back while this wallet was in use, so the order below is worked out from the balances. Every entry and the total are right, but some entries may be listed out of order.</p>}<table className="ledger"><thead><tr><th>When</th><th>Entry</th><th>Amount</th><th>Balance</th></tr></thead><tbody>{ledger.map(row => <tr key={row.id}><td>{dateTime(row.createdAt)}</td><td>{row.type === "topup" ? "Credits added" : row.type === "transfer" ? "Transfer" : row.type === "bet" ? "Bet" : row.type === "win" ? "Win" : "Adjustment"}</td><td className={row.amountCents < 0 ? "negative" : "positive"}>{row.amountCents < 0 ? "−" : "+"}{money(Math.abs(row.amountCents))}</td><td>{money(row.balanceAfterCents)}</td></tr>)}</tbody></table></div>}
       </section>
     </div>}</>;
 }
