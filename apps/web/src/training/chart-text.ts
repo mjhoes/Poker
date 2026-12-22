@@ -1,5 +1,5 @@
 import { gradeLabel } from "../table/Feedback";
-import type { LadderChart } from "../worker/engine-api";
+import type { LadderChart, StrategyCitation } from "../worker/engine-api";
 
 /*
  * A strategy chart line in words. A line can group several holds; they're in order, not interchangeable: the engine
@@ -11,6 +11,13 @@ export const chartLineText = (line: Pick<LadderChart["lines"][number], "label" |
   (line.alternatives ?? [line.label]).map(label => gradeLabel(label, familyId)).join(ALTERNATIVES_JOIN);
 /** How to read a line with "else", for any chart that has one. */
 export const ALTERNATIVES_NOTE = "Where a line lists holds joined by “else”, they're in order: hold the first one your hand has.";
+
+/** A cited line in words: the hold on it that this hand has and, where the line lists several, all of them in order. */
+export function citedLineText({ lineLabel, label, familyId }: Pick<StrategyCitation, "label" | "familyId"> & { lineLabel: string }) {
+  const alternatives = lineLabel.split(" / ");
+  return alternatives.length === 1 ? { hold: gradeLabel(lineLabel, familyId), whole: null }
+    : { hold: gradeLabel(label, familyId), whole: chartLineText({ label: lineLabel, alternatives }, familyId) };
+}
 
 /** Beside the choice of chart: how much there is to learn, and what it gives up, from the chart's own figures. */
 export const chartFiguresText = (chart: { lineCount: number; returnPct: number; optimalReturnPct: number }) =>

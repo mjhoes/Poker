@@ -106,6 +106,7 @@ test("explain a hold with either provider, see the cost first and after, and reo
 
   // It was given the player's chart's line, so it isn't shown for another chart; it's back with its own.
   expect(calls.anthropic[0].sent).toMatch(/chart[^A-Za-z]+Beginner/);
+  expect(calls.anthropic[0].sent).toMatch(/\\"rule\\": \\"Two pair\\"/i); // of a line with several holds, this hand's
   const charts = page.getByRole("region", { name: "Strategy chart" }).getByRole("group", { name: "Chart" });
   await charts.getByRole("button", { name: "Expert" }).click({ timeout: 45_000 });
   await expect(explain.locator(".explain-summary")).toHaveCount(0);

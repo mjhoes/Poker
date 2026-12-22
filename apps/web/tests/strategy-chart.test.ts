@@ -62,6 +62,18 @@ describe("the player's strategy chart", () => {
     expect(await saved()).toBe("Intermediate");
     expect(shown()).toBe("Intermediate");
   });
+  it("an earlier choice that finishes saving doesn't show again over a later one", async () => {
+    let release = () => {};
+    const waiting = new Promise<void>(resolve => { release = resolve; }), save = preferencesService.setStrategyChart;
+    const first = chooseStrategyChart("Expert");
+    vi.spyOn(preferencesService, "setStrategyChart").mockImplementationOnce(async chart => { await waiting; await save(chart); });
+    const second = chooseStrategyChart("Intermediate");
+    await first;
+    expect(shown()).toBe("Intermediate");
+    release(); await second;
+    expect(await saved()).toBe("Intermediate");
+    expect(shown()).toBe("Intermediate");
+  });
   it("one that can't be saved is reported and goes back to the saved chart", async () => {
     await chooseStrategyChart("Expert");
     vi.spyOn(preferencesService, "setStrategyChart").mockRejectedValueOnce(new Error("Storage is full"));

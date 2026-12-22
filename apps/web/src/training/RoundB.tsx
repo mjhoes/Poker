@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { liveQuery } from "dexie";
 import type { Machine, Session } from "@perfect-draw/shared";
 import { Button, Segmented } from "../components/ui";
@@ -38,6 +38,12 @@ function OtherLadder({ paytableId, tier, onChoose }: { paytableId: string; tier:
 
 export function LadderPanel({ machine, busy, onStart }: { machine: Machine; busy: boolean; onStart: (input: RoundBStart) => void }) {
   const [tier, setTier] = useStrategyChart();
+  const panel = useRef<HTMLElement>(null);
+  /** "Switch to …" goes away once pressed, so the keyboard moves to the chart it chose. */
+  const switchTo = (value: LadderTier) => {
+    setTier(value);
+    panel.current?.querySelectorAll<HTMLElement>(".segmented-option")[TIERS.indexOf(value)]?.focus();
+  };
   const info = useLadderChart(machine.paytableId, tier);
   const progress = useLadderProgress(machine.paytableId, tier);
   const chart = info?.chart;
@@ -47,12 +53,12 @@ export function LadderPanel({ machine, busy, onStart }: { machine: Machine; busy
   const state = { tier, lines, step: current?.step ?? 1, streak: current?.streak ?? 0, pending: null, progressAt: 0 };
   const newest = lines.length ? ladderNewest(state) : null;
   const learned = (index: number) => { const at = lines.indexOf(index); return at >= 0 && at < state.step - 1; };
-  return <section className="panel panel-pad train-panel" aria-labelledby="ladder-title">
+  return <section ref={panel} className="panel panel-pad train-panel" aria-labelledby="ladder-title">
     <p className="eyebrow">STRATEGY LADDER</p><h2 id="ladder-title">Climb a strategy chart</h2>
     <p className="train-copy">One line at a time, top-down. {LADDER_STREAK} right in a row on the newest line unlocks the next, with earlier lines mixed in. Charts are for max bet, so the ladder deals at 5 coins.</p>
     <Segmented label="Chart" value={tier} onChange={setTier} options={TIERS.map(value => ({ value, label: value }))} />
     {chart && <p className="status-note">{chartFiguresText({ ...chart, lineCount: chart.lines.length })}</p>}
-    {chart && TIERS.map(item => item !== tier && <OtherLadder key={item} paytableId={machine.paytableId} tier={item} onChoose={setTier} />)}
+    {chart && TIERS.map(item => item !== tier && <OtherLadder key={item} paytableId={machine.paytableId} tier={item} onChoose={switchTo} />)}
     {!info || (!chart && !info.error) ? <p className="status-note" role="status">Loading the {tier} chart… A table's first charts take a few seconds (longer for a pay table you entered yourself).</p>
       : info.error ? <p className="status-note" role="alert">Couldn't load the chart: {info.error}</p>
       : chart && <>

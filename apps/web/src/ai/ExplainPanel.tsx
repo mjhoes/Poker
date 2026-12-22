@@ -8,7 +8,7 @@ import { explainService } from "./explain";
 import { formatCost, modelFor, modelInfo, PROVIDERS, providerName, TIERS } from "./models";
 import { aiService, useAiStore } from "./store";
 import type { Hand } from "@perfect-draw/engine";
-import { gradeLabel } from "../table/Feedback";
+import { citedLineText } from "../training/chart-text";
 import { engineClient } from "../worker/client";
 import { signal } from "../diagnostics";
 import { useStrategyChart } from "../state/strategy-chart";
@@ -79,7 +79,9 @@ export function ExplainPanel({ input, paytableId }: { input: ExplainInput; payta
       if (!await engineClient().hasStrategyCharts(paytableId)) return facts;
       const citation = await engineClient().strategyCitation(input.hand as unknown as Hand, paytableId, chart);
       if (citation.line === null || !citation.lineLabel) return facts;
-      return explainFacts({ ...input, chart: { chart, line: citation.line + 1, of: citation.lineCount, rule: gradeLabel(citation.lineLabel, citation.familyId), agreesWithBestHold: citation.mask === input.best.mask } });
+      // A Beginner line can list many holds; the explanation needs the one this hand has.
+      const rule = citedLineText({ ...citation, lineLabel: citation.lineLabel }).hold;
+      return explainFacts({ ...input, chart: { chart, line: citation.line + 1, of: citation.lineCount, rule, agreesWithBestHold: citation.mask === input.best.mask } });
     } catch { return facts; } // the explanation works without it
   };
   const explain = async () => {

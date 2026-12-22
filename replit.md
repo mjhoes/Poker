@@ -415,6 +415,8 @@ R3 — why one hold beats another:
   the chart picks the hold; `selectStrategyHold` is now a wrapper). The chart is the player's
   (see Adaptive training, round B). A line is shown only for the hand, table and chart it was found for.
   Charts are max-bet only. Custom tables: `hasStrategyCharts()` is false until built (button, ~20 s once).
+  A line that lists several holds is cited by the one this hand has (`citedLineText`), with the whole line in small print;
+  the AI gets only that hold. `readyCharts()` returns a table's charts or null and never computes them (the print panel).
 - Other tables: worker `analyzeAcross(cards, targets)` (your machines + the seven popular tables, deduplicated by table
   and bet, excluding the selected one). It uses the direct solver (`analyzeHand`, ~10 ms per table) rather than the
   fast solver, whose per-family subset tables cost ~0.5 s each and are cleared on family switches.

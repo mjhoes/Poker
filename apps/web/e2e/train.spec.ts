@@ -375,6 +375,7 @@ test("Strategy Ladder: choose a chart, climb its first line at max bet, and carr
   await expect(panel.getByRole("button", { name: "Intermediate", exact: true })).toHaveAttribute("aria-pressed", "true");
   await panel.getByRole("button", { name: "Switch to Beginner" }).click({ timeout: 60_000 });
   await expect(panel.getByRole("button", { name: "Beginner", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(panel.getByRole("button", { name: "Beginner", exact: true })).toBeFocused(); // the button pressed is gone
   await expect(progress).toContainText("1 of 15 learned");
   await expect(panel).not.toContainText("You also have progress");
   expect(errors).toEqual([]);

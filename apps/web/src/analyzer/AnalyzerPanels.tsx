@@ -7,8 +7,8 @@ import { findPaytable } from "../paytables/catalog";
 import { useStrategyChart } from "../state/strategy-chart";
 import { CardFace } from "../table/CardFace";
 import { maskIndexes, shortCard } from "../table/cards";
-import { gradeLabel, heldName } from "../table/hold-names";
-import { chartFiguresText } from "../training/chart-text";
+import { heldName } from "../table/hold-names";
+import { chartFiguresText, citedLineText } from "../training/chart-text";
 import { engineClient } from "../worker/client";
 import type { StrategyCitation } from "../worker/engine-api";
 import { compareAcross } from "./ranked-holds";
@@ -47,6 +47,7 @@ export function StrategyPanel({ cards, paytableId, coins, bestMask, bestEv, onSh
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, coins, ready]);
 
+  const line = citation?.lineLabel ? citedLineText({ ...citation, lineLabel: citation.lineLabel }) : null;
   const differs = citation && citation.mask !== bestMask && citation.ev < bestEv - 1e-9;
   return <section className="panel panel-pad analyzer-panel" aria-label="Strategy chart">
     <div className="analyzer-panel-head"><h2>Strategy chart</h2>
@@ -62,10 +63,11 @@ export function StrategyPanel({ cards, paytableId, coins, bestMask, bestEv, onSh
       : ready === null || (!citation && !error) ? <p className="analyzer-note" role="status">{ready === null ? "Checking for charts…" : "Finding the chart line…"}</p>
       : error ? <p className="analyzer-note is-error" role="alert">{error}</p>
       : citation && <div className="citation">
-        {citation.line === null
+        {citation.line === null || !line
           ? <p className="citation-line"><strong>No line applies</strong> on the {tier} chart: it says to draw five new cards.</p>
           : <p className="citation-line"><span className="citation-where">{tier} chart · line {citation.line + 1} of {citation.lineCount}</span>
-            <strong>{gradeLabel(citation.lineLabel!, citation.familyId)}</strong>{citation.exception && <span className="citation-exception"> (an exception on this line)</span>}</p>}
+            <strong>{line.hold}</strong>{citation.exception && <span className="citation-exception"> (an exception on this line)</span>}</p>}
+        {line?.whole && <p className="analyzer-note">The whole line, in order: {line.whole}.</p>}
         {differs
           ? <p className="citation-differs">The chart keeps <button type="button" className="link-button" onClick={() => onShow(citation.mask)}>{heldText(cards, citation.mask)}</button> ({heldName(citation.label, citation.mask, citation.familyId)}) instead of the best hold, giving up {credits(bestEv - citation.ev)} credits here. Simpler charts trade a little return for being easier to remember.</p>
           : <p className="citation-agrees">This is the best hold.</p>}

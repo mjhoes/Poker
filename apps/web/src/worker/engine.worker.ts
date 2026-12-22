@@ -113,13 +113,63 @@ async function ladderFor(paytableId: string, tier: LadderTier) {
   return { key: value.key, value, analysis, ...entry };
 }
 
-/** Two screens can ask for a table's charts at once (the Rule Lab and the printed strategy do): it is read once for both. */
-const reading = new Map<string, Promise<AnalysisSummary>>();
-function readOnce(keyOrId: string, read: () => Promise<AnalysisSummary>) {
-  const running = reading.get(keyOrId) ?? read().finally(() => reading.delete(keyOrId));
-  reading.set(keyOrId, running);
-  return running;
+/** Two screens can ask for a table's charts at once (the Rule Lab and the printed strategy do): the work is done once for both. */
+function sharing<T>(work: (keyOrId: string) => Promise<T>) {
+  const running = new Map<string, Promise<T>>();
+  return (keyOrId: string) => {
+    const current = running.get(keyOrId) ?? work(keyOrId).finally(() => running.delete(keyOrId));
+    running.set(keyOrId, current);
+    return current;
+  };
 }
+
+/** A table's charts from memory, this device or the download; where there are none, how to compute them (about 20 s). */
+const findCharts = sharing<AnalysisSummary | { compute: () => Promise<AnalysisSummary> }>(async keyOrId => {
+  const table = PAY_TABLE_LIBRARY.find(x => x.id === keyOrId || x.slug === keyOrId ||
+    analysisKey(x.familyId, standardVariant.valueVector(x, 5, {}), 5) === keyOrId);
+  // A hand-entered table has no static asset: its first analysis is computed on this device and then cached.
+  const custom = table ? undefined : await db.records("paytables").get(keyOrId);
+  if (custom && custom.deletedAt == null) {
+    const vector = standardVariant.valueVector(custom, 5, {});
+    const customKey = analysisKey(custom.familyId, vector, 5);
+    const cachedCustom = loaded.get(customKey) ?? await (async () => {
+      const raw = await db.records("analyses").get(customKey);
+      if (raw?.engineVersion !== ENGINE_VERSION) return undefined;
+      try { return deserializeAnalysis(JSON.parse(await raw.perHandBlob.text())); } catch { return undefined; }
+    })();
+    if (cachedCustom) { retain(customKey, cachedCustom); return summary(cachedCustom); }
+    return { compute: () => api.analyzeGame(custom.familyId, vector, 5) };
+  }
+  const key = table ? analysisKey(table.familyId, standardVariant.valueVector(table, 5, {}), 5) : keyOrId;
+  const existing = loaded.get(key);
+  if (existing) return summary(existing);
+  const raw = await db.records("analyses").get(key);
+  if (raw?.engineVersion === ENGINE_VERSION) {
+    try {
+      const analysis = deserializeAnalysis(JSON.parse(await raw.perHandBlob.text()));
+      if (analysisKey(analysis.familyId, analysis.valueVector, analysis.betCoins) !== key) throw new Error("Cached analysis key mismatch");
+      retain(key, analysis); return summary(analysis);
+    } catch {
+      // A corrupt derived cache can be replaced from verified static assets, never an EV fallback.
+      await db.records("analyses").delete(key);
+    }
+  }
+  if (!table) throw new Error("No cached analysis with this key. Analyze this pay table first.");
+  try {
+    const manifest = await loadPrecomputedManifest(download);
+    return await cache(await loadPrecomputedAnalysis(table.id, manifest, download), table.id);
+  } catch (downloadError) {
+    // The static file is only a shortcut: the engine can compute the same analysis exactly on this device.
+    return { compute: async () => {
+      try { return await api.analyzeGame(table.familyId, standardVariant.valueVector(table, 5, {}), 5); }
+      catch { throw downloadError; }
+    } };
+  }
+});
+const loadCharts = sharing(async keyOrId => {
+  const charts = await findCharts(keyOrId);
+  return "compute" in charts ? charts.compute() : charts;
+});
 
 const api: EngineAPI = {
   rollupDecisions: timeZone => rollupDecisions(timeZone, async (table, coins) => {
@@ -172,46 +222,11 @@ const api: EngineAPI = {
     prepareSolver(table.familyId);
     return analyzeHandFast(cards, standardVariant.valueVector(table, coins, {}), table.familyId);
   },
-  loadAnalysis: keyOrId => readOnce(keyOrId, async () => {
-    const table = PAY_TABLE_LIBRARY.find(x => x.id === keyOrId || x.slug === keyOrId ||
-      analysisKey(x.familyId, standardVariant.valueVector(x, 5, {}), 5) === keyOrId);
-    // A hand-entered table has no static asset: its first analysis is computed here (about 20 s) and then cached.
-    const custom = table ? undefined : await db.records("paytables").get(keyOrId);
-    if (custom && custom.deletedAt == null) {
-      const vector = standardVariant.valueVector(custom, 5, {});
-      const customKey = analysisKey(custom.familyId, vector, 5);
-      const cachedCustom = loaded.get(customKey) ?? await (async () => {
-        const raw = await db.records("analyses").get(customKey);
-        if (raw?.engineVersion !== ENGINE_VERSION) return undefined;
-        try { return deserializeAnalysis(JSON.parse(await raw.perHandBlob.text())); } catch { return undefined; }
-      })();
-      if (cachedCustom) { retain(customKey, cachedCustom); return summary(cachedCustom); }
-      return api.analyzeGame(custom.familyId, vector, 5);
-    }
-    const key = table ? analysisKey(table.familyId, standardVariant.valueVector(table, 5, {}), 5) : keyOrId;
-    const existing = loaded.get(key);
-    if (existing) return summary(existing);
-    const raw = await db.records("analyses").get(key);
-    if (raw?.engineVersion === ENGINE_VERSION) {
-      try {
-        const analysis = deserializeAnalysis(JSON.parse(await raw.perHandBlob.text()));
-        if (analysisKey(analysis.familyId, analysis.valueVector, analysis.betCoins) !== key) throw new Error("Cached analysis key mismatch");
-        retain(key, analysis); return summary(analysis);
-      } catch {
-        // A corrupt derived cache can be replaced from verified static assets, never an EV fallback.
-        await db.records("analyses").delete(key);
-      }
-    }
-    if (!table) throw new Error("No cached analysis with this key. Analyze this pay table first.");
-    try {
-      const manifest = await loadPrecomputedManifest(download);
-      return cache(await loadPrecomputedAnalysis(table.id, manifest, download), table.id);
-    } catch (downloadError) {
-      // The static file is only a shortcut: the engine can compute the same analysis exactly on this device.
-      try { return await api.analyzeGame(table.familyId, standardVariant.valueVector(table, 5, {}), 5); }
-      catch { throw downloadError; }
-    }
-  }),
+  loadAnalysis: loadCharts,
+  async readyCharts(paytableId) {
+    const charts = await findCharts(paytableId);
+    return "compute" in charts ? null : charts;
+  },
   async analyzeGame(family, vector, betCoins, progress) {
     prepareSolver(family);
     const analysis = analyzeGame(family, vector, progress, { betCoins });

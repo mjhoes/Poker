@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
+import { liveQuery } from "dexie";
 import type { Machine } from "@perfect-draw/shared";
 import { Button, ChoiceChips } from "../components/ui";
 import { errorMessage } from "../hooks/useActionRunner";
+import { db } from "../data/db";
 import type { Paper } from "../print/strategy-pdf";
 import { PRINT_TIERS, printService } from "../services/print";
 import { signal } from "../diagnostics";
@@ -20,18 +22,20 @@ export function defaultPaper(language = typeof navigator === "undefined" ? "en-U
   } catch { return "a4"; }
 }
 
-/** A table's charts, for their figures: null until they're known. Never starts a build, which can take 20 s; `made` asks again after a PDF built them. */
-function useCharts(paytableId: string, made: boolean) {
+/** A table's charts, for their figures: null until there are some. Never computes them (about 20 s), but looks again when another screen or a PDF has. */
+function useCharts(paytableId: string) {
   const [value, setValue] = useState<{ paytableId: string; analysis: AnalysisSummary } | null>(null);
   useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      if (!await engineClient().hasStrategyCharts(paytableId)) return;
-      const analysis = await engineClient().loadAnalysis(paytableId);
-      if (!cancelled) setValue({ paytableId, analysis });
-    })().catch(() => { /* the choice and the PDF work without the figures */ });
-    return () => { cancelled = true; };
-  }, [paytableId, made]);
+    let done = false;
+    const saved = liveQuery(() => db.records("analyses").toCollection().primaryKeys()).subscribe(() => {
+      if (done) return;
+      engineClient().readyCharts(paytableId).then(analysis => {
+        if (done || !analysis) return;
+        done = true; setValue({ paytableId, analysis });
+      }, () => { /* the choice and the PDF work without the figures */ });
+    });
+    return () => { done = true; saved.unsubscribe(); };
+  }, [paytableId]);
   return value?.paytableId === paytableId ? value.analysis : null;
 }
 
@@ -44,7 +48,7 @@ export function PrintPanel({ machine, cardCount, busy }: { machine: Machine; car
   const [paper, setPaper] = useState<Paper>(() => defaultPaper());
   const [working, setWorking] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
-  const charts = useCharts(machine.paytableId, !!result?.ok);
+  const charts = useCharts(machine.paytableId);
   const list = charts?.strategyLists.find(item => item.tier === tier);
   // On a phone the PDF goes to the share sheet, which needs its own tap once the file is made.
   const [ready, setReady] = useState<File | null>(null);

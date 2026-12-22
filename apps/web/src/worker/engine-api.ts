@@ -82,6 +82,8 @@ export interface EngineAPI {
   analyzeHand(cards: Hand, paytableId: string, coins: number): Promise<HandAnalysis>;
   analyzeGame(familyId: GameFamilyId, vector: ValueVector, betCoins: number, progress?: (value: AnalysisProgress) => void): Promise<AnalysisSummary>;
   loadAnalysis(keyOrPaytableId: string): Promise<AnalysisSummary>;
+  /** The same, or null where the charts would have to be computed (about 20 s): it never starts that. */
+  readyCharts(paytableId: string): Promise<AnalysisSummary | null>;
   /** Max-bet return for an unsaved pay table (the editor's live figure). Nothing is cached. */
   previewGame(familyId: GameFamilyId, vector: ValueVector): Promise<GamePreview>;
   /** Return, variance and hit frequency for a table at a bet, without loading the full hand-by-hand analysis. */
