@@ -64,7 +64,7 @@ function App() {
   const shownSession = route === "/session" ? (sessionViewId ? sessions[sessionViewId] : undefined) ?? activeSession ?? openSessions[0] : activeSession;
   const openRoom = useCallback(() => navigate("/session"), [navigate]);
 
-  const play = useSessionActions({ runner, confirm, shownSessionId: shownSession?.id, onShowSession: setSessionViewId, onOpenRoom: openRoom });
+  const play = useSessionActions({ runner, confirm, shownSession, onShowSession: setSessionViewId, onOpenRoom: openRoom });
   const backup = useBackup({ run, confirm });
   const tableAnalysis = useTableAnalysis(shownSession, route === "/session", shownSession ? currentBet(shownSession).coins : undefined);
   const ledger = useWalletLedger(selectedWallet, [wallets, decisionCount]);
@@ -159,7 +159,7 @@ function App() {
       {route === "/stats" && <StatsPage machines={machines} decisionCount={decisionCount} onTrainStarted={() => { setSessionViewId(null); openRoom(); }} onGoMachines={() => navigate("/")} />}
       {route === "/heuristics" && <HeuristicsPage machines={machines} busy={busy} run={run} />}
       {route === "/train" && <TrainPage machines={machines} busy={busy} run={run} onOpenRoom={() => { setSessionViewId(null); openRoom(); }} />}
-      {route === "/session" && <SessionPage session={shownSession} felt={roomFelt ?? "felt"} sessions={historySessions} run={run}
+      {route === "/session" && <SessionPage session={play.session} felt={roomFelt ?? "felt"} sessions={historySessions} run={run}
         analysis={tableAnalysis.analysis} analysisError={tableAnalysis.error} analysisLoading={tableAnalysis.loading} onRetry={tableAnalysis.request}
         busy={busy} playError={play.playError} onRetryPlay={play.retryPlay}
         onPause={play.pause} onResume={play.resume} onClose={play.close}
