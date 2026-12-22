@@ -7,6 +7,7 @@ import { PRINT_TIERS, printService } from "../services/print";
 import { signal } from "../diagnostics";
 import { downloadFile, prefersShareSheet, shareableFile, shareFile } from "../services/save-file";
 import type { LadderTier } from "../worker/engine-api";
+import { loadPart } from "../updates";
 
 /** Letter paper where it's the usual size; A4 everywhere else. */
 export function defaultPaper(language = typeof navigator === "undefined" ? "en-US" : navigator.language): Paper {
@@ -44,7 +45,7 @@ export function PrintPanel({ machine, cardCount, busy }: { machine: Machine; car
     setWorking(true); setResult(null); setReady(null);
     try {
       const { content, filename } = await printService.strategy(machine.id, tier);
-      const { buildStrategyPdf } = await import("../print/strategy-pdf");
+      const { buildStrategyPdf } = await loadPart("The PDF maker", () => import("../print/strategy-pdf"));
       const { bytes, layout } = await buildStrategyPdf(content, paper);
       if (stale()) { signal("print:build-dropped"); return; }
       const contents = `${layout.fullPages} ${layout.fullPages === 1 ? "page" : "pages"} and a wallet card of ${layout.wallet.panels} panels`;

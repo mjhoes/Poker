@@ -1,6 +1,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import { startUpdates } from "./updates";
 // Cascade order matters: tokens, then base and layout, shared components, then page styles.
 import "./styles/tailwind.css";
 import "./styles/fonts.css";
@@ -25,3 +26,4 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
     <App />
   </React.StrictMode>,
 );
+if (import.meta.env.PROD) startUpdates();

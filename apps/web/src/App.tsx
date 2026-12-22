@@ -35,6 +35,7 @@ import { CruisePage } from "./pages/CruisePage";
 import { TrainPage } from "./pages/TrainPage";
 import { HeuristicsPage } from "./pages/HeuristicsPage";
 import { BuildStamp } from "./components/BuildStamp";
+import { UpdateNotice } from "./components/UpdateNotice";
 
 type Dialog =
   | { kind: "machine"; machine?: Machine }
@@ -129,7 +130,7 @@ function App() {
     if (draft) await run(() => machineService.save(draft), { success: "Machine added. Press Play when you're ready." });
   }
 
-  if (!ready) return <div className="app-shell"><div className="topline" /><div className="main-content loading-screen">{storeError ? <div className="error-banner" role="alert">Local storage could not be opened. {storeError}<br />Refresh to retry after checking browser storage permissions.</div> : <><div className="skeleton" /><p className="eyebrow" style={{ marginTop: 18 }}>Opening your private training room…</p></>}</div></div>;
+  if (!ready) return <div className="app-shell"><div className="topline" /><div className="main-content loading-screen"><UpdateNotice />{storeError ? <div className="error-banner" role="alert">Local storage could not be opened. {storeError}<br />Refresh to retry after checking browser storage permissions.</div> : <><div className="skeleton" /><p className="eyebrow" style={{ marginTop: 18 }}>Opening your private training room…</p></>}</div></div>;
   const roomFelt = route === "/session" && shownSession ? feltFor(shownSession, machines) : undefined;
   const dialogProps = { busy, run, onClose: closeDialog };
 

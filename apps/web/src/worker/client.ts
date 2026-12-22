@@ -1,5 +1,6 @@
 import { wrap, proxy } from "comlink";
 import type { EngineAPI } from "./engine-api";
+import { checkForUpdate, updateNeeded } from "../updates";
 import type { AnalysisProgress, GameFamilyId, ValueVector } from "@perfect-draw/engine";
 
 let instance: EngineAPI | undefined;
@@ -24,7 +25,11 @@ export function engineClient() {
     const current = worker;
     worker.addEventListener("error", event => {
       event.preventDefault();
-      if (worker === current) disconnect(new Error("The local engine stopped. Retry this action; your saved hand has not changed."));
+      if (worker !== current) return;
+      // An error with no message is the script itself not loading; retrying can't help once an update removed its file.
+      const update = "message" in event && event.message ? null : updateNeeded("The local engine");
+      if (!update) void checkForUpdate();
+      disconnect(new Error(update ? `${update} Your saved hand has not changed.` : "The local engine stopped. Retry this action; your saved hand has not changed."));
     });
     worker.addEventListener("messageerror", () => {
       if (worker === current) disconnect(new Error("The local engine response could not be read. Retry this action."));

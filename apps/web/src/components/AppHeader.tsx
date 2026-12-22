@@ -3,6 +3,7 @@ import type { Session } from "@perfect-draw/shared";
 import { Badge } from "./ui";
 import { creditLabel, sessionModeName, money } from "./UiHelpers";
 import { Icon } from "./Icons";
+import { UpdateNotice } from "./UpdateNotice";
 import type { Route } from "../hooks/useRoute";
 
 const NAV: { route: Route; label: string }[] = [
@@ -54,6 +55,7 @@ export function AppHeader({ route, openSessions, activeSessionId, shownSessionId
       <nav ref={nav} className="nav-links" aria-label="Main navigation" onFocus={event => { if (event.target.matches(":focus-visible")) showLink(event.currentTarget, event.target); }}>
         {NAV.map(item => <a key={item.route} className={`nav-link ${route === item.route ? "active" : ""}`} href={`#${item.route}`}>{item.label}</a>)}
       </nav>
+      <UpdateNotice />
       {bankrollCents !== null && <a className="bankroll-chip" href="#/wallets" aria-label={`Bankroll ${money(bankrollCents)}. Open wallets.`}>
         <Icon name="wallet" size={16} /><span className="bankroll-label">Bankroll</span><strong>{money(bankrollCents)}</strong>
       </a>}
