@@ -17,6 +17,8 @@
 .train-cards { min-width: 520px; }
 .training-note .btn { margin-top: 8px; }
 .train-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ladder-other { width: 100%; margin: 0; padding: 8px 10px; border-radius: var(--radius-md); background: var(--surface-2); font-size: var(--text-sm); line-height: 1.5; }
+.ladder-other .link-button { font-size: inherit; }
 .ladder-progress { display: grid; gap: 2px; width: 100%; font-size: var(--text-sm); }
 .ladder-progress strong { font-size: var(--text-md); }
 .ladder-progress .muted { color: var(--muted); font-size: var(--text-xs); }

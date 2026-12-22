@@ -122,8 +122,8 @@ describe("explaining a comparison", () => {
     expect(record).toMatchObject({ provider: "anthropic", model: "claude-opus-5-5", tier: "heavy", inputTokens: 2500, outputTokens: 900, explanation: good });
     expect(record.estCost).toBeCloseTo((2500 * 4 + 900 * 20) / 1e6, 12);
     expect(prompts[0]).toContain("\"chance\": \"1 in 1,081\"");
-    expect(await explainService.saved(key, "anthropic", "heavy")).toEqual(record);
-    expect(await explainService.saved(key, "anthropic", "light")).toBeNull();
+    expect(await explainService.saved(key, "anthropic", "heavy", "Beginner")).toEqual(record);
+    expect(await explainService.saved(key, "anthropic", "light", "Beginner")).toBeNull();
   });
   it("saves an explanation under the model that actually wrote it, after a fallback", async () => {
     const { AiError } = await import("../src/ai/types");
@@ -139,20 +139,39 @@ describe("explaining a comparison", () => {
     }));
     const { record } = await explainService.explain({ key, facts, provider: "anthropic", tier: "heavy" });
     expect(record).toMatchObject({ provider: "openai", model: "gpt-6.2-astra", tier: "heavy" });
-    expect(await explainService.saved(key, "anthropic", "heavy")).toBeNull();
-    expect(await explainService.saved(key, "openai", "heavy")).toEqual(record);
-    expect(await explainService.latest(key)).toEqual(record);
+    expect(await explainService.saved(key, "anthropic", "heavy", "Beginner")).toBeNull();
+    expect(await explainService.saved(key, "openai", "heavy", "Beginner")).toEqual(record);
+    expect(await explainService.latest(key, "Beginner")).toEqual(record);
+  });
+  it("a saved explanation is shown only with the chart whose line it was given", async () => {
+    const chartFacts = (chart: "Beginner" | "Expert") => explainFacts({ ...baseInput, chart: { chart, line: 3, of: 15, rule: "3 to a Royal Flush", agreesWithBestHold: true } });
+    const ask = async (chart: "Beginner" | "Expert") => {
+      replies.push({ ...good, howToRemember: `Line 3 of the ${chart} chart.` });
+      return (await explainService.explain({ key, facts: chartFacts(chart), provider: "anthropic", tier: "heavy" })).record;
+    };
+    const expert = await ask("Expert");
+    expect(expert.chart).toBe("Expert");
+    expect(prompts.at(-1)).toContain("\"chart\": \"Expert\"");
+    expect(await explainService.saved(key, "anthropic", "heavy", "Beginner")).toBeNull();
+    expect(await explainService.latest(key, "Beginner")).toBeNull();
+    // Both charts' explanations are kept, each with its own.
+    const beginner = await ask("Beginner");
+    for (const [chart, record] of [["Expert", expert], ["Beginner", beginner]] as const) {
+      expect(await explainService.saved(key, "anthropic", "heavy", chart)).toEqual(record);
+      expect(await explainService.latest(key, chart)).toEqual(record);
+    }
   });
   it("never finds an explanation saved in the old units (credits), and saves the new one beside it", async () => {
     replies.push(good);
     const { record } = await explainService.explain({ key, facts, provider: "anthropic", tier: "heavy" });
     expect(record).toMatchObject({ promptVersion: 2 });
-    const old = { ...record, id: record.id.replace(/^v2/, "v1"), promptVersion: 1, createdAt: record.createdAt + 1000, explanation: { ...good, why: "The royal adds 3.70 credits." } };
+    const { chart: _chart, ...rest } = record;
+    const old = { ...rest, id: record.id.replace(/^v2/, "v1"), promptVersion: 1, createdAt: record.createdAt + 1000, explanation: { ...good, why: "The royal adds 3.70 credits." } };
     await db.records("aiExplanations").put(old);
-    expect(await explainService.latest(key)).toEqual(record);
+    expect(await explainService.latest(key, "Expert")).toEqual(record);
     await db.records("aiExplanations").delete(record.id);
-    expect(await explainService.latest(key)).toBeNull();
-    expect(await explainService.saved(key, "anthropic", "heavy")).toBeNull();
+    expect(await explainService.latest(key, "Expert")).toBeNull();
+    expect(await explainService.saved(key, "anthropic", "heavy", "Expert")).toBeNull();
     expect(await db.records("aiExplanations").count()).toBe(1);
   });
   it("retries when the reply gives a percentage of the bet as credits", async () => {
@@ -169,7 +188,7 @@ describe("explaining a comparison", () => {
     replies.push({ ...good, why: "Worth 12 credits." }, { ...good, why: "Worth 12 credits." });
     await expect(explainService.explain({ key, facts, provider: "anthropic", tier: "medium" }))
       .rejects.toThrow("The explanation didn't match the engine's numbers, so it isn't shown.");
-    expect(await explainService.saved(key, "anthropic", "medium")).toBeNull();
+    expect(await explainService.saved(key, "anthropic", "medium", "Beginner")).toBeNull();
     // Every call that ran was paid for, so all four are in the usage log.
     expect((await usageService.summary()).calls).toBe(4);
   });

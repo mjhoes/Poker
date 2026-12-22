@@ -2,6 +2,7 @@ import type { HoldComparison } from "../table/hold-breakdown";
 import { oneIn } from "../table/hold-breakdown";
 import { maskIndexes, shortCard } from "../table/cards";
 import { betShare } from "../components/ui/BetShare";
+import type { LadderTier } from "../worker/engine-api";
 
 /*
  * Grounded explanations: the model receives only the engine's numbers (these facts) and must not add any. Pure and unit
@@ -18,7 +19,7 @@ export interface ExplainInput {
   comparison: HoldComparison;
   /** The engine's own one-sentence summary (`comparisonSummary`). */ summary: string;
   /** The strategy chart's line for this hand, when the table's charts are available (max bet only). */
-  chart?: { chart: string; line: number; of: number; rule: string; agreesWithBestHold: boolean };
+  chart?: { chart: LadderTier; line: number; of: number; rule: string; agreesWithBestHold: boolean };
 }
 
 const holdCards = (hand: readonly number[], mask: number) => maskIndexes(mask).map(index => shortCard(hand[index])).join(" ") || "nothing (draw five new cards)";
@@ -138,7 +139,7 @@ export const EXPLAIN_SYSTEM = [
   "- commonMistake: one sentence on the tempting mistake this hand invites, or null if there isn't a typical one.",
   "",
   "If the DATA has a strategyChart, it is the line of a memorizable strategy chart that picks this hand's hold: mention",
-  "it in howToRemember (e.g. \"On the Expert chart, line 9: Two pair\"). If agreesWithBestHold is false, say the chart",
+  "it in howToRemember by the DATA's chart name (e.g. \"On the Beginner chart, line 9: Two pair\"). If agreesWithBestHold is false, say the chart",
   "simplifies this hand and the best hold is still the one to play.",
 ].join("\n");
 
