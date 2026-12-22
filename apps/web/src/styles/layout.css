@@ -60,7 +60,7 @@
 img.brand-mark { display: block; border-radius: 9px; background: none; box-shadow: 0 2px 6px rgb(16 40 31 / 18%); }
 /* "Update now", in the header's top row: always in view, never over the play controls, and nothing below moves when it
    appears (the brand name makes room for it). Empty, it takes no space. */
-.update-slot { margin-left: auto; }
+.update-slot { flex: 0 0 auto; margin-left: auto; }
 .update-slot:empty { position: absolute; }
 .update-slot:not(:empty) + .bankroll-chip { margin-left: 0; }
 .update-notice { display: flex; align-items: center; gap: 9px; white-space: nowrap; }
@@ -70,10 +70,13 @@ img.brand-mark { display: block; border-radius: 9px; background: none; box-shado
 .update-now:hover:not(:disabled) { border-color: #d0a535; background: #d0a535; }
 .loading-screen .update-notice { margin-bottom: 14px; }
 @media (max-width: 1440px) {
-  .has-update .brand-name, .has-update .update-text { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); }
+  .header-inner:has(.update-notice) .brand-name, .header-inner .update-text { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); }
 }
 /* Between a phone and a full-width window the nav fills the row: put the button ahead of it. */
 @media (min-width: 681px) and (max-width: 1240px) {
-  .has-update .brand { order: -2; flex: none; }
-  .has-update .update-slot { order: -1; margin-left: 0; }
+  .header-inner:has(.update-notice) .brand { order: -2; flex: 0 0 auto; }
+  .update-slot { order: -1; margin-left: 0; }
+}
+@media (max-width: 680px) {
+  .header-inner:has(.update-notice) { column-gap: 8px; } /* a seven-figure bankroll still fits at 320 px */
 }

@@ -16,6 +16,8 @@ export const useUpdatePhase = () => useSyncExternalStore(subscribe, () => phase,
 let container: ServiceWorkerContainer | undefined;
 let registration: ServiceWorkerRegistration | undefined;
 let reload = () => {};
+/** The installed version when this page opened, whether or not it controls the page (a hard reload goes past it). None on a first visit. */
+let running: ServiceWorker | null = null;
 /** Another tab applied an update: this page still runs, but the files it hasn't loaded yet are gone. */
 let replaced = false;
 let checking: Promise<void> | undefined, checkedAt = 0;
@@ -29,12 +31,13 @@ const offer = () => { if (phase === "current") setPhase("ready"); };
 function watch(found: ServiceWorkerRegistration) {
   if (found === registration) return;
   registration = found;
-  // Only a page that came from the installed version has something to update: a first visit's page is already current.
+  running ??= found.active;
+  // A first visit has nothing to update: its page is as new as the version it installs.
   const follow = () => {
     const next = found.installing;
-    next?.addEventListener("statechange", () => { if (next.state === "installed" && container?.controller) offer(); });
+    next?.addEventListener("statechange", () => { if (next.state === "installed" && running) offer(); });
   };
-  if (found.waiting && container?.controller) offer();
+  if (found.waiting && running) offer();
   follow();
   found.addEventListener("updatefound", follow);
 }
@@ -55,11 +58,11 @@ export function checkForUpdate(): Promise<void> {
 export function startUpdates(worker: ServiceWorkerContainer | undefined = navigator.serviceWorker, reloadPage = () => window.location.reload()) {
   if (!worker) return; // Not supported, or not a secure address: the app runs from the network and is always current.
   container = worker; reload = reloadPage;
-  let controlled = !!worker.controller;
+  running = worker.controller;
   worker.addEventListener("controllerchange", () => {
     if (phase === "updating") reload();
-    else if (controlled) { replaced = true; offer(); }
-    controlled = true; // the first install taking over the page it was opened from
+    else if (running && worker.controller !== running) { replaced = true; offer(); }
+    running = worker.controller; // on a first visit, the install taking over the page it was opened from
   });
   // A Home Screen app is brought back far more often than it's launched.
   document.addEventListener("visibilitychange", () => {
@@ -85,17 +88,25 @@ export function applyUpdate() {
 export function updateNeeded(part: string): string | null {
   // The waiting version replaces nothing yet, but the server has only its files: that matters only when online.
   if (!replaced && navigator.onLine === false) return null;
-  const downloading = phase === "current" && !!registration?.installing && !!container?.controller;
+  const downloading = phase === "current" && !!registration?.installing && !!running;
   if (phase === "current" && !downloading) return null;
   const press = document.querySelector("[aria-modal='true']") ? "Close this window, then press" : "Press";
   return `${part} needs the new version of Perfect Draw${downloading ? ", which is downloading" : ""}. ${press} Update now ${downloading ? "when it appears " : ""}at the top of the screen, then try again.`;
 }
 
-/** Loads code that's fetched on first use. A failure says what to do about it instead of naming a missing file. */
-export async function loadPart<T>(part: string, load: () => Promise<T>): Promise<T> {
+/** How Chrome and Edge, Firefox, Safari and Vite (for a stylesheet) say that a file couldn't be fetched. */
+const NOT_FETCHED = /dynamically imported module|importing a module script failed|unable to preload/i;
+/**
+ * Loads code that's fetched on first use. A failure says what to do about it instead of naming a missing file; `note`
+ * is added when that means updating.
+ */
+export async function loadPart<T>(part: string, load: () => Promise<T>, note = ""): Promise<T> {
   try { return await load(); }
   catch (cause) {
+    console.error(`${part} didn't load:`, cause);
+    if (!NOT_FETCHED.test(String(cause))) throw new Error(`${part} couldn't start. Close the app fully and open it again.`, { cause });
     await Promise.race([checkForUpdate(), new Promise(resolve => setTimeout(resolve, 5000))]);
-    throw new Error(updateNeeded(part) ?? `${part} couldn't be loaded. Check your connection and try again.`, { cause });
+    const update = updateNeeded(part);
+    throw new Error(update ? update + (note && ` ${note}`) : `${part} couldn't be loaded. Check your connection and try again.`, { cause });
   }
 }

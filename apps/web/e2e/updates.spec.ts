@@ -17,11 +17,11 @@ async function startStandIn(page: Page) {
     startUpdates(container);
   });
 }
-type StandIn = { standIn: EventTarget & { registration: EventTarget & { waiting: unknown; installing: unknown } } };
+type StandIn = { standIn: EventTarget & { controller: unknown; registration: EventTarget & { waiting: unknown; installing: unknown } } };
 /** A new version has been downloaded and waits. Tapping "Update now" makes it take over, as the real one does. */
 const versionArrives = (page: Page) => page.evaluate(() => {
   const { standIn } = window as unknown as StandIn;
-  const next = Object.assign(new EventTarget(), { state: "installing", postMessage: (message: { type: string }) => { if (message.type === "SKIP_WAITING") standIn.dispatchEvent(new Event("controllerchange")); } });
+  const next = Object.assign(new EventTarget(), { state: "installing", postMessage: (message: { type: string }) => { if (message.type === "SKIP_WAITING") { standIn.controller = next; standIn.dispatchEvent(new Event("controllerchange")); } } });
   standIn.registration.installing = next; standIn.registration.dispatchEvent(new Event("updatefound"));
   standIn.registration.installing = null; standIn.registration.waiting = next;
   next.state = "installed"; next.dispatchEvent(new Event("statechange"));
@@ -63,6 +63,18 @@ test("Update now fits every width without moving the hand being played, and the 
   expect(errors).toEqual([]);
 });
 
+test("Update now shares the smallest screen's header with a seven-figure bankroll", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  await createPlayTable(page, { amount: "9999999.99" });
+  await page.evaluate(() => document.fonts.ready);
+  await startStandIn(page);
+  const header = await page.locator(".app-header").boundingBox();
+  await versionArrives(page);
+  await expect(updateButton(page)).toBeVisible();
+  expect(await page.locator(".app-header").boundingBox()).toEqual(header);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
 test("a new version arriving during a dialog leaves it alone", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/#/wallets");
@@ -99,7 +111,7 @@ test("code an update removed says to update, not that a file is missing", async 
   await page.reload();
   await page.route(/engine\.worker\.ts/, route => route.fulfill({ status: 404, body: "Not found" }));
   await startStandIn(page);
-  await page.evaluate(() => (window as unknown as StandIn).standIn.dispatchEvent(new Event("controllerchange")));
+  await page.evaluate(() => { const { standIn } = window as unknown as StandIn; standIn.controller = {}; standIn.dispatchEvent(new Event("controllerchange")); });
   await expect(updateButton(page)).toBeVisible();
   await page.evaluate(() => { location.hash = "#/analyze?hand=AsAc8d8h3c"; });
   await expect(page.getByRole("alert").filter({ hasText: "The local engine" }).first()).toContainText("The local engine needs the new version of Perfect Draw. Press Update now at the top of the screen, then try again. Your saved hand has not changed.");

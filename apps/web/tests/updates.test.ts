@@ -35,13 +35,15 @@ async function resume(seconds: number) {
   page.dispatchEvent(new Event("visibilitychange"));
   await settle();
 }
+const gone = () => Promise.reject(new TypeError("Failed to fetch dynamically imported module: https://app/assets/strategy-pdf-old.js"));
 const NEEDS = "The PDF maker needs the new version of Perfect Draw. Press Update now at the top of the screen, then try again.";
 
 beforeEach(() => {
   vi.resetModules(); vi.useFakeTimers(); reload.mockReset(); page.dialog = null;
+  vi.spyOn(console, "error").mockImplementation(() => {});
   vi.stubGlobal("window", new EventTarget()); vi.stubGlobal("document", page); vi.stubGlobal("navigator", { onLine: true });
 });
-afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
 describe("app updates", () => {
   it("looks for an update at launch and when the app comes back, at most once a minute", async () => {
@@ -107,6 +109,27 @@ describe("app updates", () => {
     expect(updates.updateNeeded("The PDF maker")).toBe(NEEDS);
   });
 
+  // A hard reload (Shift+Reload) opens the page past the service worker: installed, but with no controller.
+  it.each(["a deploy", "another tab's update"])("offers the update to a hard-reloaded page after %s", async how => {
+    const container = new FakeContainer();
+    container.registration.active = new FakeWorker("activated");
+    const { updates, registration } = await start({ installed: false, container });
+    if (how === "a deploy") {
+      registration.find(); registration.finish();
+      expect(updates.updateNeeded("The PDF maker")).toBe(NEEDS);
+    } else container.takeOver(new FakeWorker("activated"));
+    await expect(updates.loadPart("The PDF maker", gone)).rejects.toThrow(NEEDS);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("says nothing on a first visit whose install finished before the app looked", async () => {
+    const container = new FakeContainer();
+    const first = container.registration.active = new FakeWorker("activated");
+    const { updates } = await start({ installed: false, container });
+    container.takeOver(first);
+    expect(updates.updateNeeded("The PDF maker")).toBeNull();
+  });
+
   it("does nothing without service workers, and tries a failed registration again on return", async () => {
     const updates = await import("../src/updates");
     updates.startUpdates(undefined, reload); // navigator.serviceWorker is missing
@@ -123,7 +146,20 @@ describe("app updates", () => {
 });
 
 describe("code that can't be loaded", () => {
-  const gone = () => Promise.reject(new TypeError("Failed to fetch dynamically imported module: https://app/assets/strategy-pdf-old.js"));
+  it("adds what the update costs, only when it's the update that's needed", async () => {
+    const { updates, registration } = await start();
+    await expect(updates.loadPart("The PDF maker", gone, "Extra note.")).rejects.toThrow(/try again\.$/);
+    registration.find(); registration.finish();
+    await expect(updates.loadPart("The PDF maker", gone, "Extra note.")).rejects.toThrow(`${NEEDS} Extra note.`);
+  });
+
+  it("doesn't blame the connection, or an update, for code that loaded and then failed", async () => {
+    const { updates, registration } = await start();
+    registration.find(); registration.finish();
+    const broken = new ReferenceError("thing is not defined");
+    await expect(updates.loadPart("The PDF maker", () => Promise.reject(broken))).rejects.toThrow("The PDF maker couldn't start. Close the app fully and open it again.");
+    expect(console.error).toHaveBeenCalledWith("The PDF maker didn't load:", broken);
+  });
 
   it("finds the update that removed it, and says what to press", async () => {
     const { updates, registration } = await start();
