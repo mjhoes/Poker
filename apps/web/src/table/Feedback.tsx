@@ -4,6 +4,7 @@ import { BetShare, Button } from "../components/ui";
 import { Icon } from "../components/Icons";
 import { CardFace } from "./CardFace";
 import { cardName, maskIndexes } from "./cards";
+import { ChartRule } from "./ChartRule";
 import { HeldCards, HoldOptions, ordinal } from "./HoldOptions";
 import { gradeLabel, heldName, shortHoldName } from "./hold-names";
 
@@ -82,7 +83,7 @@ export function OptimalFeedback({ grade, session, open, onToggle }: { grade: Gra
   </div>;
 }
 
-/** A weaker hold was played: where it ranked and what it cost, then the ranked holds with the player's own explained. */
+/** A weaker hold was played: where it ranked, what it cost and the chart's rule, then the ranked holds with the player's own explained. */
 export function MistakeFeedback({ grade, session, open, onToggle }: { grade: Grade; session: Session; open: boolean; onToggle: () => void }) {
   const id = `holds-${session.state.handId ?? "hand"}`;
   const { place, of } = placeOf(grade, session);
@@ -91,6 +92,7 @@ export function MistakeFeedback({ grade, session, open, onToggle }: { grade: Gra
       sub={<>{of > 0 && <span className="verdict-rank">Yours: {ordinal(place)} best of {of} holds</span>}Best: {bestLine(grade, session)}</>} cost={cost(grade, session)}>
       {!open && canCompare(session) && <ShowHolds open={false} onToggle={onToggle} id={id} />}
     </Verdict>
+    <ChartRule grade={grade} session={session} />
     <Holds grade={grade} session={session} open={open} onToggle={onToggle} id={id} />
   </div>;
 }
@@ -108,6 +110,8 @@ export function HoldReview({ grade, session, busy, open, onToggle, onUseBest, on
       <Button variant="gold" icon="restore" disabled={busy} onClick={onUseBest}>Use best hold</Button>
       <Button variant="secondary" data-play-action="submit" disabled={busy} onClick={onDrawAnyway}>Draw anyway</Button>
     </div>
+    {/* Below the choices, so one that arrives after them can't move them under a finger. */}
+    <ChartRule grade={grade} session={session} />
     <Holds grade={grade} session={session} open={open} onToggle={onToggle} id={id} />
   </div>;
 }

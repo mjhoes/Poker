@@ -6,7 +6,7 @@ and fills in its section here.
 1. **Units:** mistakes and hold values as a percentage of the bet, with dollars beside. **Built**, below.
 2. **One strategy chart:** a single "your strategy chart" choice, starting on Beginner, used everywhere. **Built:** see
    docs/16 and replit.md "Adaptive training, round B".
-3. **The rule after a miss:** the chart line that would have found the best hold.
+3. **The rule after a miss:** the chart line that would have found the best hold. **Built**, below.
 4. **Chart terms:** "type 1", "straight penalty" and the like, explained in the app and on the printed
    strategy. **Built:** `packages/engine/src/chart-terms.ts`; see docs/18 and replit.md "Adaptive training, round B".
 5. **Teach, then test:** the Strategy Ladder teaches a line before testing it, and doesn't say which line a hand uses
@@ -56,3 +56,31 @@ quarter and at $5, on one line and on ten.
   with a number that isn't in the data. Explanations saved in the old units are no longer shown (the
   prompt version is part of their key). Old coach reports are kept, because they are the player's history, with a line
   saying their costs are in credits.
+
+## 3. The rule after a miss
+
+Under the verdict on a miss, one or two sentences from the player's own strategy chart (`table/ChartRule.tsx`). In warn before
+draw it comes under "Use best hold" and "Draw anyway", so it can't move them.
+
+| The hold played | Shows |
+|---|---|
+| Is on a lower line | "Your chart: line 5, 4 to a Flush, comes before line 6, Low pair." |
+| Is the right one plus extra cards | "Your chart: line 6, Low pair. Hold the pair alone." |
+| Is on the same line, listed later | "Your chart: line 12 lists Unsuited KQJ before Unsuited QJ." |
+| Has the same name, and the chart's tie rule decides (Deuces Wild) | "Your chart: line 15, Pair of 3s through Tens, fits more than one hold here. It takes the one with fewer cards: 5♣ 5♠." |
+| Isn't on the chart | "Your chart: line 6, Low pair. Your hold isn't on the chart." |
+| Any, and the chart's own hold isn't a best one | "This hand is an exception to your chart, which says line 13, 2 to a Royal (K–10). The Expert chart misses it too." or "… The Expert chart has it: line 43, …" |
+| Is what a wrong chart says | "You followed your chart: line 12, Unsuited AJ. But this hand is an exception. The Expert chart has it: line 43, 2 to a Royal (J–10)." |
+
+- **The engine decides, the app words it.** `readChart` (engine, `chart-compare.ts`) says which line picks the hold and why it
+  comes before the player's; `chartRuleText` (`table/chart-rule.ts`) puts that in words. A chart is right when its hold is
+  worth as much as the best one, even with other cards: then the text says the two are worth the same.
+- **Only at 5 coins**, by the hand's own bet: charts are for max bet. With fewer coins there's no rule.
+- **Only charts that are ready.** Nothing is computed for it (a custom table takes about 20 seconds), and if charts can't be
+  read nothing shows. The first miss on a table loads its charts after the verdict; from then on the rule shows with it.
+- **Where:** every hand graded at the table (Free Play, Rapid Drill, reviews and the other training). A Pay Table Switcher hand
+  uses its own table, a Strategy Ladder its own chart ("The ladder's Expert chart: …" when that isn't the player's). A
+  session report's list of misses doesn't have it: each links to the analyzer, which shows the chart line.
+- **Names are short**, as in the verdict, with details only where two holds would read the same. The terms aren't explained here:
+  the verdict uses the same names, and "Open in analyzer" explains the line's terms.
+- Nothing is saved.

@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import {
   analyzeGame, analyzeHandFast, canonicalizeHand, clearTrainingCache, evaluateRule, generateHand,
   generateStrategyList, getCanonicalHands, labelHold, parseHand, registerTrainingAnalysis,
-  selectStrategyHold, strategyChoice, validateRuleAST, describeHold,
+  readChart, selectStrategyHold, strategyChoice, validateRuleAST, describeHold,
   MEMORIZABLE_STRATEGY_TIERS, STRATEGY_TIERS, strategyExceptionCount, strategyMeetsTarget,
 } from "../src";
 import type { GameAnalysis, RuleAST, StrategyList } from "../src";
@@ -108,6 +108,7 @@ describe("engine-derived strategy tiers", () => {
         if (list.tier === "Perfect") { expect(choice.line).toBeNull(); continue; }
         if (choice.line === null) { expect(choice.mask).toBe(0); continue; }
         cited++;
+        if (list.forMemorization) expect(readChart(cards, "jacks_or_better", list)).toMatchObject({ mask: choice.mask, place: { line: choice.line } });
         const line = list.lines[choice.line];
         expect(line).toBeDefined();
         // Without an exception, the chosen hold is described by the cited line.

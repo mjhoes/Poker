@@ -2,6 +2,7 @@ import { getCanonicalHands } from "./canonical";
 import { describeHoldUnchecked, holdSuitPattern, refinementKey } from "./labels";
 import { getTrainingContext } from "./training";
 import { boundedChart } from "./chart-optimizer";
+import { chartPlaces } from "./chart-compare";
 import { strategyMeetsTarget } from "./strategy-targets";
 import { canonicalMaskOrder, CHART_TIE_RULE, holdPreference, isChartLabel, preferHold } from "./hold-policy";
 import { chartSections, deuceSection } from "./chart-sections";
@@ -373,25 +374,20 @@ export function strategyChoice(analysis: HandAnalysis, list: StrategyList): Stra
     throw new Error("Strategy and hand use different payout vectors.");
   }
   if (list.tier === "Perfect") return { mask: analysis.best.mask, line: null, exception: null };
-  const flat = list.lines.flatMap((line, index) => (line.alternatives ?? [line.label]).map(label => ({ label, index })));
-  const priority = new Map(flat.map(({ label }, rank) => [label, rank]));
-  let chosen = -1, bestPriority = Infinity, bestPreference = -Infinity;
+  const placeOf = chartPlaces(list);
+  let chosen = -1, lineIndex: number | null = null, bestPriority = Infinity, bestPreference = -Infinity;
   const maskOrder = canonicalMaskOrder(analysis.hand);
   for (const hold of analysis.results) {
     const pattern = describeHoldUnchecked(analysis.hand, hold.mask, analysis.familyId);
-    if (!isChartLabel(pattern.base)) continue;
-    const key = refinementKey(pattern, list.refinement);
-    const specific = priority.get(key), generic = list.refinement === 2 ? priority.get(pattern.base) : undefined;
-    const rank = specific === undefined ? generic : generic === undefined ? specific : Math.min(specific, generic);
-    if (rank === undefined) continue;
+    const place = placeOf(pattern);
+    if (!place) continue;
     const preference = holdPreference(pattern);
-    if (rank < bestPriority || rank === bestPriority && (preference > bestPreference ||
+    if (place.rank < bestPriority || place.rank === bestPriority && (preference > bestPreference ||
         preference === bestPreference && maskOrder[hold.mask] < maskOrder[chosen])) {
-      chosen = hold.mask; bestPriority = rank; bestPreference = preference;
+      chosen = hold.mask; lineIndex = place.line; bestPriority = place.rank; bestPreference = preference;
     }
   }
   if (chosen < 0) return { mask: 0, line: null, exception: null }; // No named rule: discard five, never an unnamed EV winner.
-  const lineIndex = flat[bestPriority]?.index ?? null;
   const selectedPattern = describeHoldUnchecked(analysis.hand, chosen, analysis.familyId);
   const selectedLine = list.lines.find(line => line.label === refinementKey(selectedPattern, list.refinement));
   for (const rule of selectedLine?.exceptions ?? []) {

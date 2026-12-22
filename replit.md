@@ -294,6 +294,10 @@ Phase 3 (done) — the session table:
     cost (all lines on a multi-line machine), open;
   - optimal: a brief "Optimal" stamp and one line, closed behind "Compare holds";
   - warn-before-draw: the best hold outlined on the table, "Use best hold" / "Draw anyway" on top, open.
+  After a miss, `ChartRule` adds the player's chart's rule (`readChart` in the engine, worded by `table/chart-rule.ts`; 5-coin
+  hands only; docs/22, section 3). Its charts come from `readyMemoryCharts`, which never computes any, once per table;
+  after that the rule is worked out in the page and shows in the same frame as the verdict. In a review it stays below the two
+  buttons, so it can't move them.
   Open, it shows the dealt hand marked against the best hold (raised gold = best hold keeps it; red =
   your hold differed on it; faded = neither keeps it) and the top five holds ranked, with your own hold
   below "⋯" when lower. One row is open at a time (yours after a miss, the runner-up after an optimal
