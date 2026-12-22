@@ -383,9 +383,12 @@ test("a refused cash-out shows why, wherever the dialog is scrolled, and a chang
   await expect(alert).toHaveText(/^This session just changed/);
   await expect.poll(inView).toBe(true);
   expect(await savedSessions(page)).toMatchObject([{ endedAt: null, cashInCents: 50_000 }]);
-  await page.waitForTimeout(1_100);
+  // Taps that keep coming get through once the notice has been up for a second.
   await dialog.getByLabel("Cash in").fill("600");
-  await save.click();
+  for (let tap = 0; tap < 10 && await dialog.count(); tap++) {
+    await page.evaluate(() => document.querySelector<HTMLButtonElement>(".modal button[type=submit]")?.click());
+    await page.waitForTimeout(400);
+  }
   await expect(dialog).toHaveCount(0);
   expect(await savedSessions(page)).toMatchObject([{ cashInCents: 60_000, cashOutCents: 10_000, notes: "Hot seat" }]);
 });

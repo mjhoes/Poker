@@ -269,13 +269,12 @@ export function CashOutDialog({ session, program, pace, busy, run, onClose }: Di
   } = typed;
   const [error, setError] = useState("");
   const seen = useRef({ updatedAt: session.updatedAt, noticeAt: -Infinity });
-  const showChanged = () => {
-    seen.current = { updatedAt: session.updatedAt, noticeAt: performance.now() };
-    setError(!editing && session.endedAt !== null ? CASHED_OUT : CHANGED_ELSEWHERE);
-  };
+  const showChanged = () => setError(!editing && session.endedAt !== null ? CASHED_OUT : CHANGED_ELSEWHERE);
   // In the same commit as the new readings, so no tap can come between them and the notice.
   useLayoutEffect(() => {
-    if (seen.current.updatedAt !== session.updatedAt) showChanged();
+    if (seen.current.updatedAt === session.updatedAt) return;
+    seen.current = { updatedAt: session.updatedAt, noticeAt: performance.now() };
+    showChanged();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session.updatedAt]);
   const now = Date.now();
@@ -299,7 +298,7 @@ export function CashOutDialog({ session, program, pace, busy, run, onClose }: Di
   })() : null;
   async function save(event: FormEvent) {
     event.preventDefault();
-    // A tap (or double tap) already on its way when the notice appeared can't be an answer to it.
+    // A tap (or double tap) already on its way when the notice appeared can't be an answer to it. Refusing one doesn't start the wait again.
     if (performance.now() - seen.current.noticeAt < NOTICE_MS) { showChanged(); return; }
     setError("");
     if (!valid) { setError("Check the amounts: dollars like 250.00, points and hands as whole numbers."); return; }

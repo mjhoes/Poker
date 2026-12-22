@@ -90,6 +90,9 @@ export function Modal({ title, subtitle, onClose, children, error, className = "
     if (!dialog || !alert) return;
     const frame = dialog.getBoundingClientRect(), box = alert.getBoundingClientRect();
     if (box.top < frame.top || box.bottom > frame.bottom) dialog.scrollTo({ top: dialog.scrollTop + box.top - frame.top - 16, behavior: "instant" });
+    // A phone's keyboard or a pinch zoom can cover part of the dialog itself.
+    const view = window.visualViewport, shown = alert.getBoundingClientRect();
+    if (view && (shown.top < view.offsetTop || shown.bottom > view.offsetTop + view.height)) alert.scrollIntoView({ block: "nearest", behavior: "instant" });
   }, [error, submits]);
 
   useEffect(() => {
