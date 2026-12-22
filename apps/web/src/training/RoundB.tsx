@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { liveQuery } from "dexie";
 import type { Machine, Session } from "@perfect-draw/shared";
 import { Button, Segmented } from "../components/ui";
+import { ChartTerms } from "../components/ChartTerms";
 import { errorMessage } from "../hooks/useActionRunner";
 import { db, live } from "../data/db";
 import { findPaytable, useAllPaytables } from "../paytables/catalog";
@@ -54,6 +55,7 @@ export function LadderPanel({ machine, busy, onStart }: { machine: Machine; busy
             <small>{!line.dealable ? "No deal to practice" : index === newest ? "Learning" : learned(index) ? "Learned" : ""}</small>
           </li>)}</ol>
         </details>
+        <ChartTerms labels={chart.lines.map(line => line.label)} familyId={chart.familyId} />
         <div className="train-actions">
           <Button variant="gold" icon="play" disabled={busy} onClick={() => onStart({ kind: "ladder", tier })}>{current ? "Continue ladder" : "Start ladder"}</Button>
           {current && <Button variant="secondary" size="sm" disabled={busy} onClick={() => onStart({ kind: "ladder", tier, restart: true })}>Start over</Button>}

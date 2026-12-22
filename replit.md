@@ -413,7 +413,7 @@ R3 — why one hold beats another:
   An analysis is shown only for exactly the current cards, table and bet (`computed.key`), never a stale one.
 - Strategy chart: worker `strategyCitation(cards, paytableId, tier)` uses the engine's `strategyChoice()` (which line of
   the chart picks the hold; `selectStrategyHold` is now a wrapper). Expert by default; Beginner/Intermediate switch.
-  Charts are max-bet only. Custom tables: `hasStrategyCharts()` is false until built (button, ~20 s once).
+  Under the line, "What the terms mean" explains the terms it uses (round B). Charts are max-bet only. Custom tables: `hasStrategyCharts()` is false until built (button, ~20 s once).
 - Other tables: worker `analyzeAcross(cards, targets)` (your machines + the seven popular tables, deduplicated by table
   and bet, excluding the selected one). It uses the direct solver (`analyzeHand`, ~10 ms per table) rather than the
   fast solver, whose per-family subset tables cost ~0.5 s each and are cleared on family switches.
@@ -626,6 +626,13 @@ R3 — why one hold beats another:
   review. Progress lives in the ladder sessions (`training.ladder`); a new ladder on the same table and chart carries
   on from the one with the newest `progressAt` (set at start and on each answer, so closing an old session can't undo
   a Start over), or starts over. Always 5 coins: `fixedBet` in `services/bet.ts`.
+- What the terms mean: `chartTerms(labels, familyId)` (engine, `chart-terms.ts`) explains the words those labels' names
+  use ("type 1", "inside", "straight penalty"; in Deuces Wild "gaps", "straight patterns", "low-end draw"), each with an
+  example. `components/ChartTerms.tsx` shows them closed until asked for, under the ladder's chart and under the
+  Analyzer's chart line, or shows nothing when none are used. The session note leaves them out: on small phones Deal is
+  already below the fold there. The meanings restate `describeHoldUnchecked` in words and
+  `packages/engine/tests/chart-terms.test.ts` checks them against real holds, so change them together; a new detail in
+  `describeLabel` needs a term too (`tests/print-pdf.test.ts` fails without one).
 - Pay Table Switcher: the machine's table plus one or two others of the same game. Each round deals a hand on the
   machine's table (75% one whose best hold differs on another table, `StatsEngine.switcherDeal`; "differs" = no hold is
   optimal on both, via the tie-aware `bestHoldDiffers` shared with Strategy Difference), then the same cards on
@@ -667,6 +674,8 @@ R3 — why one hold beats another:
   panels, type from 7 down to 5 pt).
 - A chart line's grouped holds are in order (each has its own priority; the tie-break applies only within one), so
   they're joined with "else", never "or", on the PDF and on Train's ladder chart (`training/chart-text.ts`).
+- Under the full-page chart, "What the terms mean" explains the terms its lines use (`chartTerms`, see round B). The
+  wallet card leaves it out: it would shrink the type or add panels on most charts.
 - Made in the browser with `pdf-lib` (standard Helvetica fonts, works offline). The library is lazy-loaded from
   `print/strategy-pdf.ts`. `services/print.ts` gathers the content; the engine's `ladderChart` now includes Deuces
   sections and the tie-break rule.

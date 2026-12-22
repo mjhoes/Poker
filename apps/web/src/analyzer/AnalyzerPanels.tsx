@@ -3,6 +3,7 @@ import type { StrategyTier } from "@perfect-draw/engine";
 import type { Hand } from "@perfect-draw/engine";
 import type { RecentHand } from "@perfect-draw/shared";
 import { Button, Segmented } from "../components/ui";
+import { ChartTerms } from "../components/ChartTerms";
 import { errorMessage } from "../hooks/useActionRunner";
 import { findPaytable } from "../paytables/catalog";
 import { CardFace } from "../table/CardFace";
@@ -69,6 +70,8 @@ export function StrategyPanel({ cards, paytableId, coins, bestMask, bestEv, onSh
           ? <p className="citation-differs">The chart keeps <button type="button" className="link-button" onClick={() => onShow(citation.mask)}>{heldText(cards, citation.mask)}</button> ({heldName(citation.label, citation.mask, citation.familyId)}) instead of the best hold, giving up {credits(bestEv - citation.ev)} credits here. Simpler charts trade a little return for being easier to remember.</p>
           : <p className="citation-agrees">This is the best hold.</p>}
         <p className="analyzer-note">Followed on every hand, the {tier} chart returns {citation.chartReturnPct.toFixed(3)}% (perfect play: {citation.optimalReturnPct.toFixed(3)}%).</p>
+        {/* The names on screen: the line's, and the chart's own hold when it isn't the best one. */}
+        <ChartTerms labels={[citation.lineLabel ?? "", differs ? citation.label : ""]} familyId={citation.familyId} />
       </div>}
   </section>;
 }

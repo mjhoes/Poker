@@ -1,3 +1,4 @@
+import { chartTerms } from "@perfect-draw/engine";
 import { PAY_TABLE_LIBRARY } from "@perfect-draw/paytables";
 import { uuid } from "@perfect-draw/shared";
 import type { RuleAST } from "@perfect-draw/engine";
@@ -57,6 +58,8 @@ export function printContent(input: { title: string; chart: LadderChart; coins: 
     ],
     walletNote: grouped ? "Hold the first match from the top. With “else”, the first one your hand has." : "Hold the first match from the top.",
     sections,
+    terms: chartTerms(chart.lines.map(line => line.label), chart.familyId as Parameters<typeof chartTerms>[1])
+      .map(({ term, meaning, example }) => ({ term, meaning: `${meaning} Example: ${example}` })),
     heuristics: input.cards.map(card => printHeuristic(card, chart.familyId)),
     heuristicsNote: `Scored at ${input.coins} ${input.coins === 1 ? "coin" : "coins"} on this pay table over every deal. Cost is the share of return you give up by following a card instead of perfect play.`,
     footer: `Perfect Draw · ${input.date.toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" })} · Check a casino's house rules before using a strategy card at the table.`,

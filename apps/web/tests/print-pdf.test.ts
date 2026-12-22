@@ -8,7 +8,7 @@ import { PAY_TABLE_LIBRARY } from "@perfect-draw/paytables";
 import { loadPrecomputedAnalysis, loadPrecomputedManifest } from "@perfect-draw/precomputed";
 import type { PrecomputedGameAnalysis, PrecomputedManifest } from "@perfect-draw/precomputed";
 import { heuristicSchema, newId } from "@perfect-draw/shared";
-import { buildStrategyPdf, layout, PAPER_SIZE, printable, WALLET_PANEL, wrap } from "../src/print/strategy-pdf";
+import { buildStrategyPdf, layout, PAPER_SIZE, printable, printableContent, WALLET_PANEL, wrap } from "../src/print/strategy-pdf";
 import type { Layout, Paper, PrintContent } from "../src/print/strategy-pdf";
 import { PRINT_TIERS, printContent, printHeuristic, slug, withoutDeuceCount } from "../src/services/print";
 import { ALTERNATIVES_JOIN } from "../src/training/chart-text";
@@ -99,7 +99,7 @@ describe("the strategy PDF on every library table", () => {
       for (const tier of PRINT_TIERS) {
         const chart = await chartFor(table.id, tier);
         const cards = table.id === jacks.id ? [card(), card({ ruleText: "Keep the low pair over a flush draw.", mnemonic: "Pairs stay put,\nbut a 2 says flush.", aiModel: "claude-test" })] : [];
-        const content = printContent({ title: table.name, chart, coins: 5, cards, date: new Date("2026-11-26T12:00:00") });
+        const content = printableContent(font.regular, printContent({ title: table.name, chart, coins: 5, cards, date: new Date("2026-11-26T12:00:00") }));
         const lines = content.sections.flatMap(section => section.lines);
         expect(lines).toHaveLength(chart.lines.length);
         if (chart.sections) expect(content.sections.map(section => section.title)).toEqual(["4 deuces held", "3 deuces held", "2 deuces held", "1 deuce held", "0 deuces held"]);
@@ -111,6 +111,16 @@ describe("the strategy PDF on every library table", () => {
           const full = textOn(result, page => page < result.fullPages), wallet = textOn(result, page => page === result.fullPages);
           lines.forEach((line, index) => { expect(full).toContain(`${index + 1}. ${line}`); expect(wallet).toContain(`${index + 1}. ${line}`); });
           for (const item of cards) expect(full).toContain(item.ruleText);
+          // The key to the chart's terms: under the chart, whole on one page, and never on the wallet card, whose type and
+          // panels stay as they are without it.
+          expect(content.terms.length).toBeGreaterThan(0);
+          const texts = result.steps.flatMap(step => step.kind === "text" ? [step] : []);
+          const heading = texts.find(step => step.text === "What the terms mean")!, lastLine = texts.find(step => step.page < result.fullPages && step.text === `${lines.length}.`)!;
+          expect(heading.page > lastLine.page || heading.page === lastLine.page && heading.y < lastLine.y).toBe(true);
+          const onItsPage = textOn(result, page => page === heading.page);
+          for (const { term, meaning } of content.terms) { expect(onItsPage).toContain(`${term} ${meaning}`); expect(wallet).not.toContain(meaning.slice(0, 30)); }
+          expect(wallet).not.toContain("What the terms mean");
+          expect(result.wallet).toEqual(layout(font, { ...content, terms: [] }, paper).wallet);
           // Everything on its page; on the wallet page, chart text inside its panel.
           for (const step of result.steps) {
             if (step.kind !== "text") continue;
@@ -212,12 +222,40 @@ describe("the printed chart plays like the engine's chart", () => {
   }
 });
 
+describe("the chart's terms", () => {
+  // Words in a line's brackets that need no explaining. Anything else a chart prints there needs a term in the engine.
+  const plain = /^(?:Jacks or better|Tens or lower|no flush|no deuces held|one deuce held|[2-4] deuces held|(?:Ace|King|Queen|Jack|Ten)–(?:King|Queen|Jack|Ten))$/;
+  it("every library chart explains each term its lines use, and only those", async () => {
+    for (const table of PAY_TABLE_LIBRARY) for (const tier of PRINT_TIERS) {
+      const chart = await chartFor(table.id, tier);
+      const text = chart.lines.map(line => (line.alternatives ?? [line.label]).map(label => gradeLabel(label, chart.familyId)).join(" ")).join(" ");
+      // "3 high cards" → "high card", "no penalty cards" → "no penalty card", as the key names them.
+      const singular = (words: string) => words.toLowerCase().replace(/^\d+ /, "").replace(/s$/, "");
+      const used = new Set([...text.matchAll(/\(([^()]+)\)/g)].flatMap(match => match[1].split(/[;,] /)).filter(words => !plain.test(words)).map(singular));
+      for (const word of ["Open-Ended", "Inside"]) if (text.includes(word)) used.add(singular(word));
+      const { terms } = printContent({ title: table.name, chart, coins: 5, cards: [], date: new Date() });
+      expect(terms.map(({ term }) => singular(term)).sort(), `${table.name} ${tier}`).toEqual([...used].sort());
+    }
+  }, 60_000);
+  it("9/6 Jacks or Better: Beginner has no type 3 or penalty cards, Expert has both", async () => {
+    const terms = async (tier: LadderTier) => printContent({ title: jacks.name, chart: await chartFor(jacks.id, tier), coins: 5, cards: [], date: new Date() }).terms.map(({ term }) => term);
+    expect(await terms("Beginner")).toEqual(["Type 1", "Type 2", "Open-Ended", "Inside", "High cards"]);
+    expect(await terms("Expert")).toEqual(["Type 1", "Type 2", "Type 3", "Open-Ended", "Inside", "High cards", "No penalty cards"]);
+  });
+  it("a chart that uses no terms prints no key", async () => {
+    const font = await fonts(), chart = await chartFor(jacks.id, "Beginner");
+    const content = printContent({ title: jacks.name, chart: { ...chart, lines: ["RF", "4RF", "HP", "LP", "DRAW5"].map(label => ({ label, freq: 0.2, dealable: true })) }, coins: 5, cards: [card()], date: new Date() });
+    expect(content.terms).toEqual([]);
+    expect(textOn(layout(font, content, "letter"), () => true)).not.toContain("What the terms mean");
+  });
+});
+
 describe("long titles", () => {
   it("a custom pay table's 100-character name wraps inside the page, on both papers, in the PDF too", async () => {
     const font = await fonts();
     const chart = await chartFor(jacks.id, "Expert");
     for (const title of ["W".repeat(100), `My favourite downtown casino's ${"very ".repeat(14)}good table`.slice(0, 100)]) {
-      const content = printContent({ title, chart, coins: 5, cards: [card()], date: new Date() });
+      const content = printableContent(font.regular, printContent({ title, chart, coins: 5, cards: [card()], date: new Date() }));
       for (const paper of ["letter", "a4"] as Paper[]) {
         const result = layout(font, content, paper);
         const [width, height] = PAPER_SIZE[paper];

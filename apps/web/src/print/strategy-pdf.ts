@@ -24,6 +24,8 @@ export type PrintContent = {
   walletNote: string;
   /** The chart's lines, numbered on through every section (Deuces Wild charts come by deuces held). */
   sections: { title?: string; lines: string[] }[];
+  /** What the terms in the chart's lines mean: a key under the full-page chart, none when it uses none. */
+  terms: { term: string; meaning: string }[];
   heuristics: PrintHeuristic[];
   /** Under "Your heuristics": the bet they were scored at. */
   heuristicsNote: string;
@@ -160,6 +162,20 @@ export function layout(fonts: Fonts, content: PrintContent, paper: Paper): Layou
   }
   y = top - deepest;
 
+  // What the chart's terms mean, kept together on one page: the term, and its meaning beside it.
+  if (content.terms.length) {
+    const termWidth = Math.max(...content.terms.map(({ term }) => fonts.bold.widthOfTextAtSize(term, 8))) + 10;
+    const rows = content.terms.map(({ term, meaning }) => ({ term, meaning: wrap(fonts.regular, meaning, 8, width - termWidth) }));
+    if (y - 26 - rows.reduce((sum, row) => sum + row.meaning.length * 10 + 2, 0) < bottom) newPage();
+    else y -= 12;
+    y -= 11; text("What the terms mean", MARGIN, "bold", 11); y -= 3;
+    for (const { term, meaning } of rows) {
+      y -= 2;
+      meaning.forEach((row, index) => { y -= 10; if (!index) text(term, MARGIN, "bold", 8); text(row, MARGIN + termWidth, "regular", 8); });
+    }
+    y -= 4;
+  }
+
   // Your heuristic cards, each kept on one page.
   if (content.heuristics.length) {
     y -= 18;
@@ -263,6 +279,18 @@ export function walletLayout(fonts: Fonts, content: PrintContent) {
   return { panels: 6 as WalletPanels, size: 5, truncated: true, steps: [] as PanelStep[] };
 }
 
+/** The content with only text the standard fonts can print (`layout` measures it, so it needs it this way). */
+export function printableContent(font: PDFFont, content: PrintContent): PrintContent {
+  const clean = (value: string) => printable(font, value);
+  return {
+    ...content, title: clean(content.title), tier: clean(content.tier), subtitle: clean(content.subtitle), howTo: content.howTo.map(clean), walletNote: clean(content.walletNote),
+    sections: content.sections.map(section => ({ ...(section.title ? { title: clean(section.title) } : {}), lines: section.lines.map(clean) })),
+    terms: content.terms.map(({ term, meaning }) => ({ term: clean(term), meaning: clean(meaning) })),
+    heuristics: content.heuristics.map(card => ({ rule: clean(card.rule), exceptions: card.exceptions.map(clean), mnemonic: clean(card.mnemonic), cost: clean(card.cost) })),
+    heuristicsNote: clean(content.heuristicsNote), footer: clean(content.footer),
+  };
+}
+
 /** The PDF's bytes, and its layout. */
 export async function buildStrategyPdf(content: PrintContent, paper: Paper, createdAt = new Date()) {
   const pdf = await PDFDocument.create();
@@ -270,13 +298,7 @@ export async function buildStrategyPdf(content: PrintContent, paper: Paper, crea
     regular: await pdf.embedFont(StandardFonts.Helvetica), bold: await pdf.embedFont(StandardFonts.HelveticaBold),
     italic: await pdf.embedFont(StandardFonts.HelveticaOblique),
   };
-  const clean = (value: string) => printable(fonts.regular, value);
-  const safe: PrintContent = {
-    ...content, title: clean(content.title), tier: clean(content.tier), subtitle: clean(content.subtitle), howTo: content.howTo.map(clean), walletNote: clean(content.walletNote),
-    sections: content.sections.map(section => ({ ...(section.title ? { title: clean(section.title) } : {}), lines: section.lines.map(clean) })),
-    heuristics: content.heuristics.map(card => ({ rule: clean(card.rule), exceptions: card.exceptions.map(clean), mnemonic: clean(card.mnemonic), cost: clean(card.cost) })),
-    heuristicsNote: clean(content.heuristicsNote), footer: clean(content.footer),
-  };
+  const safe = printableContent(fonts.regular, content);
   const result = layout(fonts, safe, paper);
   const [pageWidth, pageHeight] = PAPER_SIZE[paper];
   const pages = Array.from({ length: result.pages }, () => pdf.addPage([pageWidth, pageHeight]));
