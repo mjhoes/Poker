@@ -14,7 +14,14 @@ export const LADDER_STREAK = 4;
 export const LADDER_NEW_SHARE = 0.6;
 
 /** The chart line (index into the chart) the newest unlocked line is, or null once every line is learned (mixed review). */
-export const ladderNewest = (state: LadderState) => state.step <= state.lines.length ? state.lines[state.step - 1] : null;
+export const ladderNewest = (state: Pick<LadderState, "step" | "lines">) => state.step <= state.lines.length ? state.lines[state.step - 1] : null;
+
+/**
+ * The newest line, while its lesson still has to be read before a hand of it is dealt; else null. A line you're in the
+ * middle of (a run in progress, or a hand of it answered) needs none, even on a ladder from before lessons.
+ */
+export const lessonDue = (state: LadderState): number | null =>
+  state.taught < state.step && !state.streak ? ladderNewest(state) : null;
 
 /**
  * The next hand's line. Step 1: always the first line. Later: 60% the newest line, 40% one of the earlier lines, each
@@ -30,16 +37,18 @@ export function ladderPick(state: LadderState, random: () => number): { line: nu
 
 /**
  * After a first decision on the hand in play (`at`): four right in a row on the newest line climbs a step; a mistake
- * there resets the run.
+ * there resets the run. The hand's line stays known (`answered`), as it was when the hand was dealt.
  */
 export function ladderAnswer(state: LadderState, correct: boolean, at: number): LadderState {
   if (state.pending === null) return state;
-  let { step, streak } = state;
-  if (state.pending === ladderNewest(state)) {
+  let { step, streak, taught } = state;
+  const isNew = state.pending === ladderNewest(state);
+  if (isNew) {
+    taught = Math.max(taught, step);
     streak = correct ? streak + 1 : 0;
     if (streak >= LADDER_STREAK) { step++; streak = 0; }
   }
-  return { ...state, step, streak, pending: null, progressAt: at };
+  return { ...state, step, streak, taught, pending: null, answered: { line: state.pending, isNew }, progressAt: at };
 }
 
 /** A Switcher round's share of hands whose best hold differs on another table (the rest are any hand). */

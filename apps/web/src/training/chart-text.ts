@@ -12,6 +12,17 @@ export const chartLineText = (line: Pick<LadderChart["lines"][number], "label" |
 /** How to read a line with "else", for any chart that has one. */
 export const ALTERNATIVES_NOTE = "Where a line lists holds joined by “else”, they're in order: hold the first one your hand has.";
 
+/**
+ * The start of a line too long to read at a glance on a phone (a Deuces Wild line can fill a screen): its first
+ * holds, as many as fit a few rows. Null: the whole line is short enough.
+ */
+export function chartLineStart(line: Pick<LadderChart["lines"][number], "label" | "alternatives">, familyId: string) {
+  if (!line.alternatives || chartLineText(line, familyId).length <= 200) return null;
+  let start = 1;
+  while (chartLineText({ ...line, alternatives: line.alternatives.slice(0, start + 1) }, familyId).length <= 130) start++;
+  return chartLineText({ ...line, alternatives: line.alternatives.slice(0, start) }, familyId);
+}
+
 /** A cited line in words: the hold on it that this hand has and, where the line lists several, all of them in order. */
 export function citedLineText({ lineLabel, label, familyId }: Pick<StrategyCitation, "label" | "familyId"> & { lineLabel: string }) {
   const alternatives = lineLabel.split(" / ");

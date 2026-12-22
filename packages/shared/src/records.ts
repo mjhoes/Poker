@@ -189,6 +189,10 @@ export const ladderStateSchema = z.object({
   lines: z.array(z.number().int().min(0).max(500)).min(1).max(200),
   step: z.number().int().min(1), streak: z.number().int().min(0),
   pending: z.number().int().min(0).nullable().default(null),
+  /** The line the last answered hand practiced, and whether it was the newest then; null once the next hand is dealt. */
+  answered: z.object({ line: z.number().int().min(0), isNew: z.boolean() }).nullable().default(null),
+  /** The highest step whose lesson was read, or whose line was already being practiced. Ladders from before lessons: 0. */
+  taught: z.number().int().min(0).default(0),
   /**
    * When this ladder's progress last changed (started, started over, or answered). The latest ladder on a chart is the
    * one with the newest progress, not the newest session update: closing an old session must not undo a Start over.

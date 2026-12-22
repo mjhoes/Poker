@@ -12,6 +12,7 @@ import { useStrategyChart } from "../state/strategy-chart";
 import type { LadderChart, LadderTier } from "../worker/engine-api";
 import { LADDER_STREAK, ladderNewest, switcherRoundDealt } from "./plans";
 import { ALTERNATIVES_NOTE, chartFiguresText, chartLineText } from "./chart-text";
+import type { LessonControl } from "./LadderLesson";
 import { useLadderChart, useLadderProgress } from "./useTraining";
 
 /*
@@ -50,12 +51,12 @@ export function LadderPanel({ machine, busy, onStart }: { machine: Machine; busy
   const lines = chart ? practicable(chart) : [];
   // Progress counts only for the chart as it is now (a rebuilt chart starts again).
   const current = progress && progress.lines.join(",") === lines.join(",") ? progress : null;
-  const state = { tier, lines, step: current?.step ?? 1, streak: current?.streak ?? 0, pending: null, progressAt: 0 };
+  const state = { tier, lines, step: current?.step ?? 1, streak: current?.streak ?? 0 };
   const newest = lines.length ? ladderNewest(state) : null;
   const learned = (index: number) => { const at = lines.indexOf(index); return at >= 0 && at < state.step - 1; };
   return <section ref={panel} className="panel panel-pad train-panel" aria-labelledby="ladder-title">
     <p className="eyebrow">STRATEGY LADDER</p><h2 id="ladder-title">Climb a strategy chart</h2>
-    <p className="train-copy">One line at a time, top-down. {LADDER_STREAK} right in a row on the newest line unlocks the next, with earlier lines mixed in. Charts are for max bet, so the ladder deals at 5 coins.</p>
+    <p className="train-copy">One line at a time, top-down, each with a short lesson first. {LADDER_STREAK} right in a row on the newest line unlocks the next, with earlier lines mixed in. Charts are for max bet, so the ladder deals at 5 coins.</p>
     <Segmented label="Chart" value={tier} onChange={setTier} options={TIERS.map(value => ({ value, label: value }))} />
     {chart && <p className="status-note">{chartFiguresText({ ...chart, lineCount: chart.lines.length })}</p>}
     {chart && TIERS.map(item => item !== tier && <OtherLadder key={item} paytableId={machine.paytableId} tier={item} onChoose={switchTo} />)}
@@ -119,18 +120,25 @@ export function SwitcherPanel({ machine, busy, onStart }: { machine: Machine; bu
   </section>;
 }
 
-/** The session room's note for a Strategy Ladder: where you are on the chart, and what this hand practices. */
-export function LadderNote({ session }: { session: Session }) {
+/**
+ * The session room's note for a Strategy Ladder: where you are on the chart and, once a hand is answered, the line it
+ * practiced. Most hands are the newest line's, so its name would give those away: it shows until the first hand is dealt,
+ * then stays in its lesson ("Show the lesson again"), so the note also keeps its height from hand to hand.
+ */
+export function LadderNote({ session, lesson }: { session: Session; lesson?: LessonControl }) {
   const ladder = session.training!.ladder!;
   const info = useLadderChart(session.machineSnapshot.paytableId, ladder.tier);
   const chart = info?.chart;
   const newest = ladderNewest(ladder);
-  const name = (index: number) => chart ? lineText(chart.lines[index], chart.familyId) : "…";
+  const closed = session.status === "closed", hand = !closed && !!session.state.handId, holding = hand && session.state.phase === "holding";
+  const named = chart && newest !== null && (closed || !hand);
   return <>
     <p className="eyebrow">STRATEGY LADDER · {ladder.tier.toUpperCase()} CHART</p>
-    <h2>{newest === null ? `Mixed review of all ${ladder.lines.length} lines` : `Line ${newest + 1}${chart ? ` of ${chart.lines.length}` : ""}: ${name(newest)}`}</h2>
+    <h2>{newest === null ? `Mixed review of all ${ladder.lines.length} lines` : `Line ${newest + 1}${chart ? ` of ${chart.lines.length}` : ""}${named ? `: ${lineText(chart.lines[newest], chart.familyId)}` : ""}`}</h2>
     <span>{newest === null ? "You've learned every line of this chart." : `${ladder.streak} of ${LADDER_STREAK} right in a row on this line · ${ladder.step - 1} of ${ladder.lines.length} learned.`}</span>
-    {ladder.pending !== null && <span className="ladder-hand"> This hand: line {ladder.pending + 1}{ladder.pending === newest ? " (new)" : " (review)"}.</span>}
+    {hand && <span className="ladder-hand">{holding ? "This hand's line shows after your answer."
+      : ladder.answered ? `This hand: line ${ladder.answered.line + 1} (${ladder.answered.isNew ? "new" : "review"}).` : ""}</span>}
+    {lesson && newest !== null && <button type="button" className="link-button" disabled={!lesson.show} onClick={lesson.show ?? undefined}>{lesson.next ? "Show the lesson" : "Show the lesson again"}</button>}
   </>;
 }
 

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { LADDER_STREAK, ladderAnswer, ladderNewest, ladderPick, switcherDealt, switcherNext, switcherRoundDealt } from "../src/training/plans";
+import { LADDER_STREAK, ladderAnswer, ladderNewest, ladderPick, lessonDue, switcherDealt, switcherNext, switcherRoundDealt } from "../src/training/plans";
 import type { LadderState, SwitcherState } from "../src/training/plans";
 
-const ladder = (over: Partial<LadderState> = {}): LadderState => ({ tier: "Expert", lines: [0, 1, 3, 4], step: 1, streak: 0, pending: null, progressAt: 0, ...over });
+const ladder = (over: Partial<LadderState> = {}): LadderState => ({ tier: "Expert", lines: [0, 1, 3, 4], step: 1, streak: 0, pending: null, answered: null, taught: 0, progressAt: 0, ...over });
 const seeded = (seed = 1) => () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
 
 describe("Strategy Ladder", () => {
@@ -25,6 +25,29 @@ describe("Strategy Ladder", () => {
     state = ladderAnswer({ ...state, pending: 1 }, true, 1);
     expect([state.step, state.streak, ladderNewest(state)]).toEqual([3, 0, 3]);
     expect(ladderAnswer({ ...state, pending: null }, true, 1)).toEqual({ ...state, pending: null }); // nothing dealt
+  });
+  it("keeps the answered hand's line as it was dealt, new or review, also when that answer climbs", () => {
+    expect(ladderAnswer(ladder({ step: 3, pending: 1 }), true, 1).answered).toEqual({ line: 1, isNew: false });
+    expect(ladderAnswer(ladder({ step: 3, pending: 3 }), false, 1).answered).toEqual({ line: 3, isNew: true });
+    const climbed = ladderAnswer(ladder({ step: 3, streak: LADDER_STREAK - 1, pending: 3 }), true, 1);
+    expect([climbed.step, ladderNewest(climbed), climbed.answered]).toEqual([4, 4, { line: 3, isNew: true }]);
+    expect(ladderAnswer(ladder({ step: 5, pending: 4 }), true, 1).answered).toEqual({ line: 4, isNew: false }); // mixed review
+  });
+  it("a lesson is due before a new line's first hand, once, and never in the middle of a line or in mixed review", () => {
+    expect(lessonDue(ladder())).toBe(0);
+    expect(lessonDue(ladder({ taught: 1 }))).toBeNull();
+    // Unlocking the next practicable line (chart line 3; line 2 is skipped) makes its lesson due.
+    const climbed = ladderAnswer(ladder({ step: 2, taught: 2, streak: LADDER_STREAK - 1, pending: 1 }), true, 1);
+    expect(lessonDue(climbed)).toBe(3);
+    expect(lessonDue({ ...climbed, taught: climbed.step })).toBeNull();
+    // A ladder from before lessons (taught 0): not with a run in progress, nor after a miss on the line resets it.
+    const old = ladder({ step: 3, streak: 2, taught: 0 });
+    expect(lessonDue(old)).toBeNull();
+    const missed = ladderAnswer({ ...old, pending: 3 }, false, 1);
+    expect([missed.streak, missed.taught, lessonDue(missed)]).toEqual([0, 3, null]);
+    // A review hand teaches nothing about the newest line.
+    expect(lessonDue(ladderAnswer(ladder({ step: 3, taught: 2, pending: 0 }), true, 1))).toBe(3);
+    expect(lessonDue(ladder({ step: 5 }))).toBeNull();
   });
   it("past the last line, reviews every line equally", () => {
     const done = ladder({ step: 5 });

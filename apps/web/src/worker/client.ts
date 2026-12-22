@@ -62,6 +62,7 @@ export function engineClient() {
       pairHits: (...args) => call(() => remote.pairHits(...args)),
       canonicalLabels: (...args) => call(() => remote.canonicalLabels(...args)),
       ladderChart: (...args) => call(() => remote.ladderChart(...args)),
+      ladderExample: (...args) => call(() => remote.ladderExample(...args)),
       switcherDiffer: (...args) => call(() => remote.switcherDiffer(...args)),
       heuristicCategories: (...args) => call(() => remote.heuristicCategories(...args)),
       scoreHeuristic: (...args) => call(() => remote.scoreHeuristic(...args)),

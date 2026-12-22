@@ -637,6 +637,14 @@ R3 — why one hold beats another:
   review. Progress lives in the ladder sessions (`training.ladder`); a new ladder on the same table and chart carries
   on from the one with the newest `progressAt` (set at start and on each answer, so closing an old session can't undo
   a Start over), or starts over. Always 5 coins: `fixedBet` in `services/bet.ts`.
+- Ladder lessons (`training/LadderLesson.tsx`): `lessonDue` (`training/plans.ts`) says when a new line's lesson comes before
+  its first hand, and the lesson takes the table's place, so there's nothing to deal or hold until "Got it"
+  (`trainingService.lessonRead` saves only `taught`). `taught` defaults to 0, so a ladder from before lessons shows one only
+  with no run in progress. Example and "comes before" line: the engine's `chartLineExample` (the closest lower line in any of
+  the line's deals), built on the same `chartPicker` as `chartLineIndex`; `ladderHand` never deals the example. A button that
+  takes another's place waits 400 ms (double taps), and an opened lesson puts the focus on its heading, so Enter can't skip it.
+- A ladder hand's line shows only after its first answer, from `answered` (`ladderAnswer` clears `pending`, and a climb makes
+  another line the newest). The note names the newest line only before the first hand is dealt; after that, just its number.
 - Pay Table Switcher: the machine's table plus one or two others of the same game. Each round deals a hand on the
   machine's table (75% one whose best hold differs on another table, `StatsEngine.switcherDeal`; "differs" = no hold is
   optimal on both, via the tie-aware `bestHoldDiffers` shared with Strategy Difference), then the same cards on
@@ -644,7 +652,8 @@ R3 — why one hold beats another:
   it). Every table plays at the machine's bet (`fixedBet`). The session panel compares the tables after the round's
   last answer. The Train page shows how often the best hold differs (`switcherDiffer`). A custom table an open or
   paused Switcher compares can't be deleted until that session closes.
-- Tests: `tests/ladder-index.test.ts` (line frequencies match the real charts), `tests/training-plans.test.ts`,
+- Tests: `tests/ladder-index.test.ts` (line frequencies match the real charts), `tests/ladder-lessons.test.ts` (every line's
+  example on every built-in table, checked with the analyzer's own chart lookup), `tests/training-plans.test.ts`,
   `tests/training-services.test.ts` (round B), `tests/training-tables.test.ts` (real 9/6 vs 8/5), `e2e/train.spec.ts`.
 
 ## Heuristics (docs/17-HEURISTICS-PLAN.md)
