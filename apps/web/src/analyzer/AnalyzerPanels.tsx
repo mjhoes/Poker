@@ -1,14 +1,15 @@
 import { useEffect, useState } from "react";
-import type { StrategyTier } from "@perfect-draw/engine";
 import type { Hand } from "@perfect-draw/engine";
 import type { RecentHand } from "@perfect-draw/shared";
 import { Button, Segmented } from "../components/ui";
 import { ChartTerms } from "../components/ChartTerms";
 import { errorMessage } from "../hooks/useActionRunner";
 import { findPaytable } from "../paytables/catalog";
+import { useStrategyChart } from "../state/strategy-chart";
 import { CardFace } from "../table/CardFace";
 import { maskIndexes, shortCard } from "../table/cards";
-import { gradeLabel, heldName } from "../table/hold-names";
+import { heldName } from "../table/hold-names";
+import { chartFiguresText, citedLineText } from "../training/chart-text";
 import { engineClient } from "../worker/client";
 import type { StrategyCitation } from "../worker/engine-api";
 import { compareAcross } from "./ranked-holds";
@@ -22,12 +23,13 @@ const credits = (value: number) => value.toFixed(3);
 export function StrategyPanel({ cards, paytableId, coins, bestMask, bestEv, onShow }: {
   cards: readonly number[]; paytableId: string; coins: number; bestMask: number; bestEv: number; onShow: (mask: number) => void;
 }) {
-  const [tier, setTier] = useState<StrategyTier>("Expert");
+  const [tier, setTier] = useStrategyChart();
   const [ready, setReady] = useState<boolean | null>(null);
-  const [citation, setCitation] = useState<StrategyCitation | null>(null);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [found, setFound] = useState<{ key: string; citation?: StrategyCitation; error?: string } | null>(null);
   const handKey = cards.join(",");
+  // A line is shown only for the hand, table and chart it was found for.
+  const key = `${handKey}|${paytableId}|${tier}`;
+  const { citation = null, error = "" } = found?.key === key ? found : {};
 
   useEffect(() => {
     let cancelled = false;
@@ -39,37 +41,37 @@ export function StrategyPanel({ cards, paytableId, coins, bestMask, bestEv, onSh
   useEffect(() => {
     if (coins !== 5 || !ready || cards.length !== 5) return;
     let cancelled = false;
-    setLoading(true); setError(""); setCitation(null);
+    setFound(null);
     engineClient().strategyCitation(cards as unknown as Hand, paytableId, tier)
-      .then(value => { if (!cancelled) setCitation(value); })
-      .catch(reason => { if (!cancelled) setError(errorMessage(reason)); })
-      .finally(() => { if (!cancelled) setLoading(false); });
+      .then(citation => { if (!cancelled) setFound({ key, citation }); }, reason => { if (!cancelled) setFound({ key, error: errorMessage(reason) }); });
     return () => { cancelled = true; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [handKey, paytableId, coins, tier, ready]);
+  }, [key, coins, ready]);
 
+  const line = citation?.lineLabel ? citedLineText({ ...citation, lineLabel: citation.lineLabel }) : null;
   const differs = citation && citation.mask !== bestMask && citation.ev < bestEv - 1e-9;
   return <section className="panel panel-pad analyzer-panel" aria-label="Strategy chart">
     <div className="analyzer-panel-head"><h2>Strategy chart</h2>
       {coins === 5 && ready && <Segmented label="Chart" value={tier} onChange={setTier}
         options={(["Beginner", "Intermediate", "Expert"] as const).map(value => ({ value, label: value }))} />}
     </div>
+    {coins === 5 && citation && <p className="analyzer-note chart-figures">{chartFiguresText({ ...citation, returnPct: citation.chartReturnPct })}</p>}
     {coins !== 5 ? <p className="analyzer-note">Strategy charts are for max bet. Switch the bet to 5 to see which chart line applies.</p>
       : ready === false ? <div className="analyzer-note">
         <p>This table's charts haven't been built yet. Building them takes about 20 seconds, once; they are then saved on this device.</p>
         <Button variant="secondary" size="sm" onClick={() => setReady(true)}>Build strategy charts</Button>
       </div>
-      : loading || ready === null ? <p className="analyzer-note" role="status">{ready === null ? "Checking for charts…" : "Finding the chart line…"}</p>
+      : ready === null || (!citation && !error) ? <p className="analyzer-note" role="status">{ready === null ? "Checking for charts…" : "Finding the chart line…"}</p>
       : error ? <p className="analyzer-note is-error" role="alert">{error}</p>
       : citation && <div className="citation">
-        {citation.line === null
+        {citation.line === null || !line
           ? <p className="citation-line"><strong>No line applies</strong> on the {tier} chart: it says to draw five new cards.</p>
           : <p className="citation-line"><span className="citation-where">{tier} chart · line {citation.line + 1} of {citation.lineCount}</span>
-            <strong>{gradeLabel(citation.lineLabel!, citation.familyId)}</strong>{citation.exception && <span className="citation-exception"> (an exception on this line)</span>}</p>}
+            <strong>{line.hold}</strong>{citation.exception && <span className="citation-exception"> (an exception on this line)</span>}</p>}
+        {line?.whole && <p className="analyzer-note">The whole line, in order: {line.whole}.</p>}
         {differs
           ? <p className="citation-differs">The chart keeps <button type="button" className="link-button" onClick={() => onShow(citation.mask)}>{heldText(cards, citation.mask)}</button> ({heldName(citation.label, citation.mask, citation.familyId)}) instead of the best hold, giving up {credits(bestEv - citation.ev)} credits here. Simpler charts trade a little return for being easier to remember.</p>
           : <p className="citation-agrees">This is the best hold.</p>}
-        <p className="analyzer-note">Followed on every hand, the {tier} chart returns {citation.chartReturnPct.toFixed(3)}% (perfect play: {citation.optimalReturnPct.toFixed(3)}%).</p>
         {/* The names on screen: the line's, and the chart's own hold when it isn't the best one. */}
         <ChartTerms labels={[citation.lineLabel ?? "", differs ? citation.label : ""]} familyId={citation.familyId} />
       </div>}

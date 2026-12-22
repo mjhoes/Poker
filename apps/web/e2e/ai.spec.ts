@@ -13,7 +13,7 @@ const goodText = {
   commonMistake: null,
 };
 
-interface Calls { anthropic: { model: string; headers: Record<string, string> }[]; openai: { model: string; headers: Record<string, string> }[] }
+interface Calls { anthropic: { model: string; headers: Record<string, string>; sent: string }[]; openai: { model: string; headers: Record<string, string>; sent: string }[] }
 
 /** How many times the app signalled an outcome that leaves nothing on screen (see src/diagnostics.ts; clock-independent). */
 const signals = (page: Page, name: string) => page.evaluate(mark => (window as unknown as { __perfectDrawSignals?: Record<string, number> }).__perfectDrawSignals?.[mark] ?? 0, name);
@@ -28,7 +28,7 @@ async function mockProviders(page: Page, replies: { anthropic?: object[]; openai
     if (headers.authorization !== "Bearer sk-ant-test-key" && headers["x-api-key"] !== "sk-ant-test-key") return route.fulfill({ status: 401, headers: CORS, contentType: "application/json", body: JSON.stringify({ type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } }) });
     if (request.url().includes("/v1/models")) return route.fulfill({ status: 200, headers: CORS, contentType: "application/json", body: JSON.stringify({ data: [], has_more: false, first_id: null, last_id: null }) });
     const body = request.postDataJSON() as { model: string };
-    calls.anthropic.push({ model: body.model, headers });
+    calls.anthropic.push({ model: body.model, headers, sent: request.postData() ?? "" });
     if (replies.hold) await replies.hold;
     const reply = replies.anthropic?.shift() ?? goodText;
     return route.fulfill({ status: 200, headers: CORS, contentType: "application/json", body: JSON.stringify({
@@ -44,7 +44,7 @@ async function mockProviders(page: Page, replies: { anthropic?: object[]; openai
     if (headers.authorization !== "Bearer sk-openai-test-key") return route.fulfill({ status: 401, headers: CORS, contentType: "application/json", body: JSON.stringify({ error: { message: "Incorrect API key", type: "invalid_request_error", code: "invalid_api_key" } }) });
     if (request.url().includes("/v1/models")) return route.fulfill({ status: 200, headers: CORS, contentType: "application/json", body: JSON.stringify({ object: "list", data: [] }) });
     const body = request.postDataJSON() as { model: string };
-    calls.openai.push({ model: body.model, headers });
+    calls.openai.push({ model: body.model, headers, sent: request.postData() ?? "" });
     const reply = replies.openai?.shift() ?? goodText;
     return route.fulfill({ status: 200, headers: CORS, contentType: "application/json", body: JSON.stringify({
       id: `resp_${calls.openai.length}`, object: "response", created_at: 1764000000, status: "completed", model: body.model,
@@ -103,6 +103,15 @@ test("explain a hold with either provider, see the cost first and after, and reo
   await expect(explain.locator(".explain-summary")).toHaveText(goodText.summary);
   await expect(explain.locator(".explain-meta")).toContainText("saved on this device, no new cost");
   expect(calls.anthropic).toHaveLength(1);
+
+  // It was given the player's chart's line, so it isn't shown for another chart; it's back with its own.
+  expect(calls.anthropic[0].sent).toMatch(/chart[^A-Za-z]+Beginner/);
+  expect(calls.anthropic[0].sent).toMatch(/\\"rule\\": \\"Two pair\\"/i); // of a line with several holds, this hand's
+  const charts = page.getByRole("region", { name: "Strategy chart" }).getByRole("group", { name: "Chart" });
+  await charts.getByRole("button", { name: "Expert" }).click({ timeout: 45_000 });
+  await expect(explain.locator(".explain-summary")).toHaveCount(0);
+  await charts.getByRole("button", { name: "Beginner" }).click();
+  await expect(explain.locator(".explain-summary")).toHaveText(goodText.summary);
 
   await expect(explain.getByRole("link", { name: "Add an API key" })).toBeVisible();
 

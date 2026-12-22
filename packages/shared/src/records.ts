@@ -27,6 +27,8 @@ export const recentHandSchema = z.object({
   hand: z.array(z.number().int().min(0).max(51)).length(5).refine(cards => new Set(cards).size === 5, "Duplicate cards"),
   paytableId: hash, coins: z.number().int().min(1).max(5), at: timestamp,
 });
+/** The strategy charts a player can learn. */
+export const ladderTierSchema = z.enum(["Beginner", "Intermediate", "Expert"]);
 export const profileSchema = z.object({
   id: z.literal("local"), displayName: nameSchema.default("Player"), createdAt: timestamp, ...metadata,
   prefs: z.object({ activeSessionId: uuid.nullable().default(null), lastBackupAt: timestamp.nullable().default(null), lastBackupDecisionCount: z.number().int().nonnegative().default(0),
@@ -36,6 +38,8 @@ export const profileSchema = z.object({
     dealSpeed: z.enum(["relaxed", "normal", "fast"]).default("normal"),
     /** The hold feedback shows the full chances table instead of the biggest differences; stays as the player left it. */
     fullBreakdown: z.boolean().default(false),
+    /** The player's strategy chart, used by the ladder, the analyzer, the printed strategy and AI explanations. */
+    strategyChart: ladderTierSchema.default("Beginner"),
     /** The Hand Analyzer's recent hands, newest first. */
     recentHands: z.array(recentHandSchema).max(20).default([]),
     /** No longer used: reviews had a daily cap before they had a set number of hands (`reviewLength`). Kept so older data parses. */
@@ -61,6 +65,8 @@ export const aiTierSchema = z.enum(["light", "medium", "heavy"]);
 export const aiExplanationSchema = z.object({
   id: z.string().min(1).max(300), ...metadata, createdAt: timestamp,
   provider: providerSchema, model: z.string().min(1), tier: aiTierSchema, promptVersion: z.number().int().positive(),
+  /** The strategy chart whose line it was given; null = none. Absent (saved before this was recorded): Expert's at max bet, else none. */
+  chart: ladderTierSchema.nullable().optional(),
   explanation: z.object({
     summary: z.string().min(1).max(2000), why: z.string().min(1).max(2000), howToRemember: z.string().min(1).max(2000),
     commonMistake: z.string().max(2000).nullable(),
@@ -173,8 +179,6 @@ export const sessionSummarySchema = z.object({
   topMistakes: z.array(z.object({ label: z.string(), count: z.number().int().nonnegative() })).default([]),
   mistakeCounts: z.record(z.number().int().nonnegative()).default({}),
 }).default({});
-/** Adaptive training plan for a Rapid Drill session (docs/15-ADAPTIVE-TRAINING-PLAN.md). */
-export const ladderTierSchema = z.enum(["Beginner", "Intermediate", "Expert"]);
 /**
  * Strategy Ladder progress (docs/16-ADAPTIVE-TRAINING-ROUND-B.md): the chart, its practicable lines (chart line indexes,
  * top-down), how many are unlocked (`step`; past the last = mixed review), the run of right answers on the newest
@@ -216,6 +220,7 @@ export const reviewStateSchema = z.object({
 export const heldExtrasSchema = z.array(z.tuple([z.number().int().min(0).max(3), z.number().int().min(0).max(3)])).max(16).optional();
 export type HeldExtras = z.infer<typeof heldExtrasSchema>;
 const targetSchema = z.object({ bestLabel: labelSchema, chosenLabel: labelSchema, extras: heldExtrasSchema, weight: z.number().finite().nonnegative(), streak: z.number().int().min(0).default(0) });
+/** Adaptive training plan for a Rapid Drill session (docs/15-ADAPTIVE-TRAINING-PLAN.md). */
 export const trainingSchema = z.object({
   kind: z.enum(["review", "weakness", "close_calls", "ladder", "switcher"]),
   /** No longer used (the review's daily cap). Kept so older sessions parse. */

@@ -178,16 +178,46 @@ test("print: one PDF with the chart and your heuristic cards, then a wallet card
 
   const print = page.getByRole("region", { name: "Take your strategy with you" });
   await expect(print).toContainText("your 1 heuristic card on full pages, then a wallet card");
-  await print.getByRole("radiogroup", { name: "Chart" }).getByRole("radio", { name: "Beginner" }).click();
+  const charts = print.getByRole("radiogroup", { name: "Chart" });
+  await expect(charts.getByRole("radio", { name: "Beginner" })).toHaveAttribute("aria-checked", "true");
+  await charts.getByRole("radio", { name: "Expert" }).click();
   await print.getByLabel("Paper").selectOption("a4");
   const downloading = page.waitForEvent("download", { timeout: 60_000 });
   await print.getByRole("button", { name: "Download PDF" }).click();
   const download = await downloading;
-  expect(download.suggestedFilename()).toMatch(/^perfect-draw-.+-beginner\.pdf$/);
-  await expect(print.getByRole("status").filter({ hasText: /^Saved perfect-draw-.+-beginner\.pdf: 1 page and a wallet card of \d panels\.$/ })).toBeVisible();
+  expect(download.suggestedFilename()).toMatch(/^perfect-draw-.+-expert\.pdf$/);
+  await expect(print.getByRole("status").filter({ hasText: /^Saved perfect-draw-.+-expert\.pdf: 1 page and a wallet card of \d panels\.$/ })).toBeVisible();
   const pdf = await PDFDocument.load(await readFile((await download.path())!));
   expect(pdf.getPageCount()).toBe(2);
-  expect(pdf.getTitle()).toMatch(/· Beginner strategy$/);
+  expect(pdf.getTitle()).toMatch(/· Expert strategy$/);
   expect(pdf.getPage(0).getSize()).toEqual({ width: 595.28, height: 841.89 });
   expect(errors).toEqual([]);
+});
+
+test("print: a chart's lines and return show once the table has charts, which opening the page never computes", async ({ page }) => {
+  await page.route(/\/analyses\/(?!manifest)/, route => route.abort()); // not on this device, and no connection
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Practice perfect video poker." })).toBeVisible();
+  const paytableId = await page.evaluate(async () => {
+    const load = <T>(path: string) => import(path) as Promise<T>;
+    const { machineService } = await load<typeof import("../src/services/machines")>("/src/services/machines.ts");
+    const { walletService } = await load<typeof import("../src/services/wallets")>("/src/services/wallets.ts");
+    const { starterDraft } = await load<typeof import("../src/machines/machine-info")>("/src/machines/machine-info.ts");
+    const wallet = await walletService.create({ name: "Test wallet", initialCents: 10_000 });
+    return (await machineService.save({ ...starterDraft("jacks-or-better-9-6", wallet.id)!, name: "One coin", coins: 1 })).paytableId;
+  });
+  await page.goto("/#/heuristics");
+  const print = page.getByRole("region", { name: "Take your strategy with you" });
+  await expect(print.getByRole("radio", { name: "Beginner" })).toHaveAttribute("aria-checked", "true");
+  const engine = (work: "readyCharts" | "loadAnalysis") => page.evaluate(async ([work, id]) => {
+    const { engineClient } = await (import("/src/worker/client.ts" as string) as Promise<typeof import("../src/worker/client")>);
+    return !!await engineClient()[work](id);
+  }, [work, paytableId] as const);
+  // Asked twice: had the page started computing them, the second answer would wait for that and be true.
+  for (let ask = 0; ask < 2; ask++) expect(await engine("readyCharts")).toBe(false);
+  await expect(print).not.toContainText("Your chart everywhere in the app");
+  // Another screen gets the charts: the figures appear without leaving the page.
+  await page.unroute(/\/analyses\/(?!manifest)/);
+  expect(await engine("loadAnalysis")).toBe(true);
+  await expect(print).toContainText(/Your chart everywhere in the app: 15 lines\. Followed exactly, it returns 99\.514%/);
 });

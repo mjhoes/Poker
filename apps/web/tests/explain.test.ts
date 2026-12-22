@@ -2,6 +2,7 @@ import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { analyzeHandFast, parseHand, standardVariant } from "@perfect-draw/engine";
 import { getLibraryPayTable } from "@perfect-draw/paytables";
+import { aiExplanationSchema } from "@perfect-draw/shared";
 import { db, initializeDatabase } from "../src/data/db";
 import { checkNumbers, comparisonKey, explainFacts, factNumbers } from "../src/ai/explain-facts";
 import { explainService } from "../src/ai/explain";
@@ -105,8 +106,8 @@ describe("explaining a comparison", () => {
     expect(record).toMatchObject({ provider: "anthropic", model: "claude-opus-5-5", tier: "heavy", inputTokens: 2500, outputTokens: 900, explanation: good });
     expect(record.estCost).toBeCloseTo((2500 * 4 + 900 * 20) / 1e6, 12);
     expect(prompts[0]).toContain("\"chance\": \"1 in 1,081\"");
-    expect(await explainService.saved(key, "anthropic", "heavy")).toEqual(record);
-    expect(await explainService.saved(key, "anthropic", "light")).toBeNull();
+    expect(await explainService.saved(key, "anthropic", "heavy", "Beginner")).toEqual(record);
+    expect(await explainService.saved(key, "anthropic", "light", "Beginner")).toBeNull();
   });
   it("saves an explanation under the model that actually wrote it, after a fallback", async () => {
     const { AiError } = await import("../src/ai/types");
@@ -122,9 +123,42 @@ describe("explaining a comparison", () => {
     }));
     const { record } = await explainService.explain({ key, facts, provider: "anthropic", tier: "heavy" });
     expect(record).toMatchObject({ provider: "openai", model: "gpt-6.2-astra", tier: "heavy" });
-    expect(await explainService.saved(key, "anthropic", "heavy")).toBeNull();
-    expect(await explainService.saved(key, "openai", "heavy")).toEqual(record);
-    expect(await explainService.latest(key)).toEqual(record);
+    expect(await explainService.saved(key, "anthropic", "heavy", "Beginner")).toBeNull();
+    expect(await explainService.saved(key, "openai", "heavy", "Beginner")).toEqual(record);
+    expect(await explainService.latest(key, "Beginner")).toEqual(record);
+  });
+  it("a saved explanation is shown only with the chart whose line it was given", async () => {
+    const chartFacts = (chart: "Beginner" | "Expert") => explainFacts({ ...baseInput, chart: { chart, line: 3, of: 15, rule: "3 to a Royal Flush", agreesWithBestHold: true } });
+    const ask = async (chart: "Beginner" | "Expert") => {
+      replies.push({ ...good, howToRemember: `Line 3 of the ${chart} chart.` });
+      return (await explainService.explain({ key, facts: chartFacts(chart), provider: "anthropic", tier: "heavy" })).record;
+    };
+    const expert = await ask("Expert");
+    expect(expert.chart).toBe("Expert");
+    expect(prompts.at(-1)).toContain("\"chart\": \"Expert\"");
+    expect(await explainService.saved(key, "anthropic", "heavy", "Beginner")).toBeNull();
+    expect(await explainService.latest(key, "Beginner")).toBeNull();
+    // Both charts' explanations are kept, each with its own.
+    const beginner = await ask("Beginner");
+    for (const [chart, record] of [["Expert", expert], ["Beginner", beginner]] as const) {
+      expect(await explainService.saved(key, "anthropic", "heavy", chart)).toEqual(record);
+      expect(await explainService.latest(key, chart)).toEqual(record);
+    }
+  });
+  it("one saved before charts were recorded counts as Expert's at max bet, and as no chart's below it", async () => {
+    const save = async (saveKey: string) => {
+      replies.push(good);
+      const { chart: _chart, ...old } = (await explainService.explain({ key: saveKey, facts, provider: "anthropic", tier: "heavy" })).record;
+      await db.records("aiExplanations").put(aiExplanationSchema.parse(old));
+      return old;
+    };
+    const old = await save(key);
+    expect(await explainService.saved(key, "anthropic", "heavy", "Expert")).toEqual(old);
+    expect(await explainService.saved(key, "anthropic", "heavy", "Beginner")).toBeNull();
+    expect(await explainService.latest(key, "Beginner")).toBeNull();
+    const oneCoin = comparisonKey({ hand, paytableId: table.id, coins: 1, bestMask: royalDraw, otherMask: sevens });
+    const plain = await save(oneCoin);
+    expect(await explainService.latest(oneCoin, "Beginner")).toEqual(plain);
   });
   it("retries when the reply invents a number, then shows nothing if it does again", async () => {
     replies.push({ ...good, why: "A royal comes 1 in 1,000 draws." }, good);
@@ -134,7 +168,7 @@ describe("explaining a comparison", () => {
     replies.push({ ...good, why: "Worth 12 credits." }, { ...good, why: "Worth 12 credits." });
     await expect(explainService.explain({ key, facts, provider: "anthropic", tier: "medium" }))
       .rejects.toThrow("The explanation didn't match the engine's numbers, so it isn't shown.");
-    expect(await explainService.saved(key, "anthropic", "medium")).toBeNull();
+    expect(await explainService.saved(key, "anthropic", "medium", "Beginner")).toBeNull();
     // Every call that ran was paid for, so all four are in the usage log.
     expect((await usageService.summary()).calls).toBe(4);
   });

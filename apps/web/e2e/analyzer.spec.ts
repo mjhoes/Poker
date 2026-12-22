@@ -25,12 +25,16 @@ test("analyze a typed hand: ranked holds, why, chart line, other tables, what I 
   // The runner-up is compared by default; the Why? panel explains it.
   await expect(results.getByRole("region", { name: "Why the best hold is better" }).locator(".why-summary")).toContainText("Full House");
 
-  // Strategy chart: Expert by default, with Beginner and Intermediate.
+  // Strategy chart: Beginner until another is chosen.
   const chart = page.getByRole("region", { name: "Strategy chart" });
-  await expect(chart.locator(".citation-where")).toContainText(/^Expert chart · line \d+ of \d+$/, { timeout: 45_000 });
+  await expect(chart.locator(".citation-where")).toContainText(/^Beginner chart · line \d+ of 15$/, { timeout: 45_000 });
+  await expect(chart.locator(".citation-line strong")).toHaveText(/^Two pair$/i); // this hand's hold, of a line that lists several
+  await expect(chart).toContainText(/The whole line, in order: Four of a kind, else .*Two pair, else /i);
+  await expect(chart.locator(".chart-figures")).toHaveText(/^Your chart everywhere in the app: 15 lines\. Followed exactly, it returns 99\.\d{3}% \(perfect play: 99\.544%\)\.$/);
   await expect(chart.locator(".citation-agrees")).toHaveText("This is the best hold.");
-  await chart.getByRole("button", { name: "Beginner", exact: true }).click();
-  await expect(chart.locator(".citation-where")).toContainText(/^Beginner chart · line/, { timeout: 45_000 });
+  await chart.getByRole("button", { name: "Expert", exact: true }).click();
+  await expect(chart.locator(".citation-where")).toContainText(/^Expert chart · line \d+ of 47$/, { timeout: 45_000 });
+  await expect(chart.locator(".chart-figures")).toContainText("47 lines");
 
   // Other tables: Double Double Bonus throws the eights to chase four aces.
   const across = page.getByRole("region", { name: "Across pay tables" });

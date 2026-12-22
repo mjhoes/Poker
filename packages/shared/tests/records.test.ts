@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { machineDraftSchema, newId, newIdAfter, recordSchemas, sessionSchema, sessionStateSchema, uuid, walletTransferSchema } from "../src";
+import { machineDraftSchema, newId, newIdAfter, profileSchema, recordSchemas, sessionSchema, sessionStateSchema, uuid, walletTransferSchema } from "../src";
 
 describe("local record contracts", () => {
   it("creates monotonic UUIDv7 entity IDs", () => {
@@ -22,6 +22,11 @@ describe("local record contracts", () => {
       expect(object.shape).toHaveProperty("updatedAt");
       expect(object.shape).toHaveProperty("deletedAt");
     }
+  });
+  it("starts every profile on the Beginner chart, one saved before the choice existed included", () => {
+    expect(profileSchema.parse({ id: "local", createdAt: 0, updatedAt: 0 }).prefs.strategyChart).toBe("Beginner");
+    expect(profileSchema.parse({ id: "local", createdAt: 0, updatedAt: 0, prefs: { deckColors: "four", reviewLength: 30 } }).prefs)
+      .toMatchObject({ strategyChart: "Beginner", deckColors: "four", reviewLength: 30 });
   });
   it("defaults machine and session variants to standard", () => {
     const draft = machineDraftSchema.parse({ name: "Home table", paytableId: "a".repeat(64), denominationCents: 25, defaultWalletId: newId() });
