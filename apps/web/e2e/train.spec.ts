@@ -322,15 +322,17 @@ test("Strategy Ladder: choose a chart, climb its first line at max bet, and carr
   await createPlayTable(page);
   await page.getByRole("link", { name: "Train", exact: true }).click();
   const panel = page.getByRole("region", { name: "Climb a strategy chart" });
-  await expect(panel.getByRole("button", { name: "Expert", exact: true })).toHaveAttribute("aria-pressed", "true"); // the default chart
+  await expect(panel.getByRole("button", { name: "Beginner", exact: true })).toHaveAttribute("aria-pressed", "true"); // the chart everyone starts on
   const progress = panel.getByRole("group", { name: "Ladder progress" });
   await expect(progress).toContainText(/^Line 1 of \d+/, { timeout: 60_000 }); // the first visit builds the table's training data in the engine
-  await expect(progress).toContainText(/0 of \d+ learned/);
+  await expect(progress).toContainText("0 of 15 learned");
+  await expect(panel).toContainText(/Your chart everywhere in the app: 15 lines\. Followed exactly, it returns \d+\.\d{3}% \(perfect play: \d+\.\d{3}%\)\./);
+  await expect(panel).not.toContainText("You also have progress");
   await panel.getByRole("button", { name: "Start ladder" }).click();
 
   await expect(page.locator(".session-eyebrow")).toContainText("Strategy Ladder");
   const note = page.getByRole("region", { name: "Training plan" });
-  await expect(note).toContainText("STRATEGY LADDER · EXPERT CHART");
+  await expect(note).toContainText("STRATEGY LADDER · BEGINNER CHART");
   await expect(note).toContainText(/Line 1 of \d+: /);
   await expect(page.locator(".bet-controls")).toContainText("Strategy charts are for max bet");
   // Four right in a row on line 1 climbs to the next line.
@@ -340,16 +342,41 @@ test("Strategy Ladder: choose a chart, climb its first line at max bet, and carr
   }
   await expect(note).toContainText(/1 of \d+ learned/);
   await expect(note).not.toContainText(/Line 1 of/);
-  expect((await openSession(page)).training?.ladder).toMatchObject({ tier: "Expert", step: 2, streak: 0 });
+  expect((await openSession(page)).training?.ladder).toMatchObject({ tier: "Beginner", step: 2, streak: 0 });
 
-  // Back on Train: the Expert ladder continues from here; another chart starts at its own first line.
+  // Back on Train: the Beginner ladder continues from here; another chart starts at its own first line.
   await page.getByRole("link", { name: "Train", exact: true }).click();
-  await expect(progress).toContainText(/1 of \d+ learned/);
+  await expect(progress).toContainText("1 of 15 learned");
   await expect(panel.getByRole("button", { name: "Continue ladder" })).toBeVisible();
   await expect(panel.getByRole("button", { name: "Start over" })).toBeVisible();
-  await panel.getByRole("button", { name: "Beginner", exact: true }).click();
-  await expect(progress).toContainText(/0 of \d+ learned/);
+  await panel.getByRole("button", { name: "Expert", exact: true }).click();
+  await expect(progress).toContainText(/^Line 1 of (?!15)\d+/);
   await expect(panel.getByRole("button", { name: "Start ladder" })).toBeVisible();
+  await expect(panel).toContainText("You also have progress on the Beginner chart: 1 of 15 learned.");
+
+  // The open ladder keeps the chart it was started with, whatever is chosen now.
+  await page.goto("/#/session");
+  await expect(note).toContainText("STRATEGY LADDER · BEGINNER CHART");
+  await drillHand(page, true);
+  expect((await openSession(page)).training?.ladder).toMatchObject({ tier: "Beginner", step: 2 });
+
+  // One choice everywhere, kept across a reload: the analyzer and the printed strategy are on Expert too.
+  await page.goto("/#/analyze?hand=AsAc8d8h3c");
+  await page.reload();
+  await expect(page.getByRole("region", { name: "Strategy chart" }).locator(".citation-where")).toContainText(/^Expert chart · line/, { timeout: 45_000 });
+  await page.getByRole("link", { name: "Heuristics", exact: true }).click();
+  const print = page.getByRole("region", { name: "Take your strategy with you" });
+  await expect(print.getByRole("radio", { name: "Expert" })).toHaveAttribute("aria-checked", "true");
+  await expect(print).toContainText(/Your chart everywhere in the app: \d+ lines\./, { timeout: 45_000 });
+  await print.getByRole("radio", { name: "Intermediate" }).click();
+
+  // Back to the chart with progress in one tap.
+  await page.getByRole("link", { name: "Train", exact: true }).click();
+  await expect(panel.getByRole("button", { name: "Intermediate", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await panel.getByRole("button", { name: "Switch to Beginner" }).click({ timeout: 60_000 });
+  await expect(panel.getByRole("button", { name: "Beginner", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(progress).toContainText("1 of 15 learned");
+  await expect(panel).not.toContainText("You also have progress");
   expect(errors).toEqual([]);
 });
 

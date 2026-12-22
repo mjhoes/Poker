@@ -48,8 +48,9 @@ Status: **built**. Follows the heuristics round (`17-HEURISTICS-PLAN.md`).
   - `printService.strategy(machineId, tier)` gathers the pay table's name, the chart (the engine's `ladderChart`, now
     with Deuces sections and the tie-break rule) and the machine's non-archived cards.
   - It returns `printContent()` and a file name such as `perfect-draw-9-6-jacks-or-better-expert.pdf`.
-- `apps/web/src/heuristics/PrintPanel.tsx`: "Take your strategy with you" on the Heuristics page. It offers chart tier
-  chips, a paper choice and **Download PDF**, then says what was saved.
+- `apps/web/src/heuristics/PrintPanel.tsx`: "Take your strategy with you" on the Heuristics page. It offers your
+  strategy chart (the same choice as on Train and in the analyzer, Beginner to start), a paper choice
+  and **Download PDF**, then says what was saved.
 - Tests:
   - `tests/print-pdf.test.ts`, on the real precomputed charts of all eight library tables at every tier, on both paper
     sizes. It checks that every chart line is printed, numbered, on the full pages and on the wallet card; that all text

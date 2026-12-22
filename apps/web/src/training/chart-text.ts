@@ -11,3 +11,7 @@ export const chartLineText = (line: Pick<LadderChart["lines"][number], "label" |
   (line.alternatives ?? [line.label]).map(label => gradeLabel(label, familyId)).join(ALTERNATIVES_JOIN);
 /** How to read a line with "else", for any chart that has one. */
 export const ALTERNATIVES_NOTE = "Where a line lists holds joined by “else”, they're in order: hold the first one your hand has.";
+
+/** Beside the choice of chart: how much there is to learn, and what it gives up, from the chart's own figures. */
+export const chartFiguresText = (chart: { lineCount: number; returnPct: number; optimalReturnPct: number }) =>
+  `Your chart everywhere in the app: ${chart.lineCount} lines. Followed exactly, it returns ${chart.returnPct.toFixed(3)}% (perfect play: ${chart.optimalReturnPct.toFixed(3)}%).`;

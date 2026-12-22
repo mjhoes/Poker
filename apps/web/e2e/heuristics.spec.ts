@@ -178,16 +178,18 @@ test("print: one PDF with the chart and your heuristic cards, then a wallet card
 
   const print = page.getByRole("region", { name: "Take your strategy with you" });
   await expect(print).toContainText("your 1 heuristic card on full pages, then a wallet card");
-  await print.getByRole("radiogroup", { name: "Chart" }).getByRole("radio", { name: "Beginner" }).click();
+  const charts = print.getByRole("radiogroup", { name: "Chart" });
+  await expect(charts.getByRole("radio", { name: "Beginner" })).toHaveAttribute("aria-checked", "true");
+  await charts.getByRole("radio", { name: "Expert" }).click();
   await print.getByLabel("Paper").selectOption("a4");
   const downloading = page.waitForEvent("download", { timeout: 60_000 });
   await print.getByRole("button", { name: "Download PDF" }).click();
   const download = await downloading;
-  expect(download.suggestedFilename()).toMatch(/^perfect-draw-.+-beginner\.pdf$/);
-  await expect(print.getByRole("status").filter({ hasText: /^Saved perfect-draw-.+-beginner\.pdf: 1 page and a wallet card of \d panels\.$/ })).toBeVisible();
+  expect(download.suggestedFilename()).toMatch(/^perfect-draw-.+-expert\.pdf$/);
+  await expect(print.getByRole("status").filter({ hasText: /^Saved perfect-draw-.+-expert\.pdf: 1 page and a wallet card of \d panels\.$/ })).toBeVisible();
   const pdf = await PDFDocument.load(await readFile((await download.path())!));
   expect(pdf.getPageCount()).toBe(2);
-  expect(pdf.getTitle()).toMatch(/· Beginner strategy$/);
+  expect(pdf.getTitle()).toMatch(/· Expert strategy$/);
   expect(pdf.getPage(0).getSize()).toEqual({ width: 595.28, height: 841.89 });
   expect(errors).toEqual([]);
 });

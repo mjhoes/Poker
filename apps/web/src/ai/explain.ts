@@ -4,6 +4,7 @@ import type { AiExplanation, AiProvider, AiTier } from "@perfect-draw/shared";
 import { db } from "../data/db";
 import { checkNumbers, EXPLAIN_PROMPT_VERSION, EXPLAIN_SYSTEM, explainPrompt, explainRetryNote, factNumbers } from "./explain-facts";
 import type { ExplainFacts } from "./explain-facts";
+import type { LadderTier } from "../worker/engine-api";
 import { estimateCallCost, modelFor, modelInfo } from "./models";
 import { runTask } from "./router";
 import { AiError } from "./types";
@@ -18,8 +19,16 @@ const TYPICAL_OUTPUT_TOKENS = 1200;
 
 /** Prefix of the number-check failure, so it can be told apart from other malformed replies. */
 const STRAY_NUMBERS = "Numbers not in the DATA: ";
-/** Saved under the model that actually wrote it (a fallback may answer for the one asked), so lookups never mix models. */
-const savedId = (key: string, provider: AiProvider, model: string) => `v${EXPLAIN_PROMPT_VERSION}|${provider}|${model}|${key}`;
+/**
+ * Saved under the model that actually wrote it (a fallback may answer for the one asked), so lookups never mix models,
+ * and under the strategy chart whose line it was given, if any.
+ */
+const savedId = (key: string, provider: AiProvider, model: string, chart?: LadderTier) => `v${EXPLAIN_PROMPT_VERSION}|${provider}|${model}|${key}${chart ? `|${chart}` : ""}`;
+/** An explanation may quote its chart's line, so it is shown only to a player on that chart. Older rows had Expert's line at max bet. */
+const fitsChart = (row: AiExplanation, key: string, chart: LadderTier) => {
+  const given = row.chart === undefined ? (key.split("|")[2] === "5" ? "Expert" : null) : row.chart;
+  return given === null || given === chart;
+};
 const textOf = (explanation: Explanation) => [explanation.summary, explanation.why, explanation.howToRemember, explanation.commonMistake ?? ""].join(" ");
 
 export const explainService = {
@@ -27,13 +36,16 @@ export const explainService = {
   estimate(facts: ExplainFacts, provider: AiProvider, tier: AiTier) {
     return estimateCallCost(modelFor(provider, tier).id, EXPLAIN_SYSTEM + explainPrompt(facts), TYPICAL_OUTPUT_TOKENS);
   },
-  async saved(key: string, provider: AiProvider, tier: AiTier): Promise<AiExplanation | null> {
-    return (await db.records("aiExplanations").get(savedId(key, provider, modelFor(provider, tier).id))) ?? null;
+  /** The saved explanation from a model that suits the player's strategy chart: given its line, or no chart's. */
+  async saved(key: string, provider: AiProvider, tier: AiTier, chart: LadderTier): Promise<AiExplanation | null> {
+    const model = modelFor(provider, tier).id;
+    const rows = await db.records("aiExplanations").bulkGet([savedId(key, provider, model, chart), savedId(key, provider, model)]);
+    return rows.find(row => row && fitsChart(row, key, chart)) ?? null;
   },
-  /** The newest saved explanation of this comparison from any model (viewing it is free, even without a key). */
-  async latest(key: string): Promise<AiExplanation | null> {
-    const prefix = `v${EXPLAIN_PROMPT_VERSION}|`, suffix = `|${key}`;
-    const rows = await db.records("aiExplanations").filter(row => row.id.startsWith(prefix) && row.id.endsWith(suffix)).toArray();
+  /** The newest one from any model that suits the player's chart (viewing it is free, even without a key). */
+  async latest(key: string, chart: LadderTier): Promise<AiExplanation | null> {
+    const prefix = `v${EXPLAIN_PROMPT_VERSION}|`, suffixes = [`|${key}`, `|${key}|${chart}`];
+    const rows = await db.records("aiExplanations").filter(row => row.id.startsWith(prefix) && suffixes.some(suffix => row.id.endsWith(suffix)) && fitsChart(row, key, chart)).toArray();
     return rows.sort((a, b) => b.createdAt - a.createdAt)[0] ?? null;
   },
   /**
@@ -50,10 +62,10 @@ export const explainService = {
         retryNote: explainRetryNote,
       });
       const now = Date.now();
-      const actual = modelInfo(result.model);
+      const actual = modelInfo(result.model), chart = options.facts.strategyChart?.chart;
       const record = aiExplanationSchema.parse({
-        id: savedId(options.key, result.provider, actual?.id ?? result.model), createdAt: now, updatedAt: now, deletedAt: null,
-        provider: result.provider, model: result.model, tier: actual?.tier ?? options.tier, promptVersion: EXPLAIN_PROMPT_VERSION,
+        id: savedId(options.key, result.provider, actual?.id ?? result.model, chart), createdAt: now, updatedAt: now, deletedAt: null,
+        provider: result.provider, model: result.model, tier: actual?.tier ?? options.tier, promptVersion: EXPLAIN_PROMPT_VERSION, chart: chart ?? null,
         explanation: { ...result.data, commonMistake: result.data.commonMistake?.trim() ? result.data.commonMistake : null },
         inputTokens: result.inputTokens, outputTokens: result.outputTokens, estCost: result.cost,
       });

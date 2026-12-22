@@ -113,6 +113,14 @@ async function ladderFor(paytableId: string, tier: LadderTier) {
   return { key: value.key, value, analysis, ...entry };
 }
 
+/** Two screens can ask for a table's charts at once (the Rule Lab and the printed strategy do): it is read once for both. */
+const reading = new Map<string, Promise<AnalysisSummary>>();
+function readOnce(keyOrId: string, read: () => Promise<AnalysisSummary>) {
+  const running = reading.get(keyOrId) ?? read().finally(() => reading.delete(keyOrId));
+  reading.set(keyOrId, running);
+  return running;
+}
+
 const api: EngineAPI = {
   rollupDecisions: timeZone => rollupDecisions(timeZone, async (table, coins) => {
     const game = await statsEngine.game(table, coins);
@@ -164,7 +172,7 @@ const api: EngineAPI = {
     prepareSolver(table.familyId);
     return analyzeHandFast(cards, standardVariant.valueVector(table, coins, {}), table.familyId);
   },
-  async loadAnalysis(keyOrId) {
+  loadAnalysis: keyOrId => readOnce(keyOrId, async () => {
     const table = PAY_TABLE_LIBRARY.find(x => x.id === keyOrId || x.slug === keyOrId ||
       analysisKey(x.familyId, standardVariant.valueVector(x, 5, {}), 5) === keyOrId);
     // A hand-entered table has no static asset: its first analysis is computed here (about 20 s) and then cached.
@@ -203,7 +211,7 @@ const api: EngineAPI = {
       try { return await api.analyzeGame(table.familyId, standardVariant.valueVector(table, 5, {}), 5); }
       catch { throw downloadError; }
     }
-  },
+  }),
   async analyzeGame(family, vector, betCoins, progress) {
     prepareSolver(family);
     const analysis = analyzeGame(family, vector, progress, { betCoins });

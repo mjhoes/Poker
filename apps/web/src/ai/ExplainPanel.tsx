@@ -11,6 +11,7 @@ import type { Hand } from "@perfect-draw/engine";
 import { gradeLabel } from "../table/Feedback";
 import { engineClient } from "../worker/client";
 import { signal } from "../diagnostics";
+import { useStrategyChart } from "../state/strategy-chart";
 
 /**
  * "Explain in plain English" for one hold comparison. Nothing is sent until the player presses Explain; each model size
@@ -22,6 +23,7 @@ export function ExplainPanel({ input, paytableId }: { input: ExplainInput; payta
   useEffect(() => { if (!settings) void aiService.load(); }, [settings]);
   const available = PROVIDERS.filter(item => keys[item.id]).map(item => item.id);
   const preferred: AiProvider | null = settings && keys[settings.coachProvider] ? settings.coachProvider : available[0] ?? null;
+  const [chart] = useStrategyChart();
   const [provider, setProvider] = useState<AiProvider | null>(null);
   const [tier, setTier] = useState<AiTier | null>(null);
   const chosenProvider = provider && keys[provider] ? provider : preferred;
@@ -30,11 +32,11 @@ export function ExplainPanel({ input, paytableId }: { input: ExplainInput; payta
   const facts = useMemo(() => explainFacts(input), [input]);
   const key = comparisonKey({ hand: input.hand, paytableId, coins: input.coins, bestMask: input.best.mask, otherMask: input.other.mask });
   /*
-   * What is on screen: this comparison with this model. Results are tagged with the view they were asked for and shown
-   * only while it is still the one on screen: a reply that arrives after the player picked another hold or model is
-   * saved (and appears when they come back) but never shown under a different comparison.
+   * What is on screen: this comparison with this model and the player's strategy chart. Results are tagged with the view
+   * they were asked for and shown only while it is still the one on screen: a reply that arrives after the player picked
+   * another hold, model or chart is saved (and appears when they come back) but never shown under a different comparison.
    */
-  const view = `${key}|${chosenProvider ?? ""}|${chosenTier}`;
+  const view = `${key}|${chosenProvider ?? ""}|${chosenTier}|${chart}`;
   const currentView = useRef(view);
   currentView.current = view;
   const [found, setFound] = useState<{ view: string; record: AiExplanation | null; freshCalls: number | null } | null>(null);
@@ -48,12 +50,12 @@ export function ExplainPanel({ input, paytableId }: { input: ExplainInput; payta
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const exact = chosenProvider ? await explainService.saved(key, chosenProvider, chosenTier) : null;
-      const record = exact ?? await explainService.latest(key);
+      const exact = chosenProvider ? await explainService.saved(key, chosenProvider, chosenTier, chart) : null;
+      const record = exact ?? await explainService.latest(key, chart);
       if (!cancelled) setFound(previous => previous?.view === view && previous.freshCalls !== null ? previous : { view, record, freshCalls: null });
     })();
     return () => { cancelled = true; };
-  }, [view]); // eslint-disable-line react-hooks/exhaustive-deps -- view covers key, provider and tier
+  }, [view]); // eslint-disable-line react-hooks/exhaustive-deps -- view covers key, provider, tier and chart
 
   if (!settings) return null;
   const result = saved && <div className="explain-result" aria-live="polite">
@@ -70,14 +72,14 @@ export function ExplainPanel({ input, paytableId }: { input: ExplainInput; payta
     <a className="btn secondary small" href="#/settings?section=ai">Add an API key</a>
   </div>;
 
-  /** Adds the Expert chart's line for this hand when charts are already available (never starts a 20 s build). */
+  /** Adds the player's chart's line for this hand when charts are already available (never starts a 20 s build). */
   const withChartLine = async () => {
     if (input.coins !== 5) return facts;
     try {
       if (!await engineClient().hasStrategyCharts(paytableId)) return facts;
-      const citation = await engineClient().strategyCitation(input.hand as unknown as Hand, paytableId, "Expert");
+      const citation = await engineClient().strategyCitation(input.hand as unknown as Hand, paytableId, chart);
       if (citation.line === null || !citation.lineLabel) return facts;
-      return explainFacts({ ...input, chart: { chart: "Expert", line: citation.line + 1, of: citation.lineCount, rule: gradeLabel(citation.lineLabel, citation.familyId), agreesWithBestHold: citation.mask === input.best.mask } });
+      return explainFacts({ ...input, chart: { chart, line: citation.line + 1, of: citation.lineCount, rule: gradeLabel(citation.lineLabel, citation.familyId), agreesWithBestHold: citation.mask === input.best.mask } });
     } catch { return facts; } // the explanation works without it
   };
   const explain = async () => {

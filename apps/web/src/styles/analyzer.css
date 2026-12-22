@@ -88,6 +88,7 @@
 .analyzer-panel-head h2 { margin: 0; font-size: 16px; letter-spacing: -.02em; }
 .analyzer-panel .segmented { font-size: 11px; }
 .analyzer-note { margin: 0; color: var(--muted); font-size: var(--text-xs); line-height: 1.5; }
+.analyzer-note.chart-figures { margin-bottom: 10px; }
 .analyzer-note.is-error { color: var(--danger); font-weight: 650; }
 div.analyzer-note { display: grid; gap: 10px; justify-items: start; }
 div.analyzer-note p { margin: 0; }

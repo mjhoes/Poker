@@ -5,13 +5,17 @@ started from the Train page, like round A's.
 
 ## Decisions (from the owner)
 
-- Strategy Ladder: you choose the chart each time (Beginner, Intermediate or Expert); the default is Expert.
+- One strategy chart: you choose it once (Beginner, Intermediate or Expert), it starts on **Beginner**, and the ladder,
+  the Hand Analyzer, the printed strategy and AI explanations all use it. This replaces the first decision (choose the
+  chart each time, Expert by default): Beginner has 15 lines (20 for Deuces Wild) and comes close to perfect play on
+  most tables. How close depends on the table, so its lines and return are shown beside the choice.
 
 ## B1: Strategy Ladder (F4.5)
 
 Learn a strategy chart top-down, one line at a time, then mixed review.
 
-- **Chart.** The machine's pay table, at the chosen tier. Charts are built for max bet, so a ladder session always deals
+- **Chart.** The machine's pay table, at your strategy chart's tier. Charts are built for max bet, so a ladder session
+  always deals
   at 5 coins (the bet is fixed, like a focused drill's). A table's training data is built the first time (a few seconds), and a custom table's charts too (longer).
 - **Hands.** For each line, the deals where that line picks the hold *and* the chart's hold is the best play. The
   grade then agrees with the chart, so the ladder never marks a chart-correct hold wrong. A line with no such deal
@@ -22,6 +26,9 @@ Learn a strategy chart top-down, one line at a time, then mixed review.
   mixed review of every line.
 - **Progress** is kept per pay table and chart, in the ladder sessions themselves: a new ladder session continues
   from the one with the newest progress (its own timestamp, not the session's), or starts over when asked.
+- **Changing chart** never moves or merges progress. The Train page names any progress on your other charts ("You also
+  have progress on the Expert chart: 12 of 52 learned.") with a button that switches back. An open or paused ladder
+  keeps the chart it was started with.
 - Answers still update review cards (round A), and decisions go to Statistics as usual.
 
 ## B2: Pay Table Switcher (F4.6)

@@ -47,7 +47,7 @@ names to hands, checking the numbers, and computing return and strategy. Nothing
 - **Entry point:** a **From a photo** button in the Analyzer beside Random hand and Clear.
 
 ## P4 — Strategy-chart line in explanations (follow-up from #4)
-- When the bet is max and the table's charts are available, the Expert chart's line for the best hold ("Expert chart ·
+- When the bet is max and the table's charts are available, your strategy chart's line for the best hold ("Expert chart ·
   line 9 of 47: Two pair") is added to the facts the AI explains from, so explanations can cite it. Its numbers join the
   numbers the check allows.
 
