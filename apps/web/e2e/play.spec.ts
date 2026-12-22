@@ -41,6 +41,41 @@ test("whole credits retain cents, wallets use names and warning keyboards requir
   });
   await expect(page.locator(".detail").filter({ hasText: /^Wallet/ })).toContainText("Deleted wallet");
 });
+test("Enter and Space on a side section open or close it, and never play the hand", async ({ page }) => {
+  await createPlayTable(page);
+  const cards = page.getByRole("group", { name: "Current poker hand. Select cards to hold." }).getByRole("button");
+  const details = page.locator("details").filter({ hasText: "Table details" }), analysis = page.locator("details").filter({ hasText: "Optional table analysis" });
+  const open = (section: typeof details) => section.evaluate(node => (node as HTMLDetailsElement).open);
+  // Between hands: nothing is dealt or charged.
+  await details.locator("summary").focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => open(details)).toBe(true);
+  await page.keyboard.press("Space");
+  await expect.poll(() => open(details)).toBe(false);
+  expect((await readPlayState(page)).ledger.filter(row => row.type === "bet")).toHaveLength(0);
+  // During a hand: nothing is drawn, and 1-5 still hold cards.
+  await page.getByRole("button", { name: "Deal hand", exact: true }).click();
+  await expect(cards.first()).toBeEnabled();
+  await details.locator("summary").focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => open(details)).toBe(true);
+  await page.keyboard.press("2");
+  await expect(cards.nth(1)).toHaveAttribute("aria-pressed", "true");
+  await analysis.locator("summary").focus();
+  await page.keyboard.press("Space");
+  await expect.poll(() => open(analysis)).toBe(true);
+  const during = await readPlayState(page);
+  expect(during.sessions[0].state).toMatchObject({ phase: "holding", heldMask: 0b00010, warning: null });
+  expect(during.decisions).toHaveLength(0);
+  expect(during.ledger.filter(row => row.type === "bet")).toHaveLength(1);
+  // Away from it, Enter plays again.
+  await chooseMask(page, during.sessions[0].state.analysis!.best.mask);
+  await page.locator("body").click({ position: { x: 4, y: 4 } });
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("button", { name: "Deal hand", exact: true })).toBeVisible();
+  expect((await readPlayState(page)).decisions).toHaveLength(1);
+});
+
 test("ten real Free Play hands preserve exact state, keyboard holds and multi-line accounting", async ({ page }) => {
   const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
   await createPlayTable(page, { lines: 3 });

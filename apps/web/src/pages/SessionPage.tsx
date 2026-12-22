@@ -107,6 +107,7 @@ export function SessionPage({ session, felt, sessions, analysis, analysisError, 
         return;
       }
       if (event.key === " " || event.key === "Enter") {
+        if (target.closest("summary")) return; // Opens or closes that section, such as "Table details".
         if (actionButton) event.preventDefault();
         else if (interactive && !cardButton) return;
         else event.preventDefault();
