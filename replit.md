@@ -117,7 +117,8 @@ hold masks must be remapped to the user's original card order before use.
   Closed reports show hands, coin-in, net, errors/rate, EV loss, largest hit and
   the top three mistakes. Cards and controls support 1–5 and Space/Enter without
   stealing form input, Ctrl+1–9 session switching, or Space/Enter from a focused
-  section heading ("Table details"), which they open or close.
+  section heading ("Table details"), which they open or close (except under a hold
+  warning). On the disabled "Close session" they do nothing.
 - `pnpm test:e2e` includes ten-hand multi-line play, keyboard use, corrections,
   full decision audits and mobile drill feedback timing. `pnpm test:offline`
   also reloads a pending production hand and completes it while offline.

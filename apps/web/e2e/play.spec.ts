@@ -41,7 +41,7 @@ test("whole credits retain cents, wallets use names and warning keyboards requir
   });
   await expect(page.locator(".detail").filter({ hasText: /^Wallet/ })).toContainText("Deleted wallet");
 });
-test("Enter and Space on a side section open or close it, and never play the hand", async ({ page }) => {
+test("Enter and Space on a side section or an explained disabled button never play the hand", async ({ page }) => {
   await createPlayTable(page);
   const cards = page.getByRole("group", { name: "Current poker hand. Select cards to hold." }).getByRole("button");
   const details = page.locator("details").filter({ hasText: "Table details" }), analysis = page.locator("details").filter({ hasText: "Optional table analysis" });
@@ -64,6 +64,13 @@ test("Enter and Space on a side section open or close it, and never play the han
   await analysis.locator("summary").focus();
   await page.keyboard.press("Space");
   await expect.poll(() => open(analysis)).toBe(true);
+  // "Close session" is off until the hand is done; the tooltip around it takes focus to say why.
+  const close = page.locator(".tooltip-anchor").filter({ has: page.getByRole("button", { name: "Close session", exact: true }) });
+  await close.focus();
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Space");
+  await page.waitForTimeout(500); // long enough for a draw to have been saved
   const during = await readPlayState(page);
   expect(during.sessions[0].state).toMatchObject({ phase: "holding", heldMask: 0b00010, warning: null });
   expect(during.decisions).toHaveLength(0);
