@@ -114,7 +114,11 @@ async function ladderFor(paytableId: string, tier: LadderTier) {
 }
 
 const api: EngineAPI = {
-  rollupDecisions: timeZone => rollupDecisions(timeZone, (table, coins) => statsEngine.game(table, coins)),
+  rollupDecisions: timeZone => rollupDecisions(timeZone, async (table, coins) => {
+    const game = await statsEngine.game(table, coins);
+    prepareSolver(game.analysis.familyId); // a confusion pair's tied deals are re-solved
+    return game;
+  }),
   async statistics(input) { return statsEngine.report(input); },
   async validateTraining(paytableId, coins, label) { return statsEngine.validateTraining(paytableId, coins, label); },
   async trainableLabels(paytableId, coins) { return statsEngine.trainableLabels(paytableId, coins); },

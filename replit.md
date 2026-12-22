@@ -683,10 +683,14 @@ R3 — why one hold beats another:
   - **No longer used:** `prefs.dailyReviewCap` and `training.keepGoing` (kept for parsing).
 - **Worker:** `labelCatalog(paytableId, coins)` (each best-hold category's frequency and mean gap per coin; replaces
   `trainableLabels` for review), `pairStreaks(paytableId, coins, pairs, limit)` (a pair's run of right first
-  answers on its own hands, raw history plus `pairHistory`) and `pairHits(paytableId, coins, canonicalHandId, pairs)`
-  (which pairs a dealt hand belongs to, by the same rule).
-- **Retention:** archiving decisions also writes `pairHistory` (Dexie v8; the newest 10 first answers per table, bet,
-  analysis and canonical best/runner-up), so a fixed pair stays fixed. It's in backups.
+  answers on its own hands, raw history plus `pairHistory`; null when the table never deals the pair) and
+  `pairHits(paytableId, coins, canonicalHandId, pairs)` (which pairs a dealt hand belongs to, by the same rule).
+- **A pair's hands** (`packages/engine/src/pairs.ts`, the one rule for deals, hits, runs and archiving): the right hold is
+  best, and the wrong one can be held and costs EV. Never "the wrong hold is the runner-up", nor any hand with that best
+  hold: those marked mistakes fixed without testing them.
+- **Retention:** archiving decisions also writes `pairHistory` (Dexie v8; the newest 10 first answers to each missed
+  pair's own hands, `kind: "confusion"`), so a fixed pair stays fixed. It's in backups. Rows from before (`"runner_up"`)
+  count only as far as they prove the hand was the pair's.
 - **Weakness Trainer:**
   - **Targets:** the top 5 costly pairs, leaving out fixed pairs (10 right in a row on their hands), graduated cards
     and quiet-session categories. Candidates are read 15 at a time until five unfixed ones are found.
@@ -738,6 +742,14 @@ R3 — why one hold beats another:
   buttons. Their text is clipped, not removed, so the names stay. The detail line shows only what a custom name leaves
   out (`table/session-title.ts`); the mode eyebrow shows only when paused; the open-sessions rail hides on the session
   screen when that session is the only one open. Below 360 px the pay table tightens its padding so 320 px fits.
+- **No page slides sideways** (`e2e/sideways.spec.ts`: every route with saved data, 320 to 1440 px).
+  - Above 680 px the header is one row, and the links scroll in whatever room the brand and bankroll leave, so there is no
+    width to keep in step with the number of links or the size of the bankroll. All nine fit from about 1180 px. Phones
+    upright keep their own row of links. `AppHeader` scrolls the current page's link, or one reached with Tab, into view, and
+    leaves links the player swiped away where they are.
+  - Text that shows a player's own name uses `overflow-wrap: anywhere`: a name can be 100 letters without a space.
+  - A box that scrolls sideways needs `position: relative` if it holds `.visually-hidden` text (`.table-scroll`):
+    otherwise that text isn't clipped with the rest and widens the page.
 - **Tests:** `e2e/iphone.spec.ts` (iPhone 13 size, touch and user agent in Chromium, with a stubbed share sheet).
 
 ## Performance notes

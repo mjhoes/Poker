@@ -13,7 +13,7 @@
 .panel { border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-panel); }
 .panel-pad { padding: 23px; }
 .panel-title { display: flex; justify-content: space-between; align-items: start; gap: 16px; margin-bottom: 18px; }
-.panel-title h2 { margin-bottom: 5px; font-size: 18px; letter-spacing: -.035em; }
+.panel-title h2 { margin-bottom: 5px; font-size: 18px; letter-spacing: -.035em; overflow-wrap: anywhere; }
 .panel-title p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .detail-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
 .detail { min-width: 0; }

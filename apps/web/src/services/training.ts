@@ -84,7 +84,7 @@ export const trainingService = {
   quietLabels,
   /** The categories that are a best hold on a table at a bet (the only cards it can review), with frequency and cost. */
   catalogOn: (paytableId: string, coins: number): Promise<LabelInfo[]> => engineClient().labelCatalog(paytableId, coins),
-  /** Each confusion pair's run of right answers on its hands, up to `limit` (the Weakness Trainer). */
+  /** Each confusion pair's run of right answers on its hands, up to `limit`, or null when the table never deals it (the Weakness Trainer). */
   pairStreaks: (paytableId: string, coins: number, pairs: { correct: string; confusedWith: string }[], limit: number) =>
     engineClient().pairStreaks(paytableId, coins, pairs, limit),
   /** Which Weakness Trainer targets a dealt hand belongs to (by its canonical analysis), as target indices. */
@@ -93,7 +93,7 @@ export const trainingService = {
     const hits = await engineClient().pairHits(paytableId, coins, canonicalizeHand([...hand]).id, targets.map(target => ({ correct: target.bestLabel, confusedWith: target.chosenLabel })));
     return hits.flatMap((hit, index) => hit ? [index] : []);
   },
-  /** Targets with their runs read from history (every session's first answers), and any pair now fixed taken out. */
+  /** Targets with their runs read from history (every session's first answers), without any now fixed or that can't be dealt here. */
   async currentRuns(paytableId: string, coins: number, targets: readonly Target[]) {
     if (!targets.length) return { targets: [], fixed: [] };
     const streaks = await trainingService.pairStreaks(paytableId, coins, targets.map(target => ({ correct: target.bestLabel, confusedWith: target.chosenLabel })), PAIR_FIXED_STREAK);
@@ -117,6 +117,7 @@ export const trainingService = {
    * The Weakness Trainer's targets on a table: Statistics' costliest confusion pairs (recency-weighted EV lost), at most
    * five, leaving out:
    * - pairs you've fixed: their last PAIR_FIXED_STREAK hands in a row answered right (a new mistake brings one back);
+   * - pairs this table never deals at this bet (there'd be nothing to practice);
    * - categories whose cards have graduated (under 2% mistakes over 30+ hands);
    * - categories answered in an open quiet session (any change there could show its results).
    * Each comes with its current run of right answers.
@@ -135,7 +136,8 @@ export const trainingService = {
       const batch = candidates.slice(at, at + TARGET_BATCH);
       const streaks = await trainingService.pairStreaks(paytableId, coins, batch.map(pair => ({ correct: pair.bestLabel, confusedWith: pair.chosenLabel })), PAIR_FIXED_STREAK);
       batch.forEach((pair, index) => {
-        if (streaks[index] < PAIR_FIXED_STREAK) targets.push({ bestLabel: pair.bestLabel, chosenLabel: pair.chosenLabel, weight: pair.weightedEvLost, streak: streaks[index] });
+        const streak = streaks[index];
+        if (streak !== null && streak < PAIR_FIXED_STREAK) targets.push({ bestLabel: pair.bestLabel, chosenLabel: pair.chosenLabel, weight: pair.weightedEvLost, streak });
       });
     }
     return targets.slice(0, 5);
