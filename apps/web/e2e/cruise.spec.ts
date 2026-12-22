@@ -20,6 +20,12 @@ async function planTrip(page: Page) {
   // The planner shows the game's return once the engine has it (slow the first time the dev server builds the worker).
   await expect(page.getByText(/^Return 99\.54% at perfect play/)).toBeVisible({ timeout: 60_000 });
 }
+/**
+ * Stops the page's clock, so time passes only in `fastForward`. `clock.install` leaves it running, so the seconds spent
+ * clicking count as play: 2 s more than the hour turn 100.0 points an hour into 99.9. Half a minute ahead, because it can
+ * only stop at a time still to come. Loading a page needs a running clock: `clock.resume()` before a reload.
+ */
+const holdClock = async (page: Page) => page.clock.pauseAt(await page.evaluate(() => Date.now()) + 30_000);
 async function startSession(page: Page) {
   await page.getByRole("button", { name: "Start casino session" }).click();
   const dialog = page.getByRole("dialog", { name: "Start a casino session" });
@@ -34,6 +40,7 @@ async function startSession(page: Page) {
 test("a casino session: timed from timestamps through a pause and a reload, then coin-in and cost from two point readings", async ({ page }) => {
   const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
   await planTrip(page);
+  await holdClock(page);
   await startSession(page);
   const live = page.getByRole("region", { name: "Casino session" });
   await expect(live).toContainText("9/6 Jacks or Better · 25¢ × 5 = $1.25 a hand");
@@ -49,10 +56,12 @@ test("a casino session: timed from timestamps through a pause and a reload, then
 
   // Paused time isn't play, and the session survives a reload: it is all timestamps in the database.
   await page.clock.fastForward(15 * 60_000);
+  await page.clock.resume(); // the session is paused, so this isn't play
   await page.reload();
   await expect(page.getByRole("timer")).toHaveText("0:30:00");
   // Let the engine answer before the next jump: jumping the fake clock also fires its 3-minute request timeout.
   await expect(page.getByText(/^Return 99\.54% at perfect play/)).toBeVisible({ timeout: 60_000 });
+  await holdClock(page);
   await page.getByRole("region", { name: "Casino session" }).getByRole("button", { name: "Resume" }).click();
   // The resume is stamped when the app handles the click: wait for it before moving the clock, or the jump counts as paused.
   await expect(live).not.toContainText("PAUSED");
@@ -383,6 +392,7 @@ test("a refused cash-out shows why, wherever the dialog is scrolled, and a chang
 
 test("a session with one point reading can be corrected, and saves what the preview shows", async ({ page }) => {
   await planTrip(page);
+  await holdClock(page);
   await startSession(page);
   await page.clock.fastForward(60 * 60_000);
   const live = page.getByRole("region", { name: "Casino session" });
@@ -397,6 +407,7 @@ test("a session with one point reading can be corrected, and saves what the prev
   await expect(dialog).toContainText("$750.00 estimated");
   await dialog.getByRole("button", { name: "Save" }).click();
   await expect(dialog).toHaveCount(0);
+  await page.clock.resume();
   await page.reload();
   const row = page.getByRole("region", { name: "What each session cost" }).getByRole("row").nth(1);
   await expect(row).toContainText("$750.00estimated");
