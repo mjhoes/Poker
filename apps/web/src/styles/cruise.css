@@ -4,6 +4,8 @@
 .cruise-empty .muted { font-size: var(--text-sm); }
 
 /* Live casino session: big enough to read one-handed in a dim casino. */
+/* A ship's name, or a reward's, can be 100 letters without a space. */
+.live-head .eyebrow, .trip-summary .eyebrow, .reward-list li > span:first-child { overflow-wrap: anywhere; }
 .live-panel { margin-bottom: 20px; padding: 20px 23px; border-left: 4px solid var(--success); }
 .live-panel.paused { border-left-color: var(--signal); }
 .live-head { display: flex; justify-content: space-between; align-items: start; gap: 12px; }

@@ -242,10 +242,14 @@ export function fixedPairs(training: { targets?: readonly Target[] | null; fixed
 /**
  * Targets with their runs as history has them now (`streaks[i]` for target i; undefined keeps the saved run). History
  * counts answers from every session, so a run saved in a paused session can be out of date. A pair history already
- * shows as fixed leaves the list.
+ * shows as fixed leaves the list. So does one with no run at all (null: the table never deals it at this bet, say after
+ * the bet changed), without counting as fixed.
  */
-export function reconcileTargets(targets: readonly Target[], streaks: readonly (number | undefined)[]): { targets: Target[]; fixed: Target[] } {
-  const updated = targets.map((target, index) => streaks[index] === undefined ? target : { ...target, streak: streaks[index]! });
+export function reconcileTargets(targets: readonly Target[], streaks: readonly (number | null | undefined)[]): { targets: Target[]; fixed: Target[] } {
+  const updated = targets.flatMap((target, index) => {
+    const streak = streaks[index];
+    return streak === null ? [] : streak === undefined ? [target] : [{ ...target, streak }];
+  });
   return { targets: updated.filter(target => target.streak < PAIR_FIXED_STREAK), fixed: updated.filter(target => target.streak >= PAIR_FIXED_STREAK) };
 }
 /**

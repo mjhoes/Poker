@@ -2,7 +2,7 @@ import "fake-indexeddb/auto";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { analyzeHandFast, canonicalizeHand, parseHand, resolveRound, standardVariant } from "@perfect-draw/engine";
+import { analyzeHandFast, canonicalizeHand, clearSubsetCache, parseHand, resolveRound, standardVariant } from "@perfect-draw/engine";
 import { loadPrecomputedAnalysis, loadPrecomputedManifest } from "@perfect-draw/precomputed";
 import type { Hand } from "@perfect-draw/engine";
 import { getLibraryPayTable } from "@perfect-draw/paytables";
@@ -17,6 +17,7 @@ import { fixedPairs } from "../src/training/core";
 import { statsService } from "../src/services/statistics";
 import { paytableService } from "../src/services/paytables";
 import { draftFromLibrary, quickFill } from "../src/paytables/model";
+import type { DealTarget } from "../src/worker/engine-api";
 import { StatsEngine } from "../src/worker/stats-engine";
 
 const assets = fileURLToPath(new URL("../../../packages/precomputed/assets/", import.meta.url));
@@ -438,7 +439,7 @@ describe("the Weakness Trainer across sessions", () => {
   it("a pair fixed in another session leaves a paused trainer's targets on its next deal", async () => {
     const { machine, play, fixedPlay } = await setup();
     const target = await realPairs();
-    vi.spyOn(trainingService, "weaknessTargets").mockResolvedValue([target, { bestLabel: "Two pair", chosenLabel: "One pair", weight: 1, streak: 0 }]);
+    vi.spyOn(trainingService, "weaknessTargets").mockResolvedValue([target, { bestLabel: "2P", chosenLabel: "LP", weight: 1, streak: 0 }]);
     const a = await trainingService.start({ machineId: machine.id, kind: "weakness" });
     await sessionService.pause(a.id);
     const b = await sessionService.start({ machineId: machine.id, mode: "drill" });
@@ -447,7 +448,48 @@ describe("the Weakness Trainer across sessions", () => {
     await sessionService.resume(a.id);
     clock += 1000; await answer(fixedPlay(0.95), a.id, 0b01111);
     expect((await sessionService.list()).find(row => row.id === a.id)!.training).toMatchObject({
-      targets: [{ bestLabel: "Two pair" }], fixed: [{ bestLabel: target.bestLabel, streak: 10 }],
+      targets: [{ bestLabel: "2P" }], fixed: [{ bestLabel: target.bestLabel, streak: 10 }],
     });
   }, 60_000);
+  it("a habit you haven't changed is never fixed, and one you have is fixed after ten of its hands", async () => {
+    const { api, machine } = await setup();
+    await realPairs();
+    let solver = "";
+    const engine = new StatsEngine(async id => (await stats.game(id, 5)).analysis, family => { if (family !== solver) clearSubsetCache(); solver = family; });
+    api.prepareRound.mockImplementation((async (id: string, coins: number, _lines: number, _focus: unknown, target: DealTarget) => {
+      const analysis = await engine.prepareDeal(id, coins, target);
+      return { analysis, drawDecks: [Array.from({ length: 52 }, (_, i) => i).filter(card => !analysis.hand.includes(card))] };
+    }) as never);
+    const pair = { bestLabel: "LP", chosenLabel: "4ST_inside_h0", weight: 1, streak: 0 };
+    vi.spyOn(trainingService, "weaknessTargets").mockImplementation(async (id, coins) => {
+      const [streak] = await stats.pairStreaks(id, coins, [{ correct: pair.bestLabel, confusedWith: pair.chosenLabel }], 10);
+      return streak !== null && streak < 10 ? [{ ...pair, streak }] : [];
+    });
+    let seed = 7;
+    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    vi.spyOn(Math, "random").mockImplementation(random);
+    const play = createPlayService(() => api as never);
+    const session = await trainingService.start({ machineId: machine.id, kind: "weakness" });
+    const training = async () => (await sessionService.list()).find(row => row.id === session.id)!.training!;
+    /** Plays perfectly, but for drawing to an inside straight over a low pair until `learned`. Returns whether it had the choice. */
+    const hand = async (learned: boolean) => {
+      clock += 1000;
+      const { state } = await play.deal(session.id, (await sessionService.list()).find(row => row.id === session.id)!.state.handId);
+      const { best, results } = state.analysis!;
+      const wrong = best.label === "LP" ? results.find(row => row.label.startsWith("4ST_inside")) : undefined;
+      await sessionService.applyAction(session.id, { type: "hold", heldMask: (!learned && wrong || best).mask, handId: state.handId! });
+      await play.submit(session.id, state.handId!);
+      return !!wrong;
+    };
+    let tempted = 0;
+    for (let index = 0; index < 60; index++) if (await hand(false)) tempted++;
+    expect(tempted).toBeGreaterThan(30);
+    expect(await training()).toMatchObject({ targets: [{ bestLabel: "LP", streak: 0 }] });
+    expect((await training()).fixed ?? []).toEqual([]);
+    let hands = 0;
+    while (!(await training()).fixed?.length && hands < 60) { await hand(true); hands++; }
+    expect(await training()).toMatchObject({ targets: [], fixed: [{ bestLabel: "LP", chosenLabel: "4ST_inside_h0", streak: 10 }] });
+    expect(hands).toBeGreaterThanOrEqual(10);
+    expect(hands).toBeLessThan(30);
+  }, 120_000);
 });

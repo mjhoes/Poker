@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  addFixed, applyAnswer, errorRate, fixedPairs, fsrsSchedule, graduated, MAX_RETRIES, newReviewState, PAIR_FIXED_STREAK, priority, RETRY_AFTER, retrievability,
+  addFixed, applyAnswer, errorRate, fixedPairs, fsrsSchedule, graduated, MAX_RETRIES, newReviewState, PAIR_FIXED_STREAK, priority, reconcileTargets, RETRY_AFTER, retrievability,
   reviewAnswer, reviewDealt, reviewPick, reviewQueue, weaknessAnswer, weaknessPick,
 } from "../src/training/core";
 import type { Answer, Card, LabelInfo, ReviewState, Target } from "../src/training/core";
@@ -182,6 +182,12 @@ describe("Weakness Trainer", () => {
     expect(done.fixed).toMatchObject([{ bestLabel: "A", chosenLabel: "a", streak: PAIR_FIXED_STREAK }]);
     expect(weaknessAnswer(list, [7], true)).toEqual({ targets: list, fixed: [] });
     expect(weaknessAnswer(list, [], false)).toEqual({ targets: list, fixed: [] });
+  });
+  it("follows history's runs: a fixed pair leaves as fixed, and one the table never deals just leaves", () => {
+    const three = [...targets, { bestLabel: "C", chosenLabel: "c", weight: 1, streak: 9 }, { bestLabel: "D", chosenLabel: "d", weight: 1, streak: 2 }];
+    const { targets: left, fixed } = reconcileTargets(three, [4, PAIR_FIXED_STREAK, null, undefined]);
+    expect(left.map(target => [target.bestLabel, target.streak])).toEqual([["A", 4], ["D", 2]]);
+    expect(fixed.map(target => target.bestLabel)).toEqual(["B"]);
   });
   it("updates every pair a hand belongs to at once", () => {
     const both = weaknessAnswer(targets.map(target => ({ ...target, streak: 4 })), [0, 1], false).targets;
