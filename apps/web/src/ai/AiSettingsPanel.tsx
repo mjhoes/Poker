@@ -4,6 +4,7 @@ import type { AiProvider, AiTier } from "@perfect-draw/shared";
 import { Badge, Button, ChoiceChips } from "../components/ui";
 import { toast } from "../components/Toasts";
 import { errorMessage } from "../hooks/useActionRunner";
+import { isReturning } from "../hooks/usePageScroll";
 import { formatCost, MODELS, modelFor, PRICES_CHECKED, PROVIDERS, TIERS } from "./models";
 import { getProvider } from "./router";
 import { aiService, usageService, useAiStore } from "./store";
@@ -75,7 +76,9 @@ export function AiSettingsPanel() {
   const keys = useAiStore(state => state.keys);
   const ref = useRef<HTMLElement>(null);
   useEffect(() => { void aiService.load(); }, []);
-  useEffect(() => { if (window.location.hash.includes("section=ai")) ref.current?.scrollIntoView({ block: "start" }); }, []);
+  // The panel appears once its settings are loaded, which can be after the page opens.
+  const loaded = !!settings;
+  useEffect(() => { if (loaded && window.location.hash.includes("section=ai") && !isReturning()) ref.current?.scrollIntoView({ block: "start" }); }, [loaded]);
   if (!settings) return null;
   const both = !!keys.anthropic && !!keys.openai;
   return <section ref={ref} id="ai-settings" className="panel panel-pad ai-settings" aria-labelledby="ai-heading">
