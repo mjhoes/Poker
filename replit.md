@@ -85,6 +85,15 @@ hold masks must be remapped to the user's original card order before use.
   explicitly replace-only, validates records/references/ledger balances before
   writing, and atomically replaces the dataset. The UI requires confirmation
   and explains that remembered keys are erased. Do not merge financial ledgers.
+- Ledger ids follow the device clock, so never take their order for the order of play: the clock can move back (a ship's
+  time zone). `services/ledger-order.ts` finds an order from the entries themselves: each leads from one balance to the
+  next, so a path from zero that uses every entry once leads to the wallet's total. Restore and the wallet's activity list
+  use it. When balances repeat, several paths fit and nothing saved tells which one happened: restore changes no entry,
+  the total is the same for all of them, and the list says its order was worked out (`followsIds`). It can't show that a bet and an equal win are both missing, so when it had to look past the ids, restore also
+  checks each session's bets and wins against its own totals. New entries get ids that never go back within a wallet
+  (`newIdAfter`); `createdAt` still says what the clock said.
+- Export reads its own file back with restore's checks (`readBackup`). If restoring it would be refused, Settings says so,
+  offers "Save the file anyway", and doesn't count it as a backup. Tests: `tests/backup-clock.test.ts`.
 - `pnpm test` includes shared and local-service tests. `pnpm test:e2e` exercises
   the running dev app; after `pnpm build`, `pnpm test:offline` starts a temporary
   production preview and verifies PWA reload and worker-cache use offline.
@@ -744,6 +753,14 @@ R3 — why one hold beats another:
   buttons. Their text is clipped, not removed, so the names stay. The detail line shows only what a custom name leaves
   out (`table/session-title.ts`); the mode eyebrow shows only when paused; the open-sessions rail hides on the session
   screen when that session is the only one open. Below 360 px the pay table tightens its padding so 320 px fits.
+- **No page slides sideways** (`e2e/sideways.spec.ts`: every route with saved data, 320 to 1440 px).
+  - Above 680 px the header is one row, and the links scroll in whatever room the brand and bankroll leave, so there is no
+    width to keep in step with the number of links or the size of the bankroll. All nine fit from about 1180 px. Phones
+    upright keep their own row of links. `AppHeader` scrolls the current page's link, or one reached with Tab, into view, and
+    leaves links the player swiped away where they are.
+  - Text that shows a player's own name uses `overflow-wrap: anywhere`: a name can be 100 letters without a space.
+  - A box that scrolls sideways needs `position: relative` if it holds `.visually-hidden` text (`.table-scroll`):
+    otherwise that text isn't clipped with the rest and widens the page.
 - **Tests:** `e2e/iphone.spec.ts` (iPhone 13 size, touch and user agent in Chromium, with a stubbed share sheet).
 
 ## Performance notes

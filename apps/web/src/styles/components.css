@@ -13,7 +13,7 @@
 .panel { border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-panel); }
 .panel-pad { padding: 23px; }
 .panel-title { display: flex; justify-content: space-between; align-items: start; gap: 16px; margin-bottom: 18px; }
-.panel-title h2 { margin-bottom: 5px; font-size: 18px; letter-spacing: -.035em; }
+.panel-title h2 { margin-bottom: 5px; font-size: 18px; letter-spacing: -.035em; overflow-wrap: anywhere; }
 .panel-title p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .detail-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
 .detail { min-width: 0; }
@@ -95,6 +95,10 @@
 .toast-info .toast-icon { background: #e6eaf2; color: #3c5684; }
 .toast-message { flex: 1 1 auto; min-width: 0; }
 .toast-action { flex: 0 0 auto; border: 0; background: transparent; color: var(--felt); font-size: 12px; font-weight: 800; }
+/* An error's action goes under its message, which can be long. */
+.toast-error:has(.toast-action) { flex-wrap: wrap; }
+.toast-error:has(.toast-action) .toast-message { flex-basis: 0; }
+.toast-error .toast-action { order: 1; flex-basis: 100%; min-height: 40px; }
 .toast-close { flex: 0 0 auto; width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: 5px; background: transparent; color: var(--muted); }
 .toast-close:hover { background: #ebeee6; color: var(--ink); }
 @keyframes toast-in { from { opacity: 0; transform: translateY(10px) scale(.98); } }

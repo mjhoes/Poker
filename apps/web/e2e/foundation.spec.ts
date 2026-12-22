@@ -122,6 +122,79 @@ test("machines, wallets, sessions, worker and backup survive reload", async ({ p
   expect(errors).toEqual([]);
 });
 
+test("a backup restores after the device clock moved back, and one that couldn't be restored says so", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const now = Date.now(), balances = page.getByRole("table").getByRole("row").locator("td:last-child");
+  const readLedger = () => page.evaluate(async () => {
+    const { db } = await import("/src/data/db.ts" as string) as typeof import("../src/data/db");
+    return { ledger: await db.records("walletLedger").toArray(), wallets: await db.records("wallets").toArray() };
+  });
+  const addCredits = async (amount: string) => {
+    await page.getByRole("button", { name: "Add credits", exact: true }).first().click();
+    await page.getByRole("textbox", { name: "Amount in dollars" }).fill(amount);
+    await page.getByRole("dialog").getByRole("button", { name: "Add credits", exact: true }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  };
+  const exportFile = async (button = "Export backup") => {
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: button, exact: true }).click();
+    let json = ""; for await (const chunk of (await (await download).createReadStream())!) json += chunk.toString();
+    return json;
+  };
+  const restore = async (json: string) => {
+    await page.getByLabel("Import backup file").setInputFiles({ name: "backup.json", mimeType: "application/json", buffer: Buffer.from(json) });
+    await page.getByRole("dialog").getByRole("checkbox").check();
+    await page.getByRole("dialog").getByRole("button", { name: "Replace my data", exact: true }).click();
+  };
+  await page.clock.setFixedTime(now);
+  await page.goto("/");
+  await createWallet(page);
+  await page.clock.setFixedTime(now - 3_600_000);
+  await page.reload();
+  await page.getByRole("link", { name: "Wallets", exact: true }).click();
+  await addCredits("5");
+  await expect(balances).toHaveText(["$105.00", "$100.00"]);
+  const note = page.getByText("The device's clock moved back while this wallet was in use");
+  await expect(note).toHaveCount(0); // new entries keep their order, whatever the clock says
+
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  const good = await exportFile(), saved = await readLedger();
+  await expect(page.getByText("Backup downloaded.")).toBeVisible();
+  // A file the earlier app exported: the newer entry's id follows the clock, before the older one's.
+  const earlier = JSON.parse(good), [first, second] = earlier.tables.walletLedger;
+  [first.id, second.id] = [second.id, first.id];
+  await restore(JSON.stringify(earlier));
+  await expect(page.getByText(/Backup restored:/)).toBeVisible();
+  await expect(page.getByText(/Backup restored:/)).toHaveCount(0); // it reloads
+  await page.getByRole("link", { name: "Wallets", exact: true }).click();
+  await expect(balances).toHaveText(["$105.00", "$100.00"]);
+  await expect(note).toBeVisible();
+
+  // A damaged file is refused, and nothing changes, also after a reload.
+  const before = await readLedger();
+  expect(before.wallets).toEqual(saved.wallets);
+  const damaged = JSON.parse(good); damaged.tables.walletLedger.pop();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await restore(JSON.stringify(damaged));
+  await expect(page.getByRole("alert")).toContainText('Backup not restored. Nothing on this device was changed. The balance of the wallet "Cruise practice" doesn\'t match its activity.');
+  await page.reload();
+  expect(await readLedger()).toEqual(before);
+
+  // Data that couldn't be restored: the export says so, doesn't count as a backup, and still saves the file.
+  await page.evaluate(async id => {
+    const { db } = await import("/src/data/db.ts" as string) as typeof import("../src/data/db");
+    await db.records("walletLedger").delete(id);
+    const profile = (await db.records("profile").get("local"))!;
+    await db.records("profile").put({ ...profile, prefs: { ...profile.prefs, lastBackupAt: null } });
+  }, before.ledger[0].id);
+  await page.getByRole("button", { name: "Export backup", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("Don't rely on this backup: it couldn't be restored. Keep the data on this device. The balance of the wallet");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect(JSON.parse(await exportFile("Save the file anyway")).tables.walletLedger).toHaveLength(1);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByText("Not yet", { exact: true })).toBeVisible();
+});
+
 test("mobile wallet forms validate input and fit the viewport", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");

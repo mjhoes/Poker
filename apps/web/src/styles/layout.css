@@ -56,5 +56,15 @@
 .bankroll-chip:hover { border-color: var(--felt); }
 .bankroll-label { color: var(--muted); font-weight: 650; }
 .bankroll-chip strong { font-weight: 750; }
-@media (max-width: 680px) { .bankroll-label { display: none; } }
+/* Below 1280px (phones on their side, iPads) the full one-row header doesn't fit beside a large bankroll. */
+@media (max-width: 1279px) { .bankroll-label { display: none; } }
+/* One row: the links scroll in whatever room the brand and bankroll leave. The padding is room for the focus ring, which
+   a scrolling box would clip; the scrollbar, thin like the open-sessions rail's, is for a mouse without a sideways wheel. */
+@media (min-width: 681px) {
+  .nav-links { min-width: 0; margin: -6px; padding: 6px; overflow-x: auto; scrollbar-width: thin; }
+  .brand, .bankroll-chip { flex: 0 0 auto; }
+}
+@media (min-width: 681px) and (max-width: 1279px) { .header-inner { gap: 20px; } }
+/* Phones upright: the ring goes inside the link, as the box's edges are the row's. */
+@media (max-width: 680px) { .nav-link:focus-visible { outline-offset: -3px; } }
 img.brand-mark { display: block; border-radius: 9px; background: none; box-shadow: 0 2px 6px rgb(16 40 31 / 18%); }
