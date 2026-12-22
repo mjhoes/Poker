@@ -104,6 +104,11 @@ hold masks must be remapped to the user's original card order before use.
 - The play service atomically commits bets, payouts, decisions and session
   state through Dexie. Round identity guards repeat/stale actions. A paid
   unfinished hand may be paused but must be completed before session close.
+- Hold taps and keys 1–5 show at once and save in the background as toggles of
+  the saved hold (`hooks/useHoldTaps.ts`, action `toggleHold`), so a slow save
+  can't drop or undo one. They don't set the shared `busy` flag. Draw waits for
+  them and passes the hold on screen to `playService.submit`, which refuses to
+  play any other. A tap that can't be saved goes back, with the usual retry.
 - All decision-table fields are recorded, including original-order masks,
   engine EVs/categories, configured-bet analysis key, timing and prior outcome.
   Extra round/attempt metadata identifies corrections. Decision queries default
@@ -111,7 +116,9 @@ hold masks must be remapped to the user's original card order before use.
 - Feedback modes are warn-before-draw, show-after-draw and silent-until-report.
   Closed reports show hands, coin-in, net, errors/rate, EV loss, largest hit and
   the top three mistakes. Cards and controls support 1–5 and Space/Enter without
-  stealing form input or Ctrl+1–9 session switching.
+  stealing form input, Ctrl+1–9 session switching, or Space/Enter from a focused
+  section heading ("Table details"), which they open or close (except under a hold
+  warning). On the disabled "Close session" they do nothing.
 - `pnpm test:e2e` includes ten-hand multi-line play, keyboard use, corrections,
   full decision audits and mobile drill feedback timing. `pnpm test:offline`
   also reloads a pending production hand and completes it while offline.
