@@ -40,7 +40,7 @@ test("after a mistake the ranked holds explain why the best hold is better, hand
   await expect(why.getByRole("img", { name: /^Yours: / })).toBeVisible();
   await expect(why.getByRole("list", { name: "Biggest differences, for the best hold" }).getByRole("listitem").first()).toBeVisible();
   const gap = (ranked[0].ev - worst.ev) / 5 * 100; // of a 5-coin bet
-  await expect(list.locator(".hold-option.is-mine .hold-option-gap")).toHaveText(gap >= 1000 ? /^−[\d,.]+×$/ : new RegExp(`^−(${gap.toFixed(1)}|${gap.toFixed(2)})%$`));
+  await expect(list.locator(".hold-option.is-mine .hold-option-gap")).toHaveText(gap >= 1000 ? /^−[\d,.]+×$/ : `−${gap.toFixed(1)}%`);
 
   // The full table replaces the chips and stays open on later hands.
   await why.getByRole("button", { name: "Full breakdown: chances for every hand" }).click();

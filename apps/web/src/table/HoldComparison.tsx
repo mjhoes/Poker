@@ -97,7 +97,7 @@ export function HoldComparisonPanel({ analysis, bestMask, other, mine, coins, de
         <tfoot>
           <tr><th scope="row">Wins on</th><td colSpan={2} data-label="Best">{(comparison.a.winProbability * 100).toFixed(1)}% of draws</td><td colSpan={2} data-label={bShort}>{(comparison.b.winProbability * 100).toFixed(1)}% of draws</td><td className="why-empty" /></tr>
           <tr><th scope="row">Worth</th><td colSpan={2} data-label="Best"><strong>{betShare(comparison.a.ev, coins, unit)}</strong>{dollars(comparison.a.ev)}</td><td colSpan={2} data-label={bShort}><strong>{betShare(comparison.b.ev, coins, unit)}</strong>{dollars(comparison.b.ev)}</td>
-            <td data-label="Difference" className={deltaClass(comparison.delta)}><strong>{betShare(comparison.delta, coins, { ...unit, signed: true })}</strong></td></tr>
+            <td data-label="Difference" className={deltaClass(comparison.delta)}><strong>{betShare(comparison.delta, coins, { signed: true })}</strong></td></tr>
         </tfoot>
       </table>
     </div>

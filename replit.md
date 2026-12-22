@@ -241,8 +241,9 @@ Phase 2 (done):
 - **Costs and hold values** are a percentage of the bet, dollars beside when one denomination is known: "Cost 14.7% of
   your bet ($0.73)". Use `<BetShare credits coins denominationCents lines />` or `betShare()`, with the coins per line of
   that hand (`state.handCoins`, the decision's or report's `coins`), never the machine's default. From 1,000% it reads
-  "19.4 × your bet"; a real cost never reads 0% ("<0.1%"). Ranked lists and
-  comparisons keep one unit (`rankedShares`, `comparedUnit`). Saved records and the engine keep credits. A session's share
+  "19.4 × your bet"; a real cost never reads 0% ("<0.1%"). Holds listed or
+  compared keep one unit for their values and parts (`rankedShares`, `comparedUnit`); the gap between two holds never takes
+  it, and reads as the verdict does (plain `betShare`). Saved records and the engine keep credits. A session's share
   is of what was bet on its graded hands (`table/SessionCost.tsx`), or dollars alone when that isn't known. See
   `docs/22-BETTER-TEACHING.md`.
 - `App.tsx` only composes the app. Dialogs (`src/dialogs/`) own their form and inline error

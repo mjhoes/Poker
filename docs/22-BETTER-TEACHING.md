@@ -32,12 +32,14 @@ quarter and at $5, on one line and on ten.
   | A cost spread over all hands (Statistics) | three decimals, like the returns beside it |
   | Weakness per real hand | two significant digits: `0.012%` |
   | 1,000% and over | bets: `19.4 × your bet`, `19.4×` in a table |
-  | A ranked list or comparison whose best is 1,000% or more | every row and gap in bets, never `251.1% −797.5×` |
+  | Holds listed or compared, the best worth 1,000% or more | every value, and every part of one, in bets: `15.0×`, `0.7×` |
+  | The gap between two holds | always as the verdict writes its cost: `−5.7%` beside `15.0×`, and `−15.4×` only when the gap itself is 1,000% or more |
   | Exactly zero | `0%` |
   | Real, but too small to show | `<0.1%`, never `0%` |
 
-- **A gap can differ by 0.1 from the two values beside it** (36.44% and 21.85% read 36.4% and 21.9%, with a gap of −14.6%): each is rounded on
-  its own. The gap stays the exact one rounded, because it has to read the same as the verdict's cost.
+- **The gap is one figure wherever it shows** (verdict, list, analyzer, breakdown, sentence, AI), so one mistake never costs
+  two amounts. It can differ by 0.1 from the two values beside it (36.44% and 21.85% read 36.4% and 21.9%, with a gap of
+  −14.6%), because each is rounded on its own.
 - **A session's cost** is a share of everything bet on its graded hands (`table/SessionCost.tsx`), because the bet can
   change from hand to hand. Free Play has that in its coin-in, less a hand still being played. A drill wagers nothing, so
   it's the bets its hands were graded at, from its saved answers. When neither is known (a drill whose hands were

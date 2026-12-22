@@ -91,7 +91,12 @@ describe("the coach report", () => {
     // The same figure in any other unit (credits, which reports used to have, coins, money, bets) is refused.
     for (const wrong of ["1.225 credits", "1.225 coins", "$1.225", "1.225 dollars", "1.225 cents", "1.225 × your bet", "1.225 times your bet", "1.225x"])
       expect(coachProblem({ ...good, headline: `Mistakes cost ${wrong}.` }, facts), wrong).toMatch(/^Figures not in the DATA's units: /);
-    // So is a count given as a percentage; the count itself is fine.
+    // Money is fine only as a sum the facts state: the denomination the report is filtered to.
+    const quarters = coachFacts(report, { payTable: "9/6 Jacks or Better", summary: `${scope.summary} · 25¢ only` });
+    for (const same of ["25¢", "25 cents", "twenty-five cents"]) expect(coachProblem({ ...good, headline: `Your ${same} hands went well.` }, quarters), same).toBeNull();
+    for (const other of ["$25", "25 dollars", "€25", "$1.225", "31¢"]) expect(coachProblem({ ...good, headline: `Mistakes cost ${other}.` }, quarters), other).toMatch(/^Figures not in the DATA's units: /);
+    expect(coachProblem({ ...good, headline: "Your 25¢ hands went well." }, coachFacts(report, { payTable: "9/6 Jacks or Better", summary: "" }))).not.toBeNull();
+    // A count given as a percentage is refused; the count itself is fine.
     expect(coachProblem({ ...good, headline: "Mistakes cost 31% of your bets." }, facts)).toContain("units: 31%.");
     expect(coachProblem({ ...good, headline: "31 mistakes in 240 first answers at 5 coins: 87.1% right." }, facts)).toBeNull();
     expect(coachProblem({ ...good, focus: [] }, facts)).toBe("Give 1 to 3 focus items.");

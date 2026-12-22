@@ -271,7 +271,7 @@ export function AnalyzePage({ search, replaceSearch, machines, sessions, activeS
                 <span className="hold-name">{heldName(row.label, row.mask, analysis.familyId)}
                   {row.best && <span className="hold-badge">Best</span>}{held === row.mask && <span className="hold-badge is-mine">Yours</span>}</span>
                 <span className="hold-ev">{betShare(row.ev, coins, format)}</span>
-                <span className="hold-behind">{row.best ? "—" : betShare(-row.behind, coins, format)}</span>
+                <span className="hold-behind">{row.best ? "—" : betShare(-row.behind, coins)}</span>
               </button>
             </li>)}
           </ol>
