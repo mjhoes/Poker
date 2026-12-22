@@ -15,7 +15,8 @@ the web client; production publishing uses a Static Deployment from
 
 ## Checks and CI
 
-- `bash scripts/check.sh` runs the pre-PR checks (precompute check, typecheck, unit tests, web build).
+- `bash scripts/check.sh` runs the pre-PR checks (precompute check, typecheck, unit tests, web build, and that the
+  built app still updates safely: `scripts/check-updates.mjs`).
 - GitHub Actions (`.github/workflows/ci.yml`) runs it on every PR, plus the e2e suite and the screenshot suite in
   the `mcr.microsoft.com/playwright:v1.65.1-noble` image. The `@timing` test runs there as a separate, non-blocking
   step.
@@ -738,11 +739,13 @@ R3 — why one hold beats another:
     so they offer "Update now" too.
   - **Code loaded on first use:** wrap each `import()` in `loadPart(name, …)`. The AI SDKs and HEIC converter aren't
     precached, so an old version can't fetch them after a deploy; the failure looks for the update and says to press
-    "Update now" (or to check the connection). The engine worker does the same.
+    "Update now" (or to check the connection). The engine worker does the same. An API key that isn't remembered is lost
+    in the reload, and the AI message says so.
   - The dev server has no service worker, so the button never appears there or in the screenshot baselines.
   - **Tests:** `tests/updates.test.ts`, `e2e/updates.spec.ts` (a stand-in service worker) and `e2e/pwa.spec.ts`, which
-    updates between two builds (`e2e/two-versions.ts` makes the second by renaming the first's files). CI doesn't run the
-    offline suite: run `pnpm build`, then `pnpm test:offline`, when changing any of this.
+    updates between two builds (`e2e/two-versions.ts` makes the second by renaming the first's files). In CI,
+    `scripts/check-updates.mjs` checks that the built service worker waits and that the app registers it, but CI doesn't
+    run the offline suite: run `pnpm build`, then `pnpm test:offline`, when changing any of this.
 - **Tests:** `e2e/iphone.spec.ts` (iPhone 13 size, touch and user agent in Chromium, with a stubbed share sheet).
 
 ## Performance notes
