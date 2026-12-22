@@ -321,7 +321,7 @@ export function CruisePage({ machines, wallets, practiceSessions, busy, run, con
     {dialog?.kind === "start" && <StartCasinoDialog trip={dialog.trip} machines={machines} tables={tables} last={lastSession} busy={busy} run={run} onClose={close} />}
     {dialog?.kind === "pause" && <PauseDialog session={dialog.session} busy={busy} run={run} onClose={close} />}
     {(dialog?.kind === "cash" || dialog?.kind === "points") && <ReadingDialog session={dialog.session} kind={dialog.kind} busy={busy} run={run} onClose={close} />}
-    {dialog?.kind === "cashout" && <CashOutDialog session={dialog.session} program={program} pace={pace} busy={busy} run={run} onClose={close} />}
+    {dialog?.kind === "cashout" && <CashOutDialog session={data.sessions.find(session => session.id === dialog.session.id) ?? dialog.session} program={program} pace={pace} busy={busy} run={run} onClose={close} />}
     {dialog?.kind === "pace" && <PaceDialog machines={machines} wallets={wallets} program={program} tripId={trip?.id} accuracyPct={accuracyPct}
       need={need && need.pointsNeeded > 0 && need.hoursLeft > 0 ? need : null} feedbackMode={lastPace?.state.feedbackMode ?? "silent_report"}
       fallbackPace={Math.round(best?.meanHandsPerHour ?? pace)} busy={busy} run={run} onClose={close} onStarted={() => { close(); onOpenRoom(); }} />}
