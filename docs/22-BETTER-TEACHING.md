@@ -4,12 +4,14 @@ Status: **in progress**. Six changes that make the app explain itself to a casua
 and fills in its section here.
 
 1. **Units:** mistakes and hold values as a percentage of the bet, with dollars beside. **Built**, below.
-2. **One strategy chart:** a single "your strategy chart" choice, starting on Beginner, used everywhere.
+2. **One strategy chart:** a single "your strategy chart" choice, starting on Beginner, used everywhere. **Built:** see
+   docs/16 and replit.md "Adaptive training, round B".
 3. **The rule after a miss:** the chart line that would have found the best hold.
-4. **Chart terms:** "type 1", "straight penalty" and the like, explained in the app and on the printed card.
+4. **Chart terms:** "type 1", "straight penalty" and the like, explained in the app and on the printed
+   strategy. **Built:** `packages/engine/src/chart-terms.ts`; see docs/18 and replit.md "Adaptive training, round B".
 5. **Teach, then test:** the Strategy Ladder teaches a line before testing it, and doesn't say which line a hand uses
    until it's answered.
-6. **Header:** its color reaches the screen edges beside an iPhone's notch.
+6. **Header:** its color reaches the screen edges beside an iPhone's notch. **Built** (`styles/layout.css`).
 
 ## 1. Units: a percentage of the bet
 

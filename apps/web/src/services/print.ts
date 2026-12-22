@@ -4,6 +4,7 @@ import type { RuleAST } from "@perfect-draw/engine";
 import { db, requireRecord } from "../data/db";
 import { ruleWords } from "../heuristics/rules";
 import type { PrintContent, PrintHeuristic } from "../print/strategy-pdf";
+import { explainTerms } from "../table/hold-names";
 import { ALTERNATIVES_NOTE, chartLineText } from "../training/chart-text";
 import type { LadderChart, LadderTier } from "../worker/engine-api";
 import { heuristicService } from "./heuristics";
@@ -26,7 +27,8 @@ async function tableName(paytableId: string) {
 }
 /** A Deuces Wild line under its section's title ("1 deuce held") doesn't need to say the deuces held again. */
 export const withoutDeuceCount = (text: string) =>
-  text.replace(/ \((?:no deuces|one deuce|[2-4] deuces) held\)/g, "").replace(/; (?:no deuces|one deuce|[2-4] deuces) held\)/g, ")");
+  text.replace(/ \((?:no deuces|one deuce|[2-4] deuces) held\)/g, "").replace(/; (?:no deuces|one deuce|[2-4] deuces) held(?=[;)])/g, "")
+    .replace(/\((?:no deuces|one deuce|[2-4] deuces) held; /g, "(");
 
 /** A heuristic card as printed: its words (and, under AI words, the engine's), mnemonic and the engine's figures. */
 export function printHeuristic(card: HeuristicCard, familyId: string): PrintHeuristic {
@@ -46,6 +48,7 @@ export function printContent(input: { title: string; chart: LadderChart; coins: 
   const sections = chart.sections?.length
     ? chart.sections.map(section => ({ title: section.title.charAt(0).toUpperCase() + section.title.slice(1), lines: lines.slice(section.startRank, section.endRank).map(withoutDeuceCount) }))
     : [{ lines }];
+  const terms = explainTerms(chart.lines.map(line => line.label), chart.familyId, { tieBreak: true });
   return {
     title: input.title, tier: chart.tier,
     subtitle: `For a max bet of 5 coins. Played exactly, this chart returns ${chart.returnPct.toFixed(2)}% (perfect play ${chart.optimalReturnPct.toFixed(2)}%).`,
@@ -57,6 +60,9 @@ export function printContent(input: { title: string; chart: LadderChart; coins: 
     ],
     walletNote: grouped ? "Hold the first match from the top. With “else”, the first one your hand has." : "Hold the first match from the top.",
     sections,
+    terms: terms.map(({ term, meaning, example }) => ({ term, meaning: `${meaning} Example: ${example}` })),
+    // The PDF's fonts have no suit symbols, so its examples say "5h" (`printable`).
+    termsNote: terms.some(({ example }) => /[♠♥♦♣]/.test(example)) ? "In the examples, 5h is the 5 of hearts, and s, d and c are spades, diamonds and clubs." : "",
     heuristics: input.cards.map(card => printHeuristic(card, chart.familyId)),
     heuristicsNote: `Scored at ${input.coins} ${input.coins === 1 ? "coin" : "coins"} on this pay table over every deal. Cost is the share of your bets you give up by following a card instead of perfect play.`,
     footer: `Perfect Draw · ${input.date.toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" })} · Check a casino's house rules before using a strategy card at the table.`,

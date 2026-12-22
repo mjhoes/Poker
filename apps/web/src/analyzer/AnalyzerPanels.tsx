@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { Hand } from "@perfect-draw/engine";
 import type { RecentHand } from "@perfect-draw/shared";
 import { Button, Segmented, betShare, dollarsFor } from "../components/ui";
+import { ChartTerms } from "../components/ChartTerms";
 import { errorMessage } from "../hooks/useActionRunner";
 import { findPaytable } from "../paytables/catalog";
 import { useStrategyChart } from "../state/strategy-chart";
@@ -73,6 +74,8 @@ export function StrategyPanel({ cards, paytableId, coins, bestMask, bestEv, deno
         {differs
           ? <p className="citation-differs">The chart keeps <button type="button" className="link-button" onClick={() => onShow(citation.mask)}>{heldText(cards, citation.mask)}</button> ({heldName(citation.label, citation.mask, citation.familyId)}) instead of the best hold, giving up {costText(bestEv - citation.ev, coins, denominationCents, true)} here. Simpler charts trade a little return for being easier to remember.</p>
           : <p className="citation-agrees">This is the best hold.</p>}
+        {/* The names on screen: the line's, and the chart's own hold when it isn't the best one. */}
+        <ChartTerms labels={[citation.lineLabel ?? "", differs ? citation.label : ""]} familyId={citation.familyId} />
       </div>}
   </section>;
 }

@@ -77,6 +77,39 @@ test("analyze a typed hand: ranked holds, why, chart line, other tables, what I 
   expect(errors).toEqual([]);
 });
 
+test("the strategy chart panel explains the terms its line uses, and only then", async ({ page }) => {
+  await page.goto("/#/analyze?hand=AsAc8d8h3c");
+  const chart = page.getByRole("region", { name: "Strategy chart" }), summary = chart.getByText("What the terms mean", { exact: true });
+  await chart.getByRole("button", { name: "Expert", exact: true }).click({ timeout: 45_000 });
+  await expect(chart.locator(".citation-line strong")).toHaveText("Two pair", { timeout: 45_000 });
+  await expect(summary).toHaveCount(0); // nothing to explain
+  const text = page.getByRole("textbox", { name: "Type a hand" });
+  await text.fill("5h 6h 7h Ks 2c");
+  await expect(chart.locator(".citation-line strong")).toHaveText("3 to a Straight Flush (type 1)", { timeout: 45_000 });
+  await expect(chart.locator("dt")).toBeHidden(); // closed until asked for
+  await summary.click();
+  await expect(chart.locator("dt")).toHaveText(["Type 1"]);
+  await expect(chart.locator("dd")).toContainText("no more than the number of Jacks, Queens and Kings you hold");
+  // Deuces Wild has its own words.
+  await page.getByRole("combobox", { name: "Machine or pay table" }).selectOption({ label: "Full-Pay Deuces Wild" });
+  await text.fill("5h 6h 7h Ks 9c");
+  await expect(chart.locator(".citation-line strong")).toHaveText(/^3 to a Straight Flush \(0 gaps; 3 straight patterns; no low-end pattern/, { timeout: 45_000 });
+  if (!await chart.locator("dt").first().isVisible()) await summary.click();
+  await expect(chart.locator("dt")).toHaveText(["Gaps", "Straight patterns", "No low-end pattern"]);
+  await expect(chart.locator("dd").first()).toContainText("leaving out deuces");
+  // Holding a deuce: the words about 2s say to leave it out.
+  await text.fill("2c 6h 7h 8h Kd");
+  await expect(chart.locator(".citation-line strong")).toHaveText(/^4 to a Straight Flush .*one deuce held/, { timeout: 45_000 });
+  if (!await chart.locator("dt").first().isVisible()) await summary.click();
+  await expect(chart.locator("dt")).toHaveText(["Gaps", "Straight patterns", "No low-end pattern"]);
+  await expect(chart.locator("dd").last()).toContainText("Leaving out any deuces you hold");
+  for (const width of [390, 375, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    expect(await chart.locator(".chart-terms").evaluate(box => box.scrollWidth - box.clientWidth)).toBe(0);
+  }
+});
+
 test("pick cards from the deck by mouse and keyboard", async ({ page }) => {
   await page.goto("/#/analyze");
   const deck = page.getByRole("group", { name: "Deck: pick five cards" });
