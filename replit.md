@@ -566,12 +566,13 @@ R3 — why one hold beats another:
   before it's due only counts; a wrong one is a lapse, due again in 10 minutes. Pure arithmetic in `training/core.ts`.
 - Today's review (`reviewQueue`): due cards for the machine's game, most costly first (mistake rate × EV lost per
   mistake). The cap counts reviews answered today in review sessions (any game), not ordinary play or the trainers;
-  past it, Keep going (`training.keepGoing`) serves the rest. Graduated = under 2% mistakes (posterior) over 30+ hands.
+  past it, Keep going (`training.keepGoing`) serves the rest. Graduated = under 2% mistakes (posterior) over 30+ hands
+  (Mastered also needs no open mistake: see below).
 - Training sessions are Rapid Drill sessions with `sessions.training = { kind: review | weakness | close_calls,
   keepGoing, closeCallPerCoin?, targets? }`. Before each deal, `trainingService.nextDeal` picks the target and the
   worker's `prepareRound(…, target)` → `StatsEngine.prepareDeal` generates a matching hand (pair, else category, else
   any real hand; always within a close-call gap). Weakness targets = Statistics' top 5 confusion pairs by recency-weighted
-  EV lost, minus graduated cards; each deal is 70% a target (by weight), 20% a due card, 10% any hand.
+  EV lost, minus fixed pairs; each deal is 70% a target (by weight), 20% a due card, 10% any hand.
 - A table reviews only the cards it can deal (PR #9 review). Cards are family-wide, but a category that is a best
   hold on one pay table need not be on another (NSUD's `D0_2P` never is on Full-Pay Deuces Wild):
   `EngineAPI.trainableLabels(paytableId, coins)` lists a table's best-hold categories, `reviewQueue(…, scope)` keeps
@@ -617,7 +618,8 @@ R3 — why one hold beats another:
   pairs skipped); `suggestExceptions` greedily adds up to two conditions (penalty or rank, on either hold) that save at
   least 0.0005 pp and 10% of the remaining cost. Cards live in `heuristicCards` (schema in `future-records.ts`); making
   them again updates the engine's card for the pair (never a Rule Lab card) and keeps an archived card archived. A
-  card shows as mastered when its best-hold review cards (round A) in its own game have graduated; while an open quiet
+  card shows as mastered when its best-hold review cards (round A) in its own game are, by Train's rule on the card's
+  own table and bet (`mastered`); while an open quiet
   session holds answers for them it shows neither until the session closes (`heuristicService.mastery`).
 - AI (optional, Settings → AI key): Polish with AI rewords a card and adds a mnemonic in the chosen style
   (`aiSettings.mnemonicStyle`: phrase, acronym, rhyme, story). Replies are checked: one sentence per engine exception,
@@ -683,8 +685,9 @@ R3 — why one hold beats another:
   pair's own hands, `kind: "confusion"`), so a fixed pair stays fixed. It's in backups. Rows from before (`"runner_up"`)
   count only as far as they prove the hand was the pair's.
 - **Weakness Trainer:**
-  - **Targets:** the top 5 costly pairs, leaving out fixed pairs (10 right in a row on their hands), graduated cards
-    and quiet-session categories. Candidates are read 15 at a time until five unfixed ones are found.
+  - **Targets:** the top 5 costly pairs, leaving out fixed pairs (10 right in a row on their hands)
+    and quiet-session categories. Never by the hand type's own rate: that hid a situation missed 7 times out of 7.
+    Candidates are read 15 at a time until five unfixed ones are found.
   - **In a session:** each target's run is kept (`targets[].streak`). Every hand of a pair updates its run, however it
     was dealt (`pendingPairs`, set on deal). Saved runs are brought up to date from history on every deal and before
     each first answer, so answers in other sessions count (a paused trainer can't "fix" a pair history doesn't); a
@@ -694,6 +697,9 @@ R3 — why one hold beats another:
     opens compact rows on the felt (`WeaknessStrip`: short hold names, a 10-step run meter, fixed pairs on one line).
     The closed report keeps the full list (`.weakness-pairs`: best hold, "your hold: …", "9/10"; fixed in green).
   - **Mix:** 70% targets, 10% due cards, 20% ordinary hands.
+- **Mastered** (`mastered`, one rule for Train and Heuristics): the card graduated and none of its pairs on this table and
+  bet is still unfixed (`trainingService.mistakes`, one Statistics read shared with the targets; never read while
+  playing). Withheld for anything an open quiet session may have touched, and for cards the table can't deal.
 - **Plumbing:** `trainingService.nextDeal` returns `{ target, review?, weakness? }`, and `services/play.ts` records them
   on deal and on the first answer.
 - **Tests:** `tests/training-core.test.ts`, `tests/training-services.test.ts`, `tests/training-tables.test.ts`,

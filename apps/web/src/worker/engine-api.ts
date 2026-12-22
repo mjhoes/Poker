@@ -66,6 +66,8 @@ export interface EngineAPI {
   pairStreaks(paytableId: string, coins: number, pairs: { correct: string; confusedWith: string }[], limit: number): Promise<(number | null)[]>;
   /** The Weakness Trainer: which of these confusion pairs a hand (by canonical id) belongs to. */
   pairHits(paytableId: string, coins: number, canonicalHandId: number, pairs: { correct: string; confusedWith: string }[]): Promise<boolean[]>;
+  /** The best holds (each once) that Statistics files these hands (by canonical id) under on this table at this bet. */
+  canonicalLabels(paytableId: string, coins: number, canonicalHandIds: readonly number[]): Promise<string[]>;
   /** A table's Beginner, Intermediate or Expert chart, line by line, for the Strategy Ladder. */
   ladderChart(paytableId: string, tier: LadderTier): Promise<LadderChart>;
   /** Heuristics: the hold categories a rule can name on this table at this bet. */

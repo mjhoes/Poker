@@ -43,8 +43,12 @@ export const handsSeen = (card: Pick<Card, "alpha" | "beta">) => card.alpha + ca
 export const errorRate = (card: Pick<Card, "alpha" | "beta">) => card.beta / (card.alpha + card.beta);
 /** What the card costs per hand dealt in it: mistake rate × average EV lost per mistake (per coin). */
 export const priority = (card: Pick<Card, "alpha" | "beta" | "evLostTotal">) => mistakes(card) > 0 ? errorRate(card) * card.evLostTotal / mistakes(card) : 0;
-/** Mastered: mistakes under 2% (posterior) over 30+ hands. Such categories leave the Weakness Trainer's focus. */
+/** Mistakes under 2% (posterior) over 30+ hands, whatever the hands: easy ones can outweigh a rare one missed every time. */
 export const graduated = (card: Pick<Card, "alpha" | "beta">) => handsSeen(card) >= 30 && errorRate(card) < 0.02;
+/** Mastered on a table at a bet: graduated, with no mistake still to fix there (`open`, from `trainingService.mistakes`). */
+export const mastered = (card: Pick<Card, "label" | "alpha" | "beta">, open: ReadonlySet<string>) => graduated(card) && !open.has(card.label);
+/** Whether a category is `kind` or, when `kind` is a base name, one of its variants ("4FL|pen:straight" is a "4FL"). */
+export const ofKind = (label: string, kind: string) => label === kind || label.split("|")[0] === kind;
 
 /**
  * A first decision updates its category's card. Counts always change. The schedule changes when the card is new or due

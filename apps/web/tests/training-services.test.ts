@@ -13,7 +13,7 @@ import { walletService } from "../src/services/wallets";
 import { sessionService } from "../src/services/sessions";
 import { createPlayService } from "../src/services/play";
 import { trainingService } from "../src/services/training";
-import { fixedPairs } from "../src/training/core";
+import { fixedPairs, graduated, mastered } from "../src/training/core";
 import { statsService } from "../src/services/statistics";
 import { paytableService } from "../src/services/paytables";
 import { draftFromLibrary, quickFill } from "../src/paytables/model";
@@ -48,6 +48,7 @@ beforeEach(async () => {
   });
   vi.spyOn(trainingService, "pairHits").mockImplementation(async (_id, coins, hand, targets) =>
     targets.flatMap((target, index) => target.bestLabel === bestOf(hand, coins) ? [index] : []));
+  vi.spyOn(trainingService, "canonicalLabels").mockResolvedValue([]); // canonical ties: with the real engine below
   await db.transaction("rw", db.tables, async () => { for (const item of db.tables) await item.clear(); });
   await initializeDatabase();
 });
@@ -492,4 +493,98 @@ describe("the Weakness Trainer across sessions", () => {
     expect(hands).toBeGreaterThanOrEqual(10);
     expect(hands).toBeLessThan(30);
   }, 120_000);
+});
+
+/*
+ * "Mastered" is a whole hand type's rate, so a mistake made every time its rare situation comes up used to hide behind
+ * the easy hands, and leave the Weakness Trainer. With the real 9/6 Jacks analysis and Statistics.
+ */
+describe("Mastered and open mistakes", () => {
+  let stats: StatsEngine;
+  beforeAll(async () => {
+    const manifest = await loadPrecomputedManifest({ fetch: fromDisk });
+    stats = new StatsEngine(id => loadPrecomputedAnalysis(id, manifest, { fetch: fromDisk }));
+  }, 60_000);
+  const id = (cards: string) => canonicalizeHand(parseHand(cards)).id;
+  // Low pairs with and without an inside straight to draw to; the habit is drawing to it.
+  const tempting = id("5c 5d 6h 7s 9c"), plain = id("5c 5d 8h Ts Kc");
+  const pair = { bestLabel: "LP", chosenLabel: "4ST_inside_h0" };
+  async function realEngine() {
+    vi.mocked(trainingService.pairStreaks).mockImplementation((...args) => stats.pairStreaks(...args));
+    vi.mocked(trainingService.canonicalLabels).mockImplementation((...args) => stats.canonicalLabels(...args));
+    vi.spyOn(statsService, "report").mockImplementation(query => stats.report(query));
+    const { machine } = await setup();
+    const { key, analysis } = await stats.game(table.id, 5);
+    const session = await sessionService.start({ machineId: machine.id, mode: "drill" });
+    /** Answers: a decision and its card, as play records them. */
+    const answers = async (hand: number, count: number, chosen?: string, on: { sessionId: string; coins?: number } = { sessionId: session.id }) => {
+      const label = analysis.perHand.get(hand)!.bestLabel, cards = await trainingService.cards(), now = clock;
+      const rows = Array.from({ length: count }, () => ({
+        id: newId(), updatedAt: clock, deletedAt: null, createdAt: clock++, sessionId: on.sessionId, paytableId: table.id, coins: on.coins ?? 5, variantKind: "standard", variantConfig: {},
+        analysisKey: key, canonicalHandId: hand, handId: newId(), handIndexInSession: 1, attemptIndex: 0, isCorrection: false, denominationCents: 25, dealtCards: parseHand("5c 5d 6h 7s 9c"),
+        bestMask: 3, chosenMask: chosen ? 15 : 3, bestEv: 4, chosenEv: chosen ? 3 : 4, gapToSecond: 1, msSinceSessionStart: 1000, priorOutcome: "none", evLoss: chosen ? 1 : 0, bestLabel: label, chosenLabel: chosen ?? label,
+        decisionMs: 1000, wasAutoHold: false, lines: 1,
+      }));
+      await db.table("decisions").bulkPut(rows);
+      const old = cards.find(row => row.label === label) ?? { ...card(label, now + 9e9), alpha: 1, beta: 1, evLostTotal: 0 };
+      await db.table("categoryMastery").put({ ...old, updatedAt: clock, alpha: old.alpha + (chosen ? 0 : count), beta: old.beta + (chosen ? count : 0) });
+    };
+    const lowPair = async () => (await trainingService.cards()).find(row => row.label === "LP")!;
+    const badge = async () => mastered(await lowPair(), (await trainingService.mistakes(table.id, 5)).open);
+    return { machine, answers, lowPair, badge };
+  }
+  it("a situation missed 7 times out of 7 stays a target and isn't Mastered, until ten of its hands in a row are right", async () => {
+    const { answers, lowPair, badge } = await realEngine();
+    await answers(plain, 500);
+    expect(await badge()).toBe(true);
+    await answers(tempting, 7, pair.chosenLabel);
+    await answers(plain, 20);
+    expect(graduated(await lowPair())).toBe(true); // 7 mistakes in 527 low pairs: 1.5%
+    expect(await trainingService.weaknessTargets(table.id, 5)).toMatchObject([{ ...pair, streak: 0 }]);
+    expect(await badge()).toBe(false);
+    await answers(tempting, 9);
+    expect(await trainingService.weaknessTargets(table.id, 5)).toMatchObject([{ ...pair, streak: 9 }]);
+    expect(await badge()).toBe(false);
+    await answers(tempting, 1);
+    expect(await trainingService.weaknessTargets(table.id, 5)).toEqual([]);
+    expect(await badge()).toBe(true);
+  }, 60_000);
+  it("nothing about an open quiet session shows: its answers never bring Mastered or take it away", async () => {
+    const { machine, answers, badge } = await realEngine();
+    await answers(plain, 500);
+    const quiet = await sessionService.start({ machineId: machine.id, mode: "free_play", feedbackMode: "silent_report" });
+    for (const chosen of [undefined, pair.chosenLabel]) {
+      await answers(tempting, 1, chosen, { sessionId: quiet.id });
+      expect(await badge()).toBe(false); // right or wrong, the same
+      expect(await trainingService.weaknessTargets(table.id, 5)).toEqual([]);
+    }
+    await sessionService.close(quiet.id);
+    expect(await trainingService.weaknessTargets(table.id, 5)).toMatchObject([pair]);
+  }, 60_000);
+  it("hides a pair whose run counts a variant answered in a quiet session, and a hand whose tied best hold has another name", async () => {
+    await setup();
+    const quiet = { bestLabel: "4FL|pen:straight", paytableId: table.id, coins: 5, canonicalHandId: 1 };
+    const session = await sessionService.start({ machineId: (await machineService.list())[0].id, mode: "free_play", feedbackMode: "silent_report" });
+    await db.table("decisions").put({ id: newId(), sessionId: session.id, deletedAt: null, createdAt: clock, ...quiet });
+    vi.mocked(trainingService.canonicalLabels).mockResolvedValue(["HP"]);
+    await db.table("categoryMastery").bulkPut(["4FL", "HP", "2P", "LP"].map(label => ({ ...card(label, clock + 9e9), alpha: 80, beta: 1 })));
+    vi.spyOn(statsService, "report").mockResolvedValue({ confusion: ["4FL", "HP", "2P"].map(label => ({ bestLabel: label, chosenLabel: "x", weightedEvLost: 1 })) } as never);
+    // Fixed or not, the 4FL and HP pairs look the same.
+    for (const run of [10, 0]) {
+      vi.mocked(trainingService.pairStreaks).mockImplementation(async (_id, _coins, pairs) => pairs.map(item => item.correct === "2P" ? 10 : run));
+      const { targets, open } = await trainingService.mistakes(table.id, 5);
+      expect(targets).toEqual([]);
+      expect((await trainingService.cards()).filter(row => mastered(row, open)).map(row => row.label).sort()).toEqual(["2P", "LP"]);
+    }
+  });
+  it("checks every graduated type's pairs, however far down the list, in one read; a pair never dealt here doesn't count", async () => {
+    await setup();
+    await db.table("categoryMastery").bulkPut(["B30", "B35", "B38"].map(label => ({ ...card(label, clock), alpha: 80, beta: 1 })));
+    vi.spyOn(statsService, "report").mockResolvedValue({ confusion: Array.from({ length: 40 }, (_, i) => ({ bestLabel: `B${i}`, chosenLabel: "c", weightedEvLost: 1e-9 * (100 - i) })) } as never);
+    vi.mocked(trainingService.pairStreaks).mockClear().mockImplementation(async (_id, _coins, pairs) => pairs.map(item => item.correct === "B35" ? 10 : item.correct === "B38" ? null : 0));
+    const { targets, open } = await trainingService.mistakes(table.id, 5);
+    expect(targets.map(target => target.bestLabel)).toEqual(["B0", "B1", "B2", "B3", "B4"]); // costliest first, as before
+    expect([open.has("B30"), open.has("B35"), open.has("B38")]).toEqual([true, false, false]);
+    expect(trainingService.pairStreaks).toHaveBeenCalledTimes(1);
+  });
 });

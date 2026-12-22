@@ -32,8 +32,9 @@ Goal: spend practice where mistakes cost the most, and keep what you've learned 
   whose best hold is the next card's category.
 
 ## A3 — Weakness Trainer
-- At start, your top 5 weakness pairs (Statistics' confusion pairs on that table, by EV lost, recency-weighted) whose
-  cards haven't graduated (mistake rate < 2% over 30+ hands). Each deal: 70% one of those pairs (sampled by weight),
+- At start, your top 5 weakness pairs (Statistics' confusion pairs on that table, by EV lost, recency-weighted) that
+  aren't fixed yet, however good the whole hand type's mistake rate is (see `21-REVIEW-AND-WEAKNESS.md`).
+  Each deal: 70% one of those pairs (sampled by weight),
   20% a due review card, 10% an ordinary real-distribution hand.
 
 ## A4 — Close Calls

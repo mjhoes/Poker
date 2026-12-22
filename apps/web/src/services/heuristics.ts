@@ -5,7 +5,7 @@ import { db, live, requireRecord } from "../data/db";
 import { draftToAst, ruleWords } from "../heuristics/rules";
 import type { RuleDraft } from "../heuristics/rules";
 import { engineClient } from "../worker/client";
-import { graduated } from "../training/core";
+import { graduated, mastered, ofKind } from "../training/core";
 import { trainingService } from "./training";
 
 /*
@@ -14,7 +14,7 @@ import { trainingService } from "./training";
  */
 
 export type HeuristicCard = z.infer<typeof heuristicSchema>;
-/** "mastered": every Train card of the best hold's kind in this game has graduated; "hidden": an open quiet session holds answers for it. */
+/** "mastered": every Train card of the best hold's kind in this game is mastered on the card's table and bet; "hidden": an open quiet session holds answers for it. */
 export type HeuristicMastery = "mastered" | "hidden";
 const base = (label: string) => label.split("|")[0];
 /** The pay table and bet of a machine, which a card is scored at. */
@@ -76,23 +76,27 @@ export const heuristicService = {
   },
   /**
    * Each card's mastery, from Train's cards of its game only. A card's best hold is a category or one variant of it;
-   * it's mastered when every Train card of that kind in the game has graduated. While an open quiet session holds
-   * answers for that kind, the card shows neither (as Train hides those cards) until the session's report.
-   * Reads only the database, so it can run inside a live query.
+   * it's mastered when every Train card of that kind in the game is, by Train's own rule (`mastered`): graduated, with
+   * no mistake still to fix on the card's own table and bet, which are what its rule is written for and where the
+   * Weakness Trainer can fix one. While an open quiet session holds answers for that kind, the card shows neither (as
+   * Train hides those cards) until the session's report.
+   * Reads Statistics (an engine call, so not for a live query), once per table, only when a card's kind has graduated.
    */
   async mastery(cards: readonly HeuristicCard[]) {
     const rows = await trainingService.cards();
     const families = new Map<string, string>(), quiet = new Map<string, ReadonlySet<string>>();
-    const result = new Map<string, HeuristicMastery>();
+    const result = new Map<string, HeuristicMastery>(), tables = new Map<string, ReadonlySet<string>>();
     for (const card of cards) {
       if (!families.has(card.paytableId)) families.set(card.paytableId, await trainingService.familyOf(card.paytableId));
       const familyId = families.get(card.paytableId)!;
       if (!quiet.has(familyId)) quiet.set(familyId, await trainingService.quietLabels(familyId));
       const label = card.targetLabelPair[0];
-      const ofKind = (other: string) => other === label || base(other) === label;
-      if ([...quiet.get(familyId)!].some(ofKind)) { result.set(card.id, "hidden"); continue; }
-      const mine = rows.filter(row => row.familyId === familyId && ofKind(row.label));
-      if (mine.length > 0 && mine.every(graduated)) result.set(card.id, "mastered");
+      if ([...quiet.get(familyId)!].some(other => ofKind(other, label))) { result.set(card.id, "hidden"); continue; }
+      const mine = rows.filter(row => row.familyId === familyId && ofKind(row.label, label));
+      if (!mine.length || !mine.every(graduated)) continue;
+      const table = `${card.paytableId}:${card.coins}`;
+      if (!tables.has(table)) tables.set(table, (await trainingService.mistakes(card.paytableId, card.coins)).open);
+      if (mine.every(row => mastered(row, tables.get(table)!))) result.set(card.id, "mastered");
     }
     return result;
   },

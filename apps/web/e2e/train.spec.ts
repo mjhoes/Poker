@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { fileURLToPath } from "node:url";
 import { chooseMask, createPlayTable, readPlayState } from "./play-helpers";
 
 /** Deal a Rapid Drill hand and answer it: with the best hold, or by drawing five (often a mistake). */
@@ -177,6 +178,53 @@ test("quiet feedback stays quiet on Train: an open quiet session's cards show no
   await expect(cards).not.toContainText("open session with quiet feedback");
   await expect(weakness.getByRole("listitem")).toHaveCount(1);
   await expect(weakness).not.toContainText("join this list when you close it");
+  expect(errors).toEqual([]);
+});
+
+test("Mastered waits for a hand type's open mistake: on Train, on its heuristic card, and still a Weakness Trainer target", async ({ page }) => {
+  const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
+  await createPlayTable(page, { mode: "drill" });
+  // Draw five until that throws away a pair (a hand type with no variants).
+  const missed = async () => (await readPlayState(page)).decisions.find(row => ["LP", "HP"].includes(row.bestLabel));
+  while (!await missed()) await drillHand(page, false);
+  const { bestLabel } = (await missed())!;
+  /** Hundreds of easy hands of that type and of another one; then, for `fixed`, its missed hand answered right ten times. */
+  const history = (fixed: boolean) => page.evaluate(async ({ label, fixed, shared }) => {
+    const { newId } = await import(shared) as typeof import("@perfect-draw/shared");
+    const { db } = await import("/src/data/db.ts" as string) as typeof import("../src/data/db");
+    const cards = await db.table("categoryMastery").toArray(), card = cards.find(row => row.label === label);
+    if (fixed) {
+      const mistake = (await db.table("decisions").toArray()).find(row => row.bestLabel === label && row.evLoss > 1e-9);
+      for (let index = 0; index < 10; index++) await db.table("decisions").add({ ...mistake, id: newId(), createdAt: Date.now(), chosenLabel: label, chosenMask: mistake.bestMask, chosenEv: mistake.bestEv, evLoss: 0 });
+    }
+    await db.table("categoryMastery").put({ ...card, alpha: card.alpha + 1000, updatedAt: Date.now() });
+    if (!fixed) await db.table("categoryMastery").put({ ...card, id: newId(), label: "FH", alpha: 200, beta: 1, evLostTotal: 0, updatedAt: Date.now() });
+  }, { label: bestLabel, fixed, shared: `/@fs${fileURLToPath(new URL("../../../packages/shared/src/index.ts", import.meta.url))}` });
+  await history(false);
+
+  await page.getByRole("link", { name: "Train", exact: true }).click();
+  const cards = page.getByRole("region", { name: "Every best-hold category you've played" });
+  await expect(cards).toContainText("Mastered = under 2% mistakes over 30+ hands, and none left to fix on this table.");
+  const type = cards.getByRole("row").filter({ hasText: /1,0\d\d of 1,0\d\d/ }), other = cards.getByRole("row").filter({ hasText: "199 of 199" });
+  await expect(other).toContainText("Mastered", { timeout: 60_000 }); // the first visit builds the table's training data in the engine
+  await expect(type).toBeVisible();
+  await expect(type).not.toContainText("Mastered");
+  await expect(page.getByRole("region", { name: "Your costliest mistakes" }).getByRole("listitem").filter({ hasText: "0 of 10 in a row" }).first()).toBeVisible();
+
+  await page.getByRole("link", { name: "Heuristics", exact: true }).click();
+  await page.getByRole("button", { name: "Make cards from my mistakes" }).click();
+  await expect(page.getByRole("status").filter({ hasText: /from your \d+ costliest mistake/ })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole("article").first()).toBeVisible();
+  await expect(page.getByRole("article").filter({ hasText: "Mastered" })).toHaveCount(0);
+
+  // Ten of its hands in a row right: fixed, so both pages say Mastered, without a reload and after one.
+  await history(true);
+  await expect(page.getByText("Mastered (1)")).toBeVisible();
+  await expect(page.getByRole("article").filter({ hasText: "Mastered" })).toHaveCount(1);
+  await page.getByRole("link", { name: "Train", exact: true }).click();
+  await expect(cards.getByRole("row").filter({ hasText: /2,0\d\d of 2,0\d\d/ })).toContainText("Mastered");
+  await page.reload();
+  await expect(cards.getByRole("row").filter({ hasText: /2,0\d\d of 2,0\d\d/ })).toContainText("Mastered", { timeout: 60_000 });
   expect(errors).toEqual([]);
 });
 

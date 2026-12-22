@@ -6,7 +6,7 @@ import { errorMessage } from "../hooks/useActionRunner";
 import { gradeLabel } from "../table/Feedback";
 import { findPaytable } from "../paytables/catalog";
 import { trainingService } from "../services/training";
-import { graduated, handsSeen, PAIR_FIXED_STREAK, priority, RARE_HANDS, reviewable, TARGETS_REFRESH_HANDS } from "../training/core";
+import { graduated, handsSeen, mastered, PAIR_FIXED_STREAK, priority, RARE_HANDS, reviewable, TARGETS_REFRESH_HANDS } from "../training/core";
 import type { Card, ReviewScope, Target } from "../training/core";
 import { useReview, useTrainingTable } from "../training/useTraining";
 import { LadderPanel, SwitcherPanel } from "../training/RoundB";
@@ -46,14 +46,20 @@ function WhichTrainer() {
 
 /**
  * The game's cards. A card hidden by an open quiet session shows no results or schedule (and sorts last, since its
- * cost would give them away); a card this table can't deal says so instead of "Due".
+ * cost would give them away); a card this table can't deal says so instead of "Due", and is never "Mastered": this
+ * table can't show its mistakes. `open`: the hand types with a mistake still to fix, or undefined until they're read
+ * (a graduated card then shows no badge).
  */
-function CardsList({ cards, familyId, now, scope }: { cards: Card[]; familyId: string; now: number; scope: Required<ReviewScope> }) {
+function CardsList({ cards, familyId, now, scope, open }: { cards: Card[]; familyId: string; now: number; scope: Required<ReviewScope>; open?: ReadonlySet<string> }) {
   if (!cards.length) return <p className="status-note">No cards yet. Every hand you play adds the category of its best hold as a card.</p>;
   const hidden = (card: Card) => scope.hidden.has(card.label);
   const rows = [...cards].sort((a, b) => Number(hidden(a)) - Number(hidden(b)) ||
     (hidden(a) ? a.label.localeCompare(b.label) : priority(b) - priority(a) || a.dueAt - b.dueAt));
   const hiddenCount = cards.filter(hidden).length;
+  const badge = (card: Card) => {
+    if (!scope.available.has(card.label) || !open && graduated(card)) return null;
+    return open && mastered(card, open) ? <Badge tone="success">Mastered</Badge> : card.dueAt <= now && reviewable(card, scope) ? <Badge tone="warning">Due</Badge> : null;
+  };
   const elsewhere = cards.some(card => !hidden(card) && !scope.available.has(card.label));
   return <>
     {hiddenCount > 0 && <p className="status-note train-hidden">{number(hiddenCount)} {hiddenCount === 1 ? "card holds hands" : "cards hold hands"} from an open session with quiet feedback. {hiddenCount === 1 ? "Its results show" : "Their results show"} here when you close it.</p>}
@@ -65,7 +71,7 @@ function CardsList({ cards, familyId, now, scope }: { cards: Card[]; familyId: s
         {hidden(card) ? <><td>Hidden</td><td>After your quiet session</td><td /></> : <>
           <td>{number(card.alpha - 1)} of {number(handsSeen(card))}</td>
           <td>{scope.available.has(card.label) ? when(card.dueAt, now) : "Not on this table"}</td>
-          <td>{graduated(card) ? <Badge tone="success">Mastered</Badge> : card.dueAt <= now && reviewable(card, scope) ? <Badge tone="warning">Due</Badge> : null}</td>
+          <td>{badge(card)}</td>
         </>}
       </tr>)}</tbody>
     </table></div>
@@ -80,7 +86,7 @@ export function TrainPage({ machines, busy, run, onOpenRoom }: { machines: Machi
   const table = tableInfo?.table ?? null;
   const familyId = table?.familyId ?? null;
   const review = useReview(table);
-  const [targets, setTargets] = useState<{ key: string; value?: Target[]; error?: string } | null>(null);
+  const [targets, setTargets] = useState<{ key: string; value?: Target[]; open?: ReadonlySet<string>; error?: string } | null>(null);
   const [gap, setGap] = useState(0.1);
   const now = Date.now();
   const targetsKey = machine ? `${machine.paytableId}:${machine.coins}` : "";
@@ -89,8 +95,8 @@ export function TrainPage({ machines, busy, run, onOpenRoom }: { machines: Machi
     if (!machine) return;
     let cancelled = false;
     setTargets({ key: targetsKey });
-    trainingService.weaknessTargets(machine.paytableId, machine.coins)
-      .then(value => { if (!cancelled) setTargets({ key: targetsKey, value }); }, reason => { if (!cancelled) setTargets({ key: targetsKey, error: errorMessage(reason) }); });
+    trainingService.mistakes(machine.paytableId, machine.coins)
+      .then(({ targets: value, open }) => { if (!cancelled) setTargets({ key: targetsKey, value, open }); }, reason => { if (!cancelled) setTargets({ key: targetsKey, error: errorMessage(reason) }); });
     return () => { cancelled = true; };
   }, [targetsKey, review?.version]); // eslint-disable-line react-hooks/exhaustive-deps -- re-rank as answers land and quiet sessions close
 
@@ -167,8 +173,8 @@ export function TrainPage({ machines, busy, run, onOpenRoom }: { machines: Machi
 
     <section className="panel panel-pad cruise-panel" aria-labelledby="cards-title">
       <div className="panel-title"><div><p className="eyebrow">YOUR CARDS</p><h2 id="cards-title">Every best-hold category you've played</h2>
-        <p>Most costly first. Mastered = under 2% mistakes over 30+ hands.</p></div></div>
-      {review && table ? <CardsList cards={review.cards} familyId={table.familyId} now={now} scope={{ available: table.available, hidden: review.queue.hidden }} />
+        <p>Most costly first. Mastered = under 2% mistakes over 30+ hands, and none left to fix on this table.</p></div></div>
+      {review && table ? <CardsList cards={review.cards} familyId={table.familyId} now={now} scope={{ available: table.available, hidden: review.queue.hidden }} open={shownTargets?.open} />
         : <p className="status-note">{tableInfo?.error ? "Couldn't load your cards." : "Loading…"}</p>}
     </section>
   </>;

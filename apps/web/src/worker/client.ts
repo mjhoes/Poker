@@ -54,6 +54,7 @@ export function engineClient() {
       labelCatalog: (...args) => call(() => remote.labelCatalog(...args)),
       pairStreaks: (...args) => call(() => remote.pairStreaks(...args)),
       pairHits: (...args) => call(() => remote.pairHits(...args)),
+      canonicalLabels: (...args) => call(() => remote.canonicalLabels(...args)),
       ladderChart: (...args) => call(() => remote.ladderChart(...args)),
       switcherDiffer: (...args) => call(() => remote.switcherDiffer(...args)),
       heuristicCategories: (...args) => call(() => remote.heuristicCategories(...args)),

@@ -20,7 +20,7 @@ import { useHeuristicCards, useHeuristicsAi } from "../heuristics/useHeuristics"
 export function HeuristicsPage({ machines, busy, run }: { machines: Machine[]; busy: boolean; run: Run }) {
   const [machineId, setMachineId] = useState(machines[0]?.id ?? "");
   const machine = machines.find(item => item.id === machineId) ?? machines[0];
-  const data = useHeuristicCards();
+  const data = useHeuristicCards(machine);
   const ai = useHeuristicsAi();
   const [draft, setDraft] = useState<RuleDraft>(EMPTY_DRAFT);
   const [note, setNote] = useState("");
@@ -31,8 +31,7 @@ export function HeuristicsPage({ machines, busy, run }: { machines: Machine[]; b
 
   const table = findPaytable(machine.paytableId);
   const familyId = table?.familyId ?? "jacks_or_better";
-  const mine = (data?.cards ?? []).filter(card => card.paytableId === machine.paytableId && card.coins === machine.coins)
-    .sort((a, b) => b.updatedAt - a.updatedAt);
+  const mine = [...data?.cards ?? []].sort((a, b) => b.updatedAt - a.updatedAt);
   const active = mine.filter(card => card.status !== "archived" && data?.mastery.get(card.id) !== "mastered");
   const mastered = mine.filter(card => card.status !== "archived" && data?.mastery.get(card.id) === "mastered");
   const archived = mine.filter(card => card.status === "archived");

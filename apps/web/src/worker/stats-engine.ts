@@ -226,6 +226,11 @@ export class StatsEngine {
     });
     return pairs.map(pair => runs.get(nameOf(pair))!.streak);
   }
+  /** The best holds Statistics files these hands under (canonical ids). A saved label can name another tied best hold. */
+  async canonicalLabels(paytableId: string, coins: number, canonicalHandIds: readonly number[]) {
+    const { analysis } = await this.game(paytableId, coins);
+    return [...new Set(canonicalHandIds.flatMap(id => analysis.perHand.get(id)?.bestLabel ?? []))];
+  }
   /** Which of these confusion pairs a hand (by its canonical id) belongs to: its first answer updates each one's run. */
   async pairHits(paytableId: string, coins: number, canonicalHandId: number, pairs: ConfusionPair[]) {
     const { hands } = await this.pairs(paytableId, coins);
