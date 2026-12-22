@@ -15,6 +15,8 @@ export const sessionStartSchema = z.object({
   .refine(x => !x.pace || x.mode === "free_play", "Pace training plays full Free Play hands");
 export const sessionActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("hold"), heldMask: z.number().int().min(0).max(31), handId: r.uuid.nullable().optional() }),
+  // Flips these cards in whatever is held when it is saved, so quick taps can't undo each other.
+  z.object({ type: z.literal("toggleHold"), cards: z.number().int().min(0).max(31), handId: r.uuid.nullable() }),
   z.object({ type: z.literal("feedback"), feedbackMode: feedbackModeSchema }),
   z.object({ type: z.literal("highlightDealtWin"), on: z.boolean() }),
   z.object({ type: z.literal("bet"), coins: z.number().int().min(1).max(5) }),
@@ -43,7 +45,8 @@ export interface DecisionService {
 }
 export interface PlayService {
   deal(id: string, expectedHandId: string | null): Promise<r.Session>;
-  submit(id: string, handId: string, confirmMistake?: boolean): Promise<r.Session>;
+  /** `shownMask` is the hold on the player's screen; a saved hand holding anything else is not played. */
+  submit(id: string, handId: string, confirmMistake?: boolean, shownMask?: number): Promise<r.Session>;
 }
 export interface MachineService {
   list(): Promise<r.Machine[]>;
