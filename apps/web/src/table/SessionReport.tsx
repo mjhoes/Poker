@@ -6,10 +6,11 @@ import { db, live } from "../data/db";
 import { findPaytable } from "../paytables/catalog";
 import { RAW_DECISION_RETENTION_DAYS } from "../services/retention";
 import { money, plural } from "../components/UiHelpers";
-import { Button, CoinAmount } from "../components/ui";
+import { BetShare, Button } from "../components/ui";
 import { encodeAnalyzerQuery } from "../analyzer/hand-input";
 import { extrasOf, joinExtras } from "../services/held-extras";
 import { HoldStrip } from "./Feedback";
+import { SessionCost } from "./SessionCost";
 import { gradeLabel, heldName, pairNames } from "./hold-names";
 
 type Decision = Records["decisions"];
@@ -18,12 +19,10 @@ export const REPORT_MISSES_SHOWN = 5;
 
 const number = (value: number) => value.toLocaleString();
 const missCount = (count: number, noun = "miss") => `${number(count)} ${noun}${count === 1 ? "" : "es"}`;
-const Ev = ({ value, session }: { value: number; session: Session }) =>
-  <CoinAmount amount={value} denominationCents={session.machineSnapshot.denominationCents} digits={3} />;
-/** A miss's cost on every line it was played on: the same figure the session's EV lost adds up. */
+/** A miss's cost in credits on every line it was played on: the same figure the session's `evLost` adds up. */
 const costOf = (row: Pick<Decision, "evLoss" | "lines">) => row.evLoss * row.lines;
 
-/** First answers that lost EV, the costliest first (equal costs in the order they were played). */
+/** First answers that cost something, the costliest first (equal costs in the order they were played). */
 function useSessionMisses(sessionId: string) {
   const [misses, setMisses] = useState<Decision[] | null>(null);
   useEffect(() => {
@@ -60,7 +59,7 @@ function MissRow({ miss, session, familyId }: { miss: Decision; session: Session
   return <li className="report-miss">
     <div className="report-miss-head">
       <span>Hand {String(miss.handIndexInSession).padStart(3, "0")}{tableName ? ` · ${tableName}` : ""}</span>
-      <strong>Cost <Ev value={costOf(miss)} session={session} /></strong>
+      <strong>Cost <BetShare credits={miss.evLoss} coins={miss.coins} lines={miss.lines} denominationCents={session.machineSnapshot.denominationCents} long /></strong>
     </div>
     <div className="hold-strips">
       <HoldStrip label="Your hold" description={heldName(miss.chosenLabel, miss.chosenMask, familyId)} mask={miss.chosenMask} hand={miss.dealtCards} />
@@ -97,7 +96,7 @@ export function SessionReport({ session, machine, notes, busy, onDrill, onPlayAg
     <p className="report-headline">
       <span>{plural(summary.hands, "hand")}</span>
       <span>{missCount(summary.errors)}{summary.hands ? ` (${errorRate})` : ""}</span>
-      <span><Ev value={summary.evLost} session={session} /> EV lost</span>
+      <span>Mistakes cost <SessionCost session={session} of=" of your bets" /></span>
       {freePlay && summary.hands > 0 && <span className={summary.netCents < 0 ? "negative" : "positive"}>Net {money(summary.netCents)}</span>}
     </p>
     {notes}

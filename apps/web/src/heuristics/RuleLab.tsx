@@ -109,8 +109,8 @@ export function RuleLab({ machine, familyId, draft, onDraft, busy, run }: { mach
           : shown.score && <>
             {shown.score.appliesFreq === 0 ? <p className="status-note">No deal has both holds with one of them the best play, so this rule never decides anything.</p>
               : <CostLine costPct={shown.score.costPct} costWithoutExceptionsPct={shown.score.costWithoutExceptionsPct} appliesFreq={shown.score.appliesFreq} rightFreq={shown.score.rightFreq} hasExceptions={draft.unless.length > 0} />}
-            {shown.score.examples.length > 0 && <div className="heuristic-examples"><p className="field-label">Where it's right</p>{shown.score.examples.map((example, index) => <ExampleHand key={index} example={{ ...example, hand: [...example.hand] }} />)}</div>}
-            {shown.score.counterexamples.length > 0 && <div className="heuristic-examples"><p className="field-label">Where it's wrong (costliest)</p>{shown.score.counterexamples.map((example, index) => <ExampleHand key={index} example={{ ...example, hand: [...example.hand] }} />)}</div>}
+            {shown.score.examples.length > 0 && <div className="heuristic-examples"><p className="field-label">Where it's right</p>{shown.score.examples.map((example, index) => <ExampleHand key={index} example={{ ...example, hand: [...example.hand] }} coins={machine.coins} />)}</div>}
+            {shown.score.counterexamples.length > 0 && <div className="heuristic-examples"><p className="field-label">Where it's wrong (costliest)</p>{shown.score.counterexamples.map((example, index) => <ExampleHand key={index} example={{ ...example, hand: [...example.hand] }} coins={machine.coins} />)}</div>}
             <Button variant="gold" disabled={busy || shown.score.appliesFreq === 0} onClick={() => void run(() => heuristicService.saveFromLab(machine.id, draft), { success: "Saved to your cards." })}>Save as card</Button>
           </>}
       </div>}

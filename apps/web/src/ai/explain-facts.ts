@@ -1,13 +1,15 @@
 import type { HoldComparison } from "../table/hold-breakdown";
 import { oneIn } from "../table/hold-breakdown";
 import { maskIndexes, shortCard } from "../table/cards";
+import { betShare } from "../components/ui/BetShare";
 
 /*
  * Grounded explanations: the model receives only the engine's numbers (these facts) and must not add any. Pure and unit
  * tested; `checkNumbers` is the client-side guard that every number in the reply appears here.
  */
 
-export const EXPLAIN_PROMPT_VERSION = 1;
+/** 2: worth and costs are percentages of the bet. Version 1 gave them in credits, so its saved texts are no longer found. */
+export const EXPLAIN_PROMPT_VERSION = 2;
 
 export interface ExplainInput {
   hand: readonly number[]; gameName: string; payTableName: string; coins: number;
@@ -19,30 +21,30 @@ export interface ExplainInput {
   chart?: { chart: string; line: number; of: number; rule: string; agreesWithBestHold: boolean };
 }
 
-const value = (n: number) => n.toFixed(2);
 const holdCards = (hand: readonly number[], mask: number) => maskIndexes(mask).map(index => shortCard(hand[index])).join(" ") || "nothing (draw five new cards)";
 
 /** The data the model is given, as plain JSON-ready values (all figures already formatted the way the app shows them). */
 export function explainFacts(input: ExplainInput) {
-  const { comparison: c } = input;
+  const { comparison: c, coins } = input;
+  const worth = (credits: number) => betShare(credits, coins, { long: true });
   return {
     game: input.gameName,
     payTable: input.payTableName,
     betCoinsPerLine: input.coins,
     hand: input.hand.map(shortCard),
-    bestHold: { keep: holdCards(input.hand, input.best.mask), name: input.best.name, expectedValue: c.a.ev.toFixed(3), possibleDraws: c.a.drawCount, winsOn: `${(c.a.winProbability * 100).toFixed(1)}% of draws` },
-    comparedHold: { who: input.other.role, keep: holdCards(input.hand, input.other.mask), name: input.other.name, expectedValue: c.b.ev.toFixed(3), possibleDraws: c.b.drawCount, winsOn: `${(c.b.winProbability * 100).toFixed(1)}% of draws` },
-    bestHoldIsWorthMoreBy: c.delta.toFixed(3),
+    bestHold: { keep: holdCards(input.hand, input.best.mask), name: input.best.name, worth: worth(c.a.ev), possibleDraws: c.a.drawCount, winsOn: `${(c.a.winProbability * 100).toFixed(1)}% of draws` },
+    comparedHold: { who: input.other.role, keep: holdCards(input.hand, input.other.mask), name: input.other.name, worth: worth(c.b.ev), possibleDraws: c.b.drawCount, winsOn: `${(c.b.winProbability * 100).toFixed(1)}% of draws` },
+    bestHoldIsWorthMoreBy: worth(c.delta),
     finalHands: c.rows.map(row => ({
-      hand: row.name, paysAtThisBet: row.a.pay,
-      bestHold: { chance: oneIn(row.a.count, c.a.drawCount), value: value(row.a.ev) },
-      comparedHold: { chance: oneIn(row.b.count, c.b.drawCount), value: value(row.b.ev) },
-      difference: `${row.delta >= 0 ? "+" : "-"}${value(Math.abs(row.delta))}`,
+      hand: row.name, paysCreditsAtThisBet: row.a.pay,
+      bestHold: { chance: oneIn(row.a.count, c.a.drawCount), value: betShare(row.a.ev, coins) },
+      comparedHold: { chance: oneIn(row.b.count, c.b.drawCount), value: betShare(row.b.ev, coins) },
+      difference: betShare(row.delta, coins, { signed: true }),
       deciding: c.decisive.includes(row.rank),
     })),
     engineSummary: input.summary,
     ...(input.chart ? { strategyChart: input.chart } : {}),
-    units: `Pays, expected value and value are in credits per line at this bet (${input.coins} coin${input.coins === 1 ? "" : "s"} per line); value = chance × pay.`,
+    units: `Worth, value and difference are percentages of the bet (${coins} coin${coins === 1 ? "" : "s"} per line), or "× your bet" for very large ones; value = chance × pay. Only pays are in credits.`,
   };
 }
 export type ExplainFacts = ReturnType<typeof explainFacts>;
@@ -87,7 +89,7 @@ function wordsValue(phrase: string) {
  * "100.0" vs "100"), or a fact shown with fewer decimals ("3.8" for 3.83, never a whole number rounded from a decimal).
  * Numbers written as words count too ("ninety-nine percent"), except small counts of cards ("keep two cards", zero to
  * five) that are not percentages. Ratio words ("twice", "three times as likely") are always rejected: the facts state
- * no ratios, so any such claim was calculated by the model.
+ * no ratios in words (a very large worth reads "19.4 × your bet"), so any such claim was calculated by the model.
  */
 export function checkNumbers(text: string, allowed: readonly number[]): string[] {
   const bad: string[] = [];
@@ -106,12 +108,26 @@ export function checkNumbers(text: string, allowed: readonly number[]): string[]
   return bad;
 }
 
+/**
+ * Figures given the wrong unit: the facts mix percentages of the bet with pays in credits, so "14.7 credits" for 14.7%
+ * would pass `checkNumbers`. A figure called credits must be one the facts state without a "%", and the reverse.
+ */
+export function checkUnits(text: string, facts: unknown): string[] {
+  const data = JSON.stringify(facts), PERCENT = /(\d[\d,]*(?:\.\d+)?)\s*(?:%|percent\b|per cent\b)/gi;
+  const percents = [...data.matchAll(PERCENT)].map(match => match[1]), plain = factNumbers(data.replace(PERCENT, "").replace(/\d[\d,.]*\s*×/g, ""));
+  return [
+    ...[...text.matchAll(PERCENT)].filter(match => checkNumbers(match[1], factNumbers(percents)).length),
+    ...[...text.matchAll(/(\d[\d,]*(?:\.\d+)?)[\s-]*(?:credits?|coins?)\b/gi)].filter(match => checkNumbers(match[1], plain).length),
+  ].map(match => match[0]);
+}
+
 export const EXPLAIN_SYSTEM = [
   "You are a friendly video poker coach. You explain why one hold is better than another, for a player learning",
   "perfect strategy, in plain English.",
   "",
-  "Use only the numbers in the DATA you are given, written the same way. Never calculate, estimate or round to a new",
-  "number, and never mention money or dollars. You may describe numbers in words (\"about one draw in twelve\") only by",
+  "Use only the numbers in the DATA you are given, written the same way and in the same units: what a hold is worth is a",
+  "percentage of the bet (or \"× your bet\"), never credits. Never calculate, estimate or round to a new number, and",
+  "never mention money or dollars. You may describe numbers in words (\"about one draw in twelve\") only by",
   "quoting the DATA's own figure alongside. Refer to holds by the cards kept or by their names.",
   "",
   "Write:",

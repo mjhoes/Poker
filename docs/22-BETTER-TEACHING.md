@@ -1,0 +1,46 @@
+# Better teaching
+
+Status: **in progress**. Six changes that make the app explain itself to a casual player. Each has its own pull request
+and fills in its section here.
+
+1. **Units:** mistakes and hold values as a percentage of the bet, with dollars beside. **Built**, below.
+2. **One strategy chart:** a single "your strategy chart" choice, starting on Beginner, used everywhere.
+3. **The rule after a miss:** the chart line that would have found the best hold.
+4. **Chart terms:** "type 1", "straight penalty" and the like, explained in the app and on the printed card.
+5. **Teach, then test:** the Strategy Ladder teaches a line before testing it, and doesn't say which line a hand uses
+   until it's answered.
+6. **Header:** its color reaches the screen edges beside an iPhone's notch.
+
+## 1. Units: a percentage of the bet
+
+"Cost 0.733 credits" means little to a player. **"Cost 14.7% of your bet ($0.73)"** does, and it reads the same at a
+quarter and at $5, on one line and on ten.
+
+- **What changed units:** what a mistake costs and what a hold is worth, everywhere they appear. What didn't: the
+  machine's own amounts (pay table, bet, win, credits, wallets, hand results), which stay in credits as on a machine.
+- **Saved data didn't change.** `evLoss`, `evLost` and the rest are still credits; the screen divides by the bet.
+- **The bet is that hand's**, not the machine's: credits per line ÷ coins per line. The dollars cover every line.
+- **Format** (`betShare` and `BetShare`, `components/ui/BetShare.tsx`):
+
+  | Amount | Shows |
+  |---|---|
+  | Usual | one decimal: `14.7%` |
+  | A ranked list where different holds would read the same | two decimals for the whole list |
+  | A cost spread over all hands (Statistics) | three decimals, like the returns beside it |
+  | Weakness per real hand | two significant digits: `0.012%` |
+  | 1,000% and over | bets: `19.4 × your bet`, `19.4×` in a table |
+  | Exactly zero | `0%` |
+  | Real, but too small to show | `<0.1%`, never `0%` |
+
+- **A session's cost** is a share of everything bet on its graded hands (`table/SessionCost.tsx`), because the bet can
+  change from hand to hand. Free Play has that in its coin-in, less a hand still being played. A drill wagers nothing, so
+  it's the bets its hands were graded at, from its saved answers. When neither is known (a drill whose hands were
+  archived, a session with no coin-in), only dollars show: no percentage is guessed.
+- **Statistics:** "EV lost / 1,000" is now **Cost of mistakes**, a share of all that was bet. Optimal return − cost = the
+  return on those hands. A report that mixes denominations still has the percentage, just no dollars. Each pair's "Total
+  cost" is its part of the same figure, so the column adds up to it.
+- **Close Calls:** "within 10% of your bet" is the same saved setting as "0.10 credits per coin".
+- **AI:** Explain and the coach get the figures as the player sees them, and a reply that gives a percentage as credits is
+  refused, like one with a number that isn't in the data. Explanations saved in the old units are no longer shown (the
+  prompt version is part of their key). Old coach reports are kept, because they are the player's history, with a line
+  saying their costs are in credits.

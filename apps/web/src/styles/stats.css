@@ -68,6 +68,7 @@
 .context-note { margin: 12px 0 0; font-size: 11px; }
 .stats-coach { margin-top: 16px; display: flex; flex-direction: column; gap: 12px; }
 .coach-report { display: grid; gap: 10px; padding: 14px 16px; border: 1px solid #e0e5db; background: #f9f9f3; }
+.coach-old-units { margin: 0; padding: 7px 10px; border-left: 3px solid var(--signal); background: #f5f0df; font-size: 12px; line-height: 1.5; }
 .coach-headline { margin: 0; font: 700 17px var(--display); color: var(--ink); }
 .coach-list h4 { margin: 0 0 4px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .coach-list ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 13px; }

@@ -194,7 +194,7 @@
 .grade h3 { margin: 0; font-size: 14px; font-weight: 750; }
 .grade-mark { display: inline-grid; flex: 0 0 auto; width: 26px; height: 26px; place-items: center; border-radius: 50%; }
 .grade-cost { display: grid; flex: 0 0 auto; justify-items: end; gap: 1px; color: var(--danger); font-size: var(--text-md); font-weight: 750; white-space: nowrap; }
-.grade-cost-dollars { color: var(--muted); font-size: var(--text-sm); font-weight: 600; }
+.grade-cost .coin-amount-dollars { opacity: 1; color: var(--muted); font-size: var(--text-sm); }
 .grade-cost-lines { color: var(--muted); font-size: 10px; font-weight: 600; }
 .grade-cost-label { color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 .details-toggle { display: inline-flex; align-items: center; gap: 4px; padding: 5px 9px; border: 1px solid transparent; border-radius: var(--radius-pill); background: transparent; color: inherit; font-size: var(--text-sm); font-weight: 700; }
@@ -263,7 +263,7 @@ button.hold-option-head:focus-visible { outline: 2px solid var(--felt); outline-
 .hold-option-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; padding: 9px 10px 10px; border-top: 1px solid var(--line); font-size: var(--text-md); }
 .hold-option-why { margin: 0; line-height: 1.45; }
 .hold-option-body .ev-bars { gap: 5px; }
-.hold-option-body .ev-bar-row { grid-template-columns: 64px minmax(0, 1fr) 40px; gap: 7px; }
+.hold-option-body .ev-bar-row { grid-template-columns: 64px minmax(0, 1fr) 50px; gap: 7px; }
 .hold-option-body .ev-bar { height: 13px; }
 .hold-option-body .ev-legend { gap: 2px 9px; font-size: 10.5px; }
 .hold-chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
@@ -396,7 +396,7 @@ button.hold-option-head:focus-visible { outline: 2px solid var(--felt); outline-
   .line-result { flex-direction: column; align-items: flex-end; gap: 0; }
   .play-action-row .btn { flex: 1 1 100%; }
   .feedback-actions .btn { flex: 1 1 140px; min-width: 0; }
-  .ev-bar-row { grid-template-columns: 70px minmax(0, 1fr) 44px; }
+  .ev-bar-row { grid-template-columns: 70px minmax(0, 1fr) 50px; }
   /* The chances table fits a phone: "1 in" moves into the headers and the pay drops under the name when it must. */
   .hold-table { font-size: 12.5px; }
   .hold-table th, .hold-table td { padding-left: 6px; }

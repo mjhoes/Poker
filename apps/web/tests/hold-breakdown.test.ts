@@ -26,12 +26,12 @@ describe("why one hold beats another", () => {
     const comparison = compareHolds(analysis, royalDraw, sevens);
     expect(comparison.delta).toBeCloseTo(analysis.results.find(r => r.mask === royalDraw)!.ev - analysis.results.find(r => r.mask === sevens)!.ev, 10);
     expect(comparison.decisive[0]).toBe("ROYAL_FLUSH");
-    const text = comparisonSummary(comparison, { a: "The best hold", b: "Your hold" });
-    expect(text).toMatch(/^The best hold is worth 2\.81 more credits per line, mostly from Royal Flush \(1 in 1,081 draws, \+3\.70\)/);
+    const text = comparisonSummary(comparison, { a: "The best hold", b: "Your hold" }, 5);
+    expect(text).toMatch(/^The best hold is worth more by 56\.3% of your bet, mostly from Royal Flush \(1 in 1,081 draws, \+74\.0%\)/);
   });
   it("treats equal holds as equal", () => {
     const comparison = compareHolds(analysis, royalDraw, royalDraw);
-    expect(comparisonSummary(comparison, { a: "A", b: "B" })).toContain("exactly the same");
+    expect(comparisonSummary(comparison, { a: "A", b: "B" }, 5)).toBe("A and B are worth exactly the same: 138.7% of your bet.");
   });
   it("counts only paying hands as wins, even when a custom table pays zero for a made hand", () => {
     // Jacks or better pays nothing here: holding a high pair can still lose on every draw.

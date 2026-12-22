@@ -50,7 +50,7 @@ test("analyze a typed hand: ranked holds, why, chart line, other tables, what I 
   await results.getByRole("button", { name: "What I held…" }).click();
   for (const name of ["A of spades", "A of clubs", "8 of diamonds", "8 of hearts"]) await page.getByRole("button", { name: `${name}, not kept` }).click();
   await results.getByRole("button", { name: "Done", exact: true }).click();
-  await expect(results.locator(".analyzer-mine")).toContainText(/What you held costs \d+\.\d{3} credits per line/);
+  await expect(results.locator(".analyzer-mine")).toContainText(/What you held costs \d+\.\d% of your bet/);
   await expect(results.locator(".hold-badge.is-mine")).toBeVisible();
   await expect(results.getByRole("heading", { level: 3 })).toHaveText("Why the best hold beats what you held");
 
@@ -124,7 +124,7 @@ test("a played hand opens in the analyzer with what was held", async ({ page }) 
   await expect(page.getByRole("combobox", { name: "Machine or pay table" })).toHaveValue(/^machine:/);
   const results = page.getByRole("region", { name: "Holds ranked" });
   await expect(results.locator(".analyzer-mine")).toContainText("What you held costs");
-  await expect(results.locator(".analyzer-best-value")).toContainText(analysis.best.ev.toFixed(3));
+  await expect(results.locator(".analyzer-best-value")).toContainText(`Worth ${(analysis.best.ev / 5 * 100).toFixed(1)}% of your bet`);
   await expect(results.locator(".analyzer-best-value .analyzer-dollars")).toContainText("$");
 });
 

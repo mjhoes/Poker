@@ -7,7 +7,7 @@ export interface RankedHolds { rows: RankedHold[]; bestEv: number; bestCount: nu
 
 const EPSILON = 1e-9;
 
-/** Holds within this many credits per coin bet of the best (but not equal) are a close call: 0.05 at five coins. */
+/** Holds within this share of the bet of the best (but not equal) are a close call: 1%. */
 export const CLOSE_CALL_PER_COIN = 0.01;
 
 export function rankHolds(results: readonly HoldRow[], coins: number): RankedHolds {
@@ -21,7 +21,7 @@ export function rankHolds(results: readonly HoldRow[], coins: number): RankedHol
 
 /** One other machine or table: its best hold for the same cards, and what the selected table's best hold is worth there. */
 export interface AcrossResult {
-  paytableId: string; coins: number; name: string; machine: boolean; familyId: string;
+  paytableId: string; coins: number; name: string; machine: boolean; denominationCents: number | null; familyId: string;
   bestMask: number; bestLabel: string; bestEv: number; evByMask: readonly number[];
 }
 export interface AcrossRow extends AcrossResult { differs: boolean; cost: number }
