@@ -6,7 +6,7 @@ import type { Machine, StatsQuery, StatsReportView } from "@perfect-draw/shared"
 import { betShare, dollarsFor } from "../components/ui";
 import { denominationLabel } from "../machines/machine-info";
 import { TrendChart, WeaknessRankingChart } from "../components/StatisticsCharts";
-import { localCount } from "../components/UiHelpers";
+import { localCount, plural } from "../components/UiHelpers";
 import { pairNames } from "../table/hold-names";
 import { StatsContext } from "../components/StatsContext";
 import { CoachReportPanel } from "../components/CoachReportPanel";
@@ -199,7 +199,7 @@ export function StatsPage({ machines, decisionCount, onTrainStarted, onGoMachine
       </div>}
 
       <section className="stats-overview" aria-label="Overall decision statistics">
-        <Metric emphasis label="Primary decisions" value={count(report.n)} note={`${count(report.errors)} mistakes${dollarDenomination ? ` · ${dollarsFor(report.evLostTotal, dollarDenomination)} per line in all` : ""}`} />
+        <Metric emphasis label="Primary decisions" value={count(report.n)} note={`${plural(report.errors, "mistake")}${dollarDenomination ? ` · ${dollarsFor(report.evLostTotal, dollarDenomination)} per line in all` : ""}`} />
         <Metric label="Accuracy" value={report.accuracyPct === null ? "—" : percent(report.accuracyPct)} note={`Unweighted actual decisions · n_eff ${report.weightedN.toFixed(1)} for recency estimates`} />
         <Metric label="Cost of mistakes" value={report.evLostPer1000 === null ? "—" : overall(report.evLostPer1000 / 1000)} note={`Of all you bet: it comes straight off your return${report.evLostPer1000 !== null && dollarDenomination ? ` · ${dollarsFor(report.evLostPer1000, dollarDenomination)} per line per 1,000 hands` : ""}`} />
         <Metric label="Optimal return" value={percent(report.optimalReturnPct)} note="Engine reference · this exact paytable and coin count" />
@@ -245,7 +245,7 @@ export function StatsPage({ machines, decisionCount, onTrainStarted, onGoMachine
           const unobserved = category.n === 0;
           return <article className={`stats-category ${unobserved ? "is-unseen" : ""}`} key={category.label}>
             <div className="stats-category-rank">{String(index + 1).padStart(2, "0")}</div>
-            <div className="stats-category-main"><h3>{describe(category.label, report.familyId)}</h3><p>{unobserved ? "No observations · mistake cost unknown" : `${count(category.n)} decisions · ${count(category.errors)} observed mistakes · cost ${overall(category.evLostTotal / report.n)} of all you bet${dollars(category.evLostTotal)}`}</p>
+            <div className="stats-category-main"><h3>{describe(category.label, report.familyId)}</h3><p>{unobserved ? "No observations · mistake cost unknown" : `${count(category.n)} decisions · ${plural(category.errors, "observed mistake")} · cost ${overall(category.evLostTotal / report.n)} of all you bet${dollars(category.evLostTotal)}`}</p>
               {unobserved ? <span className="stats-unknown-tag">UNSAMPLED · UNKNOWN COST</span> :
                 <div className="stats-category-facts"><span>Posterior error estimate <b>{(category.errorRate * 100).toFixed(1)}%</b></span><span>Avg. cost / mistake <b>{mistakeCost(category.avgEvLoss)}</b></span><span>Real-play frequency <b>{(category.frequency * 100).toFixed(2)}%</b></span><span>Confidence factor <b>{(category.confidence * 100).toFixed(1)}%</b></span></div>}
             </div>

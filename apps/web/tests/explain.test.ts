@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { analyzeHandFast, parseHand, standardVariant } from "@perfect-draw/engine";
 import { getLibraryPayTable } from "@perfect-draw/paytables";
 import { db, initializeDatabase } from "../src/data/db";
-import { checkNumbers, checkUnits, comparisonKey, explainFacts, factNumbers } from "../src/ai/explain-facts";
+import { checkNumbers, checkUnits, comparisonKey, explainFacts, factNumbers, figureProblem } from "../src/ai/explain-facts";
 import { explainService } from "../src/ai/explain";
 import { setProviderFactory } from "../src/ai/router";
 import { aiService, usageService, useAiStore } from "../src/ai/store";
@@ -75,7 +75,7 @@ describe("the unit check", () => {
     expect(checkUnits("The royal adds 74.0 credits.", facts)).toEqual(["74.0 credits"]);
     expect(checkUnits("It wins 1,081% of the time.", facts)).toEqual(["1,081%"]);
     // A percentage is not a multiple of the bet, and never money.
-    for (const wrong of ["138.7 × your bet", "138.7× your bet", "138.7x", "138.7 times your bet", "138.7 times the bet", "138.7 times", "$138.70", "138.7 dollars", "138.7 cents", "74 dollars"])
+    for (const wrong of ["138.7 × your bet", "138.7× your bet", "138.7x", "138.7 times your bet", "138.7 times the bet", "138.7 times", "$138.70", "138.7 dollars", "138.7 cents", "74 dollars", "USD 138.7", "138.7 of your credits"])
       expect(checkUnits(`Worth ${wrong}.`, facts).length, wrong).toBe(1);
     expect(checkUnits("Worth seventy-four dollars.", facts)).toEqual(["74 dollars"]);
   });
@@ -86,6 +86,10 @@ describe("the unit check", () => {
     const worth = data.bestHold.worth.match(/^(\d+\.\d\d)\s× your bet$/)![1];
     expect(checkNumbers(`Worth ${worth} × your bet.`, factNumbers(data))).toEqual([]);
     expect(checkUnits(`Worth ${worth} × your bet.`, data)).toEqual([]);
+    // "Times the bet" is the facts' own way to say ×, not a ratio worked out; a figure without × is still refused.
+    expect(figureProblem(`Worth ${worth} times the bet.`, data)).toBeNull();
+    expect(figureProblem("It pays 250 times the bet.", data)).toContain("250 times the");
+    expect(figureProblem(`It is ${worth} times the value.`, data)).toContain("times the");
     expect(checkUnits(`Worth ${worth} credits, or ${worth}%.`, data)).toEqual([`${worth}%`, `${worth} credits`]);
   });
 });

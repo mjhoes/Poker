@@ -9,10 +9,12 @@ const packagePath = (name: string) => `/@fs${fileURLToPath(new URL(`../../../pac
 const PACKAGES = { engine: packagePath("engine"), paytables: packagePath("paytables"), shared: packagePath("shared") };
 const deal = (page: Page) => page.getByRole("button", { name: "Deal hand", exact: true });
 
-/** A Free Play session on 8/5 Jacks or Better at $1, timed when `pace`. */
-async function startTable(page: Page, lines: 1 | 10, pace = false) {
+type Game = { slug: string; cards: string };
+const JACKS: Game = { slug: "jacks-or-better-8-5", cards: HAND };
+/** A Free Play session at $1 (on 8/5 Jacks or Better unless said), timed when `pace`. */
+async function startTable(page: Page, lines: 1 | 10, { pace = false, slug = JACKS.slug } = {}) {
   await createPlayTable(page, { mode: "drill" });
-  await page.evaluate(async ({ paytables, lines, pace }) => {
+  await page.evaluate(async ({ paytables, lines, pace, slug }) => {
     const { getLibraryPayTable } = await import(paytables) as typeof import("@perfect-draw/paytables");
     const { db } = await import("/src/data/db.ts" as string) as typeof import("../src/data/db");
     const { machineService } = await import("/src/services/machines.ts" as string) as typeof import("../src/services/machines");
@@ -20,26 +22,26 @@ async function startTable(page: Page, lines: 1 | 10, pace = false) {
     const { walletService } = await import("/src/services/wallets.ts" as string) as typeof import("../src/services/wallets");
     for (const row of await db.records("sessions").toArray()) await sessionService.close(row.id);
     const wallet = await walletService.create({ name: "Dollars", initialCents: 100_000 });
-    const machine = await machineService.save({ name: "Dollar 8/5", paytableId: getLibraryPayTable("jacks-or-better-8-5").id, defaultWalletId: wallet.id, denominationCents: 100, coins: 5, lines });
+    const machine = await machineService.save({ name: "Dollar 8/5", paytableId: getLibraryPayTable(slug).id, defaultWalletId: wallet.id, denominationCents: 100, coins: 5, lines });
     await sessionService.start({ machineId: machine.id, mode: "free_play", ...pace ? { pace: { targetHandsPerHour: 600, accuracyPct: 99.9 } } : {} });
-  }, { ...PACKAGES, lines, pace });
+  }, { ...PACKAGES, lines, pace, slug });
   await expect(page.getByRole("region", { name: "Dollar 8/5" }).or(page.getByText("Dollar 8/5").first())).toBeVisible();
 }
 /** Deals, then puts the known hand in the saved session (a real deal is random) and reopens the page on it. */
-async function dealKnownHand(page: Page, coins: number) {
+async function dealKnownHand(page: Page, coins: number, { slug, cards } = JACKS) {
   await deal(page).click();
   await expect(page.getByRole("button", { name: "Draw", exact: true })).toBeEnabled({ timeout: 60_000 });
-  await page.evaluate(async ({ engine, paytables, cards, coins }) => {
+  await page.evaluate(async ({ engine, paytables, slug, cards, coins }) => {
     const { analyzeHandFast, parseHand, standardVariant } = await import(engine) as typeof import("@perfect-draw/engine");
     const { getLibraryPayTable } = await import(paytables) as typeof import("@perfect-draw/paytables");
     const { db } = await import("/src/data/db.ts" as string) as typeof import("../src/data/db");
     const session = (await db.records("sessions").toArray()).find(row => row.status !== "closed")!;
-    const table = getLibraryPayTable("jacks-or-better-8-5"), hand = parseHand(cards);
+    const table = getLibraryPayTable(slug), hand = parseHand(cards);
     const analysis = analyzeHandFast(hand, standardVariant.valueVector(table, coins, {}), table.familyId);
     // The rest of the deck in one fixed order for every line; none of it matters to what the hold is worth.
     const drawDecks = session.state.drawDecks.map(() => Array.from({ length: 52 }, (_, card) => card).filter(card => !hand.includes(card)));
     await db.records("sessions").put({ ...session, state: { ...session.state, hand: [...hand], analysis: { ...analysis, valueVector: [...analysis.valueVector] } as unknown as typeof session.state.analysis, drawDecks } });
-  }, { ...PACKAGES, cards: HAND, coins });
+  }, { ...PACKAGES, slug, cards, coins });
   await page.reload();
   await expect(page.getByRole("button", { name: "Draw", exact: true })).toBeEnabled({ timeout: 60_000 });
 }
@@ -63,7 +65,7 @@ async function fits(page: Page, clips: string[] = []) {
 
 test("one mistake reads the same, as a percentage of the bet, everywhere it is shown", async ({ page }) => {
   const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
-  await startTable(page, 1, true);
+  await startTable(page, 1, { pace: true });
   await dealKnownHand(page, 5);
   await answer(page, KICKER);
 
@@ -135,12 +137,33 @@ test("on ten lines the percentage is of each line's bet and the dollars cover ev
   // Statistics grades the hand once and archives without its lines, so its dollars say they are for one.
   await page.getByRole("link", { name: "Statistics", exact: true }).click();
   await page.getByLabel("Saved paytable").selectOption({ label: "8/5 Jacks or Better" });
-  await expect(page.locator(".stats-metric").filter({ hasText: "Primary decisions" })).toContainText("1 mistakes · $0.73 per line in all", { timeout: 60_000 });
+  await expect(page.locator(".stats-metric").filter({ hasText: "Primary decisions" })).toContainText("1 mistake · $0.73 per line in all", { timeout: 60_000 });
   await expect(page.locator(".stats-metric").filter({ hasText: "Cost of mistakes" })).toContainText("$732.65 per line per 1,000 hands");
   // Every dollar figure on the page, closed tables included.
   const dollars = (await page.locator("main").evaluate(node => node.textContent!)).match(/\$[\d,]+\.\d+(?: per line)?/g)!;
   expect(dollars.length).toBeGreaterThan(5);
   expect(dollars.filter(text => !text.endsWith(" per line"))).toEqual([]);
+  await fits(page);
+});
+
+test("a small cost between two holds worth many bets reads the same everywhere", async ({ page }) => {
+  // Three deuces and a pair of nines: the made five of a kind pays 15×, and drawing to the deuces is worth 5.7% more.
+  const game: Game = { slug: "deuces-wild-full-pay", cards: "2c 2d 2h 9s 9c" };
+  await startTable(page, 1, { slug: game.slug });
+  await dealKnownHand(page, 5, game);
+  await answer(page, 0b11111);
+  const grade = page.locator(".grade-mistake");
+  await expect(grade.locator(".grade-cost")).toContainText("Cost 5.7% of your bet");
+  await expect(grade.locator(".hold-option.is-best .hold-option-ev")).toHaveText(/^15\.\d+×$/);
+  await expect(grade.locator(".hold-option.is-mine .hold-option-ev")).toHaveText(/^15\.0+× −5\.7%$/);
+  await expect(grade.locator(".hold-option-why")).toContainText("is worth more by 5.7% of your bet");
+  await fits(page, [".hold-option-body", ".grade-cost"]);
+  await grade.getByRole("link", { name: "Open in analyzer" }).click();
+  const results = page.getByRole("region", { name: "Holds ranked" });
+  await expect(results.locator(".analyzer-mine")).toContainText("What you held costs 5.7% of your bet", { timeout: 60_000 });
+  await expect(results.locator(".hold-row").filter({ hasText: "yours" }).locator(".hold-behind")).toHaveText("−5.7%");
+  await expect(results.locator(".why-summary")).toContainText("is worth more by 5.7% of your bet");
+  await expect(results.locator(".why-table tfoot tr").last().locator("td").last()).toHaveText("+5.7%");
   await fits(page);
 });
 

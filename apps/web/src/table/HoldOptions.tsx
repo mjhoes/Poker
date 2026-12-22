@@ -134,7 +134,7 @@ export function HoldOptions({ session, grade, onHide }: { session: Session; grad
         <span className="hold-option-cards"><HeldCards hand={hand} mask={item.mask} />{isMine && <small>yours</small>}</span>
         <span className="hold-option-name">{heldName(item.label, item.mask, familyId, shortHoldName)}</span>
       </span>
-      <span className="hold-option-ev">{betShare(item.ev, coins, format)}{!isBest && <>{" "}<span className="hold-option-gap">{gap > EPSILON ? betShare(-gap, coins, format) : "same"}</span></>}</span>
+      <span className="hold-option-ev">{betShare(item.ev, coins, format)}{!isBest && <>{" "}<span className="hold-option-gap">{gap > EPSILON ? betShare(-gap, coins) : "same"}</span></>}</span>
     </>;
     const comparison = isOpen ? compareHolds(analysis, best.mask, item.mask) : null;
     const label = who(item.mask);

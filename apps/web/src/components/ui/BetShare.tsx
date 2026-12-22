@@ -14,7 +14,7 @@ export interface ShareFormat {
   /** Decimals; "fine" keeps two significant digits (at most four decimals), for costs spread over every hand. */ digits?: number | "fine";
   /** Adds "+" to a gain (a loss always has its "−"). */ signed?: boolean;
   /** "14.7% of your bet" rather than "14.7%"; "bets" for a cost over many hands: "3.9% of your bets". */ long?: boolean | "bets";
-  /** Always as bets ("0.7×"), for a figure listed or compared with one of 1,000% or more: see `oneUnit`. */ inBets?: boolean;
+  /** Always as bets ("0.7×"), for a value listed or compared with one of 1,000% or more: see `oneUnit`. */ inBets?: boolean;
 }
 
 /**
@@ -37,7 +37,11 @@ export function betShare(credits: number, coins: number, { digits = 1, signed = 
   return `${sign}${shown}%${ending}`;
 }
 
-/** One unit for figures shown together: all as bets when the largest is 1,000% or more, so "251.1%" never sits beside "−797.5×". */
+/**
+ * One unit for the values of holds shown together, and for the parts that make them up: all as bets when the largest is
+ * 1,000% or more. The gap between two holds doesn't take it: that is a cost, and reads as the verdict writes it
+ * (`betShare` alone), so 5.7% of the bet never reads "0.1×".
+ */
 export const oneUnit = (values: readonly number[], coins: number) => ({ inBets: betShare(Math.max(0, ...values), coins).endsWith("×") });
 /** The same, for the parts of two holds compared: bets there take two decimals, because most parts are small. */
 export const comparedUnit = (values: readonly number[], coins: number): ShareFormat => oneUnit(values, coins).inBets ? { inBets: true, digits: 2 } : {};
