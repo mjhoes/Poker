@@ -47,14 +47,14 @@ export const sessionService: SessionService = {
       if (current.status !== "active") throw new Error("Resume the session before changing it.");
       if (action.type === "highlightDealtWin") {
         // A machine setting: this session's copy of the machine, and the machine itself for its next sessions.
-        const next = sessionSchema.parse({ ...current, updatedAt: Date.now(), machineSnapshot: { ...current.machineSnapshot, highlightDealtWin: action.on } });
+        const next = sessionSchema.parse({ ...current, updatedAt: laterThan(current), machineSnapshot: { ...current.machineSnapshot, highlightDealtWin: action.on } });
         await db.records("sessions").put(next);
         const machine = await db.records("machines").get(current.machineId);
         if (machine && !machine.deletedAt) await db.records("machines").put({ ...machine, highlightDealtWin: action.on, updatedAt: Date.now() });
         return next;
       }
       if (action.type === "feedback") {
-        const next = sessionSchema.parse({ ...current, updatedAt: Date.now(), state: { ...current.state, feedbackMode: action.feedbackMode, warning: null } });
+        const next = sessionSchema.parse({ ...current, updatedAt: laterThan(current), state: { ...current.state, feedbackMode: action.feedbackMode, warning: null } });
         await db.records("sessions").put(next); return next;
       }
       if (action.type === "bet") {
@@ -70,8 +70,7 @@ export const sessionService: SessionService = {
         if (action.handId !== undefined && action.handId !== current.state.handId) throw new Error("This hand is no longer current.");
         const heldMask = action.type === "hold" ? action.heldMask : current.state.heldMask ^ action.cards;
         const next = sessionSchema.parse({
-          // Always later than the last save, even if the clock went back: the table uses it to see which taps it shows.
-          ...current, updatedAt: Math.max(Date.now(), current.updatedAt + 1),
+          ...current, updatedAt: laterThan(current),
           state: { ...current.state, heldMask, warning: heldMask === current.state.heldMask ? current.state.warning : null },
         });
         await db.records("sessions").put(next); return next;
@@ -82,6 +81,8 @@ export const sessionService: SessionService = {
     });
   },
 };
+/** A session's save time, always later than its last one even if the clock went back: the table compares them to see which hold taps are in. */
+const laterThan = (session: Session) => Math.max(Date.now(), session.updatedAt + 1);
 async function setActiveInTransaction(id: string | null) {
   const profile = await requireRecord("profile", "local");
   await db.records("profile").put({ ...profile, updatedAt: Date.now(), prefs: { ...profile.prefs, activeSessionId: id } });
@@ -101,7 +102,7 @@ async function changeStatus(id: string, status: Session["status"]) {
         state.decisionStartedAt = null;
       } else if (status === "active") state.decisionStartedAt = now;
     }
-    const next = sessionSchema.parse({ ...session, state, status, endedAt: status === "closed" ? now : null, updatedAt: now });
+    const next = sessionSchema.parse({ ...session, state, status, endedAt: status === "closed" ? now : null, updatedAt: laterThan(session) });
     await db.records("sessions").put(next);
     if (status === "closed") {
       const profile = await requireRecord("profile", "local");

@@ -57,7 +57,14 @@ describe("persistent play loop", () => {
     for (let index = 1; index < saved.length; index++) expect(saved[index].updatedAt).toBeGreaterThan(saved[index - 1].updatedAt);
     // Even after the clock went back, a tap is newer than the hand it changes.
     vi.spyOn(Date, "now").mockReturnValue(saved[4].updatedAt - 3_600_000);
-    expect((await tap(0b10000)).updatedAt).toBeGreaterThan(saved[4].updatedAt);
+    const late = await tap(0b10000);
+    expect(late.updatedAt).toBeGreaterThan(saved[4].updatedAt);
+    // So is every other change to the hand, or the table would go on showing its own taps and hide a warning.
+    const feedback = await sessionService.applyAction(session.id, { type: "feedback", feedbackMode: "warn_before_draw" });
+    const paused = await sessionService.pause(session.id), resumed = await sessionService.resume(session.id);
+    expect(feedback.updatedAt).toBeGreaterThan(late.updatedAt);
+    expect(paused.updatedAt).toBeGreaterThan(feedback.updatedAt);
+    expect(resumed.updatedAt).toBeGreaterThan(paused.updatedAt);
     vi.restoreAllMocks();
     // A weaker hold is warned about; a tap clears the warning, and tapping back doesn't bring it back.
     const warned = await play.submit(session.id, handId, false, 0b10111);
