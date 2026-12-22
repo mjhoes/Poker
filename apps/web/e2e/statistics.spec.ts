@@ -121,7 +121,7 @@ test("statistics audit real decisions, exclude corrections, filter and open pers
   await page.locator(".stats-weakness-chart-block").screenshot({ path: "../../generated-artifacts/screenshots/statistics-weakness.jpg" });
   await page.getByText(/^View daily data table/).click();
   await expect(page.locator(".stats-trend table tbody tr")).toHaveCount(3);
-  const lossHeader = page.getByRole("columnheader", { name: /Raw EV loss/ });
+  const lossHeader = page.getByRole("columnheader", { name: /Total cost/ });
   await expect(lossHeader).toHaveAttribute("aria-sort", "descending");
   await lossHeader.getByRole("button").click();
   await expect(lossHeader).toHaveAttribute("aria-sort", "ascending");
@@ -143,7 +143,7 @@ test("statistics audit real decisions, exclude corrections, filter and open pers
   await page.getByLabel("From (local)", { exact: true }).fill("");
   await expect(primary).toHaveText("4");
   await page.getByRole("combobox", { name: "Trend measure" }).selectOption("evLostPer1000");
-  await expect(page.getByRole("img", { name: /EV loss per 1,000 hands by local day/ })).toBeVisible();
+  await expect(page.getByRole("img", { name: /Cost of mistakes by local day/ })).toBeVisible();
   await page.getByRole("heading", { name: "Decision ledger", exact: true }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: "../../generated-artifacts/screenshots/statistics-desktop.jpg" });
   await page.locator(".stats-category").first().getByRole("button", { name: "Train this", exact: true }).click();

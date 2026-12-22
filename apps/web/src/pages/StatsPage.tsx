@@ -3,10 +3,10 @@ import { describeLabel, localDayBounds } from "@perfect-draw/engine";
 import { PAY_TABLE_LIBRARY } from "@perfect-draw/paytables";
 import { useAllPaytables } from "../paytables/catalog";
 import type { Machine, StatsQuery, StatsReportView } from "@perfect-draw/shared";
-import { dollarsFor } from "../components/ui";
+import { betShare, dollarsFor } from "../components/ui";
 import { denominationLabel } from "../machines/machine-info";
 import { TrendChart, WeaknessRankingChart } from "../components/StatisticsCharts";
-import { localCount } from "../components/UiHelpers";
+import { localCount, plural } from "../components/UiHelpers";
 import { pairNames } from "../table/hold-names";
 import { StatsContext } from "../components/StatsContext";
 import { CoachReportPanel } from "../components/CoachReportPanel";
@@ -20,12 +20,6 @@ const describe = (label: string, familyId: string) => {
   catch { return label; }
 };
 const percent = (value: number | null | undefined) => value == null || !Number.isFinite(value) ? "—" : `${value.toFixed(3)}%`;
-/** Credit amounts (per line at this bet), with dollars when the report covers a single known denomination. */
-const creditsFormatter = (denominationCents: number | null) => (value: number | null | undefined, digits = 3) => {
-  if (value == null || !Number.isFinite(value)) return "—";
-  const amount = value !== 0 && Math.abs(value) < 0.001 ? `${value.toExponential(2)} credits` : `${value.toFixed(digits)} credits`;
-  return denominationCents ? `${amount} (${dollarsFor(value, denominationCents)})` : amount;
-};
 const count = localCount;
 const dateEpoch = (value: string, end = false) => {
   if (!value) return undefined;
@@ -149,7 +143,14 @@ export function StatsPage({ machines, decisionCount, onTrainStarted, onGoMachine
   const showNoDecisions = !!report && report.n === 0;
   const dollarDenomination = denomination ? Number(denomination)
     : report && report.denominations.length === 1 && report.undenominatedArchived === 0 ? report.denominations[0] : null;
-  const coins = creditsFormatter(dollarDenomination);
+  /*
+   * Costs are shares of the bets they were made on; the report has them in credits (per line at this bet). Costs over
+   * all hands show the three decimals the returns have: the optimal return less this cost is the return on those hands.
+   */
+  const dollars = (credits: number, per = "") => dollarDenomination ? ` (${dollarsFor(credits, dollarDenomination)} per line${per})` : "";
+  const bet = report?.coins ?? coinValue;
+  const overall = (creditsPerHand: number) => betShare(creditsPerHand, bet, { digits: 3 });
+  const mistakeCost = (credits: number) => `${betShare(credits, bet)}${dollars(credits)}`;
   const denominationChoices = [...new Set([...(report?.denominations ?? []), ...(denomination ? [Number(denomination)] : [])])].sort((a, b) => a - b);
 
   return <div className="stats-page">
@@ -182,8 +183,8 @@ export function StatsPage({ machines, decisionCount, onTrainStarted, onGoMachine
         <label className="field"><span className="field-label">Through (local)</span><input type="date" value={until} onChange={event => setUntil(event.target.value)} /></label>
       </div>
       {report && !dollarDenomination && report.n > 0 && <p className="stats-dollar-note">{report.denominations.length > 1
-        ? "This report mixes denominations, so figures are shown in credits. Choose a denomination to see dollars."
-        : "Some archived history predates denomination tracking, so figures are shown in credits. Choose a denomination to see dollars for newer play."}</p>}
+        ? "This report mixes denominations, so costs are shown only as a percentage of the bet. Choose a denomination to see dollars."
+        : "Some archived history predates denomination tracking, so costs are shown only as a percentage of the bet. Choose a denomination to see dollars for newer play."}</p>}
       {report && denomination && report.undenominatedArchived > 0 && <p className="stats-dollar-note">{count(report.undenominatedArchived)} archived decisions have no recorded denomination and are left out of this view.</p>}
       <p className="stats-filter-foot">Reports never combine paytables or coin counts. Dates include complete local days ({Intl.DateTimeFormat().resolvedOptions().timeZone}), including DST. Archived daily buckets retain their saved local dates and timezone.</p>
     </section>
@@ -198,9 +199,9 @@ export function StatsPage({ machines, decisionCount, onTrainStarted, onGoMachine
       </div>}
 
       <section className="stats-overview" aria-label="Overall decision statistics">
-        <Metric emphasis label="Primary decisions" value={count(report.n)} note={`${count(report.errors)} mistakes · ${coins(report.evLostTotal)} EV lost, raw total`} />
+        <Metric emphasis label="Primary decisions" value={count(report.n)} note={`${plural(report.errors, "mistake")}${dollarDenomination ? ` · ${dollarsFor(report.evLostTotal, dollarDenomination)} per line in all` : ""}`} />
         <Metric label="Accuracy" value={report.accuracyPct === null ? "—" : percent(report.accuracyPct)} note={`Unweighted actual decisions · n_eff ${report.weightedN.toFixed(1)} for recency estimates`} />
-        <Metric label="EV lost / 1,000" value={report.evLostPer1000 === null ? "—" : coins(report.evLostPer1000)} note="Raw EV cost scaled by actual decisions" />
+        <Metric label="Cost of mistakes" value={report.evLostPer1000 === null ? "—" : overall(report.evLostPer1000 / 1000)} note={`Of all you bet: it comes straight off your return${report.evLostPer1000 !== null && dollarDenomination ? ` · ${dollarsFor(report.evLostPer1000, dollarDenomination)} per line per 1,000 hands` : ""}`} />
         <Metric label="Optimal return" value={percent(report.optimalReturnPct)} note="Engine reference · this exact paytable and coin count" />
       </section>
 
@@ -228,27 +229,27 @@ export function StatsPage({ machines, decisionCount, onTrainStarted, onGoMachine
       <section className="panel panel-pad stats-trend">
         <div className="panel-title stats-section-head"><div><p className="eyebrow">DAILY RECORD · UNWEIGHTED</p><h2>How decisions have moved</h2><p>Only days with recorded observations appear; no gaps are filled with invented values.</p></div>
           <label className="stats-chart-control">Measure<select value={trendMetric} onChange={event => setTrendMetric(event.target.value as TrendMetric)} aria-label="Trend measure">
-            <option value="accuracyPct">Accuracy</option><option value="evLostPer1000">EV loss / 1,000</option><option value="asDrilledReturnPct">As-drilled return</option>
+            <option value="accuracyPct">Accuracy</option><option value="evLostPer1000">Cost of mistakes</option><option value="asDrilledReturnPct">As-drilled return</option>
           </select></label>
         </div>
         {report.trend.length ? <>
           <TrendChart report={report} metric={trendMetric} />
-          <details className="stats-data-details"><summary>View daily data table ({report.trend.length} days)</summary><div className="table-scroll"><table className="stats-table"><caption>Daily unweighted engine report · {filterSummary}</caption><thead><tr><th scope="col">Local day</th><th scope="col">Decisions</th><th scope="col">Errors</th><th scope="col">Accuracy</th><th scope="col">EV lost / 1,000</th><th scope="col">As-drilled return</th></tr></thead><tbody>{report.trend.map(row => <tr key={row.at}><th scope="row">{fullDay(row.at)}</th><td>{count(row.n)}</td><td>{count(row.errors)}</td><td>{percent(row.accuracyPct)}</td><td>{coins(row.evLostPer1000)}</td><td>{percent(row.asDrilledReturnPct)}</td></tr>)}</tbody></table></div></details>
+          <details className="stats-data-details"><summary>View daily data table ({report.trend.length} days)</summary><div className="table-scroll"><table className="stats-table"><caption>Daily unweighted engine report · {filterSummary}</caption><thead><tr><th scope="col">Local day</th><th scope="col">Decisions</th><th scope="col">Errors</th><th scope="col">Accuracy</th><th scope="col">Cost of mistakes</th><th scope="col">As-drilled return</th></tr></thead><tbody>{report.trend.map(row => <tr key={row.at}><th scope="row">{fullDay(row.at)}</th><td>{count(row.n)}</td><td>{count(row.errors)}</td><td>{percent(row.accuracyPct)}</td><td>{overall(row.evLostPer1000 / 1000)}{dollars(row.evLostPer1000, " / 1,000 hands")}</td><td>{percent(row.asDrilledReturnPct)}</td></tr>)}</tbody></table></div></details>
         </> : <div className="stats-chart-empty">No daily trend points in this report scope yet.</div>}
       </section>
 
       <section className="panel panel-pad stats-weakness">
         <div className="panel-title stats-section-head"><div><p className="eyebrow">WHERE TO SPEND PRACTICE TIME</p><h2>Weakness by optimal category</h2><p>Sorted by the engine’s weakness score: estimated mistake cost per real hand, adjusted for recency-weighted confidence.</p></div><span className="stats-method-pill">ENGINE ORDER</span></div>
-        <WeaknessRankingChart categories={report.categories} familyId={report.familyId} />
+        <WeaknessRankingChart categories={report.categories} coins={report.coins} familyId={report.familyId} />
         <div className="stats-category-list">{report.categories.map((category, index) => {
           const unobserved = category.n === 0;
           return <article className={`stats-category ${unobserved ? "is-unseen" : ""}`} key={category.label}>
             <div className="stats-category-rank">{String(index + 1).padStart(2, "0")}</div>
-            <div className="stats-category-main"><h3>{describe(category.label, report.familyId)}</h3><p>{unobserved ? "No observations · mistake cost unknown" : `${count(category.n)} decisions · ${count(category.errors)} observed mistakes · ${coins(category.evLostTotal)} raw EV lost`}</p>
+            <div className="stats-category-main"><h3>{describe(category.label, report.familyId)}</h3><p>{unobserved ? "No observations · mistake cost unknown" : `${count(category.n)} decisions · ${plural(category.errors, "observed mistake")} · cost ${overall(category.evLostTotal / report.n)} of all you bet${dollars(category.evLostTotal)}`}</p>
               {unobserved ? <span className="stats-unknown-tag">UNSAMPLED · UNKNOWN COST</span> :
-                <div className="stats-category-facts"><span>Posterior error estimate <b>{(category.errorRate * 100).toFixed(1)}%</b></span><span>Avg. loss / mistake <b>{coins(category.avgEvLoss)}</b></span><span>Real-play frequency <b>{(category.frequency * 100).toFixed(2)}%</b></span><span>Confidence factor <b>{(category.confidence * 100).toFixed(1)}%</b></span></div>}
+                <div className="stats-category-facts"><span>Posterior error estimate <b>{(category.errorRate * 100).toFixed(1)}%</b></span><span>Avg. cost / mistake <b>{mistakeCost(category.avgEvLoss)}</b></span><span>Real-play frequency <b>{(category.frequency * 100).toFixed(2)}%</b></span><span>Confidence factor <b>{(category.confidence * 100).toFixed(1)}%</b></span></div>}
             </div>
-            <div className="stats-weakness-value"><span>Weakness / real hand</span><strong>{unobserved ? "Unknown" : coins(category.weakness)}</strong></div>
+            <div className="stats-weakness-value"><span>Weakness / real hand</span><strong>{unobserved ? "Unknown" : `${betShare(category.weakness, bet, { digits: "fine" })}${dollars(category.weakness * 1000, " / 1,000 hands")}`}</strong></div>
             <button className="btn secondary small stats-train-button" type="button" disabled={training || !selectedMachine} onClick={() => void train(category.label)}>{training && trainingLabel === category.label ? "Preparing…" : "Train this"}</button>
           </article>;
         })}</div>
@@ -256,17 +257,17 @@ export function StatsPage({ machines, decisionCount, onTrainStarted, onGoMachine
         {trainingError && <div className="error-banner" role="alert">{trainingError}<button className="text-button" type="button" onClick={() => setTrainingError("")}>Dismiss</button></div>}
       </section>
 
-      <StatsContext context={report.context} />
+      <StatsContext context={report.context} coins={report.coins} />
       {reportQuery && <CoachReportPanel report={report} query={reportQuery} payTable={selectedTable?.name ?? "this pay table"} scopeSummary={`${filterSummary}${since || until ? ` · ${since || "the start"} to ${until || "today"}` : ""}${denomination ? ` · ${denominationLabel(Number(denomination))} only` : ""}`} />}
 
       <section className="panel panel-pad stats-confusion">
-        <div className="panel-title"><div><p className="eyebrow">RECORDED HOLD PAIRS</p><h2>Confusion matrix</h2><p>Correct equivalent holds may have different labels and zero EV loss. A label mismatch alone is not an error.</p></div></div>
+        <div className="panel-title"><div><p className="eyebrow">RECORDED HOLD PAIRS</p><h2>Confusion matrix</h2><p>Total cost is each pair's part of the cost of mistakes above, as a percentage of all you bet. Correct equivalent holds may have different labels and cost nothing: a label mismatch alone is not an error.</p></div></div>
         <label><input type="checkbox" checked={showEquivalent} onChange={event => setShowEquivalent(event.target.checked)} /> Show zero-loss / equivalent holds</label>
         {confusionRows.length ? <div className="table-scroll"><table className="stats-table confusion-table">
           <caption>Best-label and chosen-label pairs · {filterSummary}</caption>
           <thead><tr>
             {([
-              ["bestLabel", "Engine-optimal category"], ["chosenLabel", "Chosen hold"], ["n", "Decisions"], ["errors", "Errors"], ["evLostTotal", "Raw EV loss"], ["errorRate", "Posterior error"], ["avgEvLoss", "Avg. loss / mistake"],
+              ["bestLabel", "Engine-optimal category"], ["chosenLabel", "Chosen hold"], ["n", "Decisions"], ["errors", "Errors"], ["evLostTotal", "Total cost"], ["errorRate", "Posterior error"], ["avgEvLoss", "Avg. cost / mistake"],
             ] as [ConfusionKey, string][]).map(([key, title]) => <th scope="col" key={key} aria-sort={sortKey === key ? sortDirection : "none"}>
               <button type="button" onClick={() => sortBy(key)}>{title}{sortKey === key && <span aria-hidden="true"> {sortDirection === "ascending" ? "↑" : "↓"}</span>}</button>
             </th>)}
@@ -277,7 +278,7 @@ export function StatsPage({ machines, decisionCount, onTrainStarted, onGoMachine
             const names = row.errors ? pairNames(row, report.familyId) : { best: describe(row.bestLabel, report.familyId), chosen: plain };
             const onlyWhenWrong = row.n > row.errors && (row.bestLabel === row.chosenLabel || names.chosen !== plain);
             return <tr key={`${row.bestLabel}\u0000${row.chosenLabel}`}>
-            <th scope="row">{names.best}</th><td>{names.chosen}{row.errors === 0 ? <small> · Equivalent hold / zero loss</small> : onlyWhenWrong && <small> · when wrong</small>}</td><td>{count(row.n)}</td><td>{count(row.errors)}</td><td>{coins(row.evLostTotal)}</td><td>{(row.errorRate * 100).toFixed(1)}%</td><td>{coins(row.avgEvLoss)}</td>
+            <th scope="row">{names.best}</th><td>{names.chosen}{row.errors === 0 ? <small> · Equivalent hold / zero loss</small> : onlyWhenWrong && <small> · when wrong</small>}</td><td>{count(row.n)}</td><td>{count(row.errors)}</td><td>{overall(row.evLostTotal / report.n)}{dollars(row.evLostTotal)}</td><td>{(row.errorRate * 100).toFixed(1)}%</td><td>{mistakeCost(row.avgEvLoss)}</td>
           </tr>; })}</tbody>
         </table></div> : <div className="stats-chart-empty">No mistake pairs in this scope. Enable the toggle to include zero-loss equivalent holds.</div>}
       </section>
@@ -285,8 +286,8 @@ export function StatsPage({ machines, decisionCount, onTrainStarted, onGoMachine
       <details className="panel panel-pad stats-methodology">
         <summary>How to read these estimates</summary>
         <div className="stats-method-content">
-          <p>Overall accuracy, decision count, errors, and total EV loss are unweighted primary decisions. Corrections are excluded and listed above. EV loss is engine-derived; this page only formats and sorts the supplied report.</p>
-          <p>Recency-weighted measures use a {report.halfLifeDays}-day half-life. Category posterior error uses Beta(1,1); the confidence factor is effective sample size divided by effective sample size plus {report.confidencePrior}. Weakness is posterior error probability × average mistake loss × real-play category frequency × confidence factor.</p>
+          <p>Overall accuracy, decision count, errors, and the cost of mistakes are unweighted primary decisions. Corrections are excluded and listed above. Costs are the engine's, divided by what was bet: 1% is one cent of every dollar. Dollars are for one line: a multi-line hand is one decision, and archived history doesn't keep how many lines were played. The optimal return less the cost of mistakes is what those decisions would return.</p>
+          <p>Recency-weighted measures use a {report.halfLifeDays}-day half-life. Category posterior error uses Beta(1,1); the confidence factor is effective sample size divided by effective sample size plus {report.confidencePrior}. Weakness is posterior error probability × average mistake cost × real-play category frequency × confidence factor.</p>
           <p>As-drilled return uses recency-weighted sampled cost normalized to one line. Real-play weighting uses canonical optimal-category frequencies with suit multiplicities. A covered-return ceiling is optimistic and incomplete, not a full-game forecast or statistical confidence bound. Costs for unseen categories remain unknown.</p>
           <p>Once observed categories cover at least {(report.estimateMinCoverage * 100).toFixed(0)}% of real-play frequency, the separately labeled ESTIMATE fills the remaining frequency with pooled recency-weighted loss per observed decision. Its filled share is shown beside the number. The complete-coverage field and covered-return ceiling keep their original meanings.</p>
         </div>

@@ -1,3 +1,4 @@
+import { betShare } from "./ui";
 import type { ContextFinding, ContextReport } from "@perfect-draw/shared";
 
 /*
@@ -14,7 +15,8 @@ export function findingText(finding: ContextFinding) {
   return `${situation}: ${per100(Math.abs(finding.excessPer100))} ${finding.worse ? "more" : "fewer"} mistakes per 100 hands than these hands explain (±${per100(finding.ciPer100)}, ${finding.n.toLocaleString()} hands).`;
 }
 
-export function StatsContext({ context }: { context: ContextReport }) {
+export function StatsContext({ context, coins }: { context: ContextReport; /** The bet, per line: costs are a share of it. */ coins: number }) {
+  const share = (lossPer100: number) => betShare(lossPer100 / 100, coins, { digits: 3 });
   const enough = context.n >= context.minHands;
   return <section className="panel panel-pad stats-context" aria-labelledby="context-title">
     <div className="panel-title stats-section-head"><div><p className="eyebrow">CONTEXT</p><h2 id="context-title">When your mistakes happen</h2>
@@ -31,19 +33,19 @@ export function StatsContext({ context }: { context: ContextReport }) {
         {context.factors.map(factor => <div key={factor.id} className="context-factor">
           <h3>{factor.title}</h3><p className="muted">{factor.note}</p>
           <table className="context-table" aria-label={factor.title}>
-            <thead><tr><th scope="col">Situation</th><th scope="col">Hands</th><th scope="col">Mistakes / 100</th><th scope="col">Expected / 100</th><th scope="col">Difference</th><th scope="col">EV lost / 100</th></tr></thead>
+            <thead><tr><th scope="col">Situation</th><th scope="col">Hands</th><th scope="col">Mistakes / 100</th><th scope="col">Expected / 100</th><th scope="col">Difference</th><th scope="col">Cost of mistakes</th></tr></thead>
             <tbody>{factor.buckets.map(bucket => <tr key={bucket.id} className={bucket.counts ? bucket.excessPer100 > 0 ? "is-worse" : "is-better" : ""}>
               <th scope="row">{bucket.label}</th>
               <td>{bucket.n.toLocaleString()}</td>
               <td>{bucket.n ? per100(bucket.ratePct) : "—"}</td>
               <td>{bucket.n ? per100(bucket.expectedRatePct) : "—"}</td>
               <td>{bucket.n ? <>{signed(bucket.excessPer100)} <span className="muted">±{per100(bucket.ciPer100)}</span>{bucket.counts && <b> · clear</b>}</> : "—"}</td>
-              <td>{bucket.n ? <>{bucket.lossPer100.toFixed(2)} <span className="muted">(usual {bucket.expectedLossPer100.toFixed(2)})</span></> : "—"}</td>
+              <td>{bucket.n ? <>{share(bucket.lossPer100)} <span className="muted">(usual {share(bucket.expectedLossPer100)})</span></> : "—"}</td>
             </tr>)}</tbody>
           </table>
         </div>)}
       </details>
     </>}
-    <p className="context-note muted">Each situation is checked on its own, so two that tend to happen together (say, quick decisions that also follow right answers) can both show. From your first answers in the last 90 days: older days are kept only as daily totals, without each hand's context. EV in credits.</p>
+    <p className="context-note muted">Each situation is checked on its own, so two that tend to happen together (say, quick decisions that also follow right answers) can both show. From your first answers in the last 90 days: older days are kept only as daily totals, without each hand's context. Costs are a percentage of what was bet.</p>
   </section>;
 }

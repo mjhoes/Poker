@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Session } from "@perfect-draw/shared";
 import { creditLabel, grouped, money } from "../components/UiHelpers";
-import { dollarsFor } from "../components/ui";
+import { useSessionCost } from "./SessionCost";
 
 const prefersReducedMotion = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
@@ -24,9 +24,9 @@ export function useCountUp(target: number, duration = 450) {
   return value;
 }
 
-function Meter({ label, value, dollars, tone }: { label: string; value: string; dollars?: string; tone?: "win" | "no-win" }) {
+function Meter({ label, more, value, dollars, tone }: { label: string; /** The rest of the name, for screen readers: there is no room for it. */ more?: string; value: string; dollars?: string; tone?: "win" | "no-win" }) {
   return <div className={`meter ${tone ? `is-${tone}` : ""}`}>
-    <span className="meter-label">{label}</span>
+    <span className="meter-label">{label}{more && <span className="visually-hidden"> {more}</span>}</span>
     <span className="meter-value">{value}</span>
     {dollars && <span className="meter-dollars">{dollars}</span>}
   </div>;
@@ -37,12 +37,13 @@ export function CreditMeter({ session, betCoins }: { session: Session; betCoins:
   const { state, machineSnapshot: config, summary } = session;
   const win = state.phase === "complete" && state.outcome ? state.outcome.totalPayoutCoins : 0;
   const shownWin = useCountUp(win);
+  const cost = useSessionCost(session);
   if (session.mode === "drill") {
     const optimal = summary.hands - summary.errors;
     return <div className="credit-meter" aria-label="Drill progress">
       <Meter label="Hands" value={summary.hands.toLocaleString()} />
       <Meter label="Optimal" value={summary.hands ? `${Math.round((optimal / summary.hands) * 100)}%` : "—"} dollars={summary.hands ? `${optimal} of ${summary.hands}` : undefined} />
-      <Meter label="EV lost" value={summary.evLost.toFixed(2)} dollars={dollarsFor(summary.evLost, config.denominationCents)} />
+      <Meter label="Cost" more="of mistakes" value={cost.share ?? cost.dollars} dollars={cost.share ? cost.dollars : undefined} />
     </div>;
   }
   const bet = betCoins * config.lines;

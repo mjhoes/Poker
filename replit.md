@@ -125,7 +125,7 @@ hold masks must be remapped to the user's original card order before use.
   Extra round/attempt metadata identifies corrections. Decision queries default
   to primary attempts; explicitly request corrections when reviewing them.
 - Feedback modes are warn-before-draw, show-after-draw and silent-until-report.
-  Closed reports show hands, coin-in, net, errors/rate, EV loss, largest hit and
+  Closed reports show hands, coin-in, net, errors/rate, the cost of mistakes, largest hit and
   the top three mistakes. Cards and controls support 1–5 and Space/Enter without
   stealing form input, Ctrl+1–9 session switching, or Space/Enter from a focused
   section heading ("Table details"), which they open or close (except under a hold
@@ -137,12 +137,13 @@ hold masks must be remapped to the user's original card order before use.
 ## Statistics and mistake intelligence (Prompt 7)
 
 - The Statistics screen filters by exact paytable, coin count, local date range
-  and play mode. It shows accuracy, EV loss per 1,000 primary decisions, return
+  and play mode. It shows accuracy, the cost of mistakes as a share of what was bet, return
   estimates, daily trends, sortable confusion pairs and category weaknesses.
 - All statistical/EV calculations are pure engine functions. Estimates use a
   14-day half-life, Beta(1,1) posterior error and confidence factor
   `n_eff / (n_eff + 20)`. Counts/accuracy/raw EV totals and daily trends remain
-  unweighted. EV units are configured-bet coins per line, not wallet profit.
+  unweighted. The engine's EV units are configured-bet coins per line, not wallet
+  profit; the page divides them by the bet ("Costs and hold values" below).
 - Corrections remain reviewable but never inflate primary decision counts.
   Canonical optimal categories partition real-play frequencies with suit
   multiplicities; the original logged categories are not rewritten.
@@ -232,10 +233,19 @@ Phase 2 (done):
   (`globPatterns` includes `woff2`). Inter for UI and numbers (tabular figures are on by
   default); Bricolage Grotesque for page titles, machine names, empty states and dialogs.
 - UI primitives are in `src/components/ui/`: `Button` (variants, icon, loading),
-  `IconButton`, `Segmented`, `SwatchPicker`, `Disclosure`, `Badge`, `Tooltip`, `CoinAmount`.
+  `IconButton`, `Segmented`, `SwatchPicker`, `Disclosure`, `Badge`, `Tooltip`, `CoinAmount`,
+  `BetShare`.
   Icons are inline SVG in `src/components/Icons.tsx`. Prefer these over raw markup.
-- Every credit amount shows its dollar value: use `<CoinAmount amount denominationCents />`
-  or `formatCoins()`. Session amounts are called "credits"; sub-cent values read "<$0.01".
+- **Machine amounts** (pay table, bets, wins, credits, wallets) are in credits, each with its dollar value: use
+  `<CoinAmount amount denominationCents />` or `formatCoins()`. Sub-cent values read "<$0.01".
+- **Costs and hold values** are a percentage of the bet, dollars beside when one denomination is known: "Cost 14.7% of
+  your bet ($0.73)". Use `<BetShare credits coins denominationCents lines />` or `betShare()`, with the coins per line of
+  that hand (`state.handCoins`, the decision's or report's `coins`), never the machine's default. From 1,000% it reads
+  "19.4 × your bet"; a real cost never reads 0% ("<0.1%"). Holds listed or
+  compared keep one unit for their values and parts (`rankedShares`, `comparedUnit`); the gap between two holds never takes
+  it, and reads as the verdict does (plain `betShare`). Saved records and the engine keep credits. A session's share
+  is of what was bet on its graded hands (`table/SessionCost.tsx`), or dollars alone when that isn't known. See
+  `docs/22-BETTER-TEACHING.md`.
 - `App.tsx` only composes the app. Dialogs (`src/dialogs/`) own their form and inline error
   state; actions go through `useActionRunner().run(action, { success, onError })`, which
   shares one busy flag. Other logic lives in `src/hooks/` (`useSessionActions`, `useBackup`,
@@ -267,10 +277,10 @@ Phase 3 (done) — the session table:
   it on the session's copy and on the machine (session action `highlightDealtWin`).
 - **A closed session is a report, not the last hand** (`table/SessionReport.tsx`). Once closed, the report takes
   the table's place (no pay table, last hand, feedback or credit meter) and the "This session" side panel hides,
-  since the report carries its figures. It leads with one line: hands · misses (error rate) · EV lost · net (Free
+  since the report carries its figures. It leads with one line: hands · misses (error rate) · cost of mistakes · net (Free
   Play). A training plan's or focused drill's note sits inside the report; Free Play adds coin-in and biggest hit.
-  "Hands you missed" lists the session's first answers that lost EV, costliest first (cost = EV lost on every
-  line, matching the session's EV lost), each with your hold and the best hold as cards and an analyzer link: the
+  "Hands you missed" lists the session's first answers that cost something, costliest first (dollars = the cost on
+  every line, matching the session's), each with your hold and the best hold as cards and an analyzer link: the
   5 costliest, then "Show all". Corrections after a warning aren't extra misses. Misses older than the 90-day
   raw-decision retention aren't listed (the figures still count them). "Most repeated mistakes" shows only
   mistakes made more than once. "What's next": a focused Rapid Drill on the best hold whose misses cost the most in
@@ -341,8 +351,9 @@ Phase 5 (done) — custom pay tables:
 Phase 6 (done) — statistics in dollars, deck colors, charts, icons:
 - Statistics accept an optional `denominationCents` filter. Reports also return `denominations`
   (in scope) and `undenominatedArchived` (archived decisions with no recorded denomination).
-  The page shows dollars beside credit figures when the scope has one known denomination,
-  and otherwise explains why figures stay in credits.
+  The page shows dollars beside costs when the scope has one known denomination, always labelled "per line"
+  (archived decisions don't record their lines, so an all-lines total can't be exact),
+  and otherwise explains why there is only a percentage of the bet.
 - Daily aggregates now record `denominationCents` (also appended to `bucketKey`). Buckets archived
   earlier have neither; they stay valid, count in totals, and are excluded from a denomination view.
   No Dexie version bump was needed (no new index).
@@ -408,7 +419,7 @@ R3 — why one hold beats another:
   an address or a recent hand. The analysis effect is keyed on `analysisKey` and the address effect depends on
   `complete`, so both follow validity changes even when the first five cards stay the same.
 - Changing what was held (`changeHeld`) clears a hold picked from the list, so the Why? panel compares the new hold.
-- Ranked holds: `rankHolds()` (ties = "best", close call when the runner-up is within 0.01 credits per coin bet).
+- Ranked holds: `rankHolds()` (ties = "best", close call when the runner-up is within 1% of the bet).
   Selecting a hold opens the shared `HoldComparisonPanel` (the session drawer uses the same panel via `HoldComparison`).
   An analysis is shown only for exactly the current cards, table and bet (`computed.key`), never a stale one.
 - Strategy chart: worker `strategyCitation(cards, paytableId, tier)` uses the engine's `strategyChoice()` (which line of
@@ -458,8 +469,12 @@ R3 — why one hold beats another:
   - `costFor(returned, …, requested)`: dated IDs match their base model; an unknown returned model is priced as the
     requested one, never $0.
   - `checkNumbers` also checks number words ("ninety-nine percent"; counts 0–5 allowed as words unless a percentage)
-    and rejects ratio claims ("twice", "half", "three times as"). Facts give pays as `paysAtThisBet`.
-  - Saved explanations are keyed by the model that actually answered (`v1|provider|model|comparison`).
+    and rejects ratio claims ("twice", "half", "three times as"). Facts give pays as `paysCreditsAtThisBet`; worth, value and
+    difference are percentages of the bet, and `checkUnits` refuses a figure in another unit (credits, coins, money, "× your
+    bet", or a count as a percentage). `figureProblem` is both checks; Explain and the coach share it.
+  - Saved explanations are keyed by the model that actually answered and by the chart whose line was given, or "none"
+    (`v2|provider|model|comparison|chart`).
+    Version 1 texts were written in credits; the key no longer finds them.
   - `ExplainPanel` tags lookups and replies with the comparison+model they were for and shows them only while that is
     still on screen.
 
@@ -575,7 +590,8 @@ R3 — why one hold beats another:
   99.9 (default) / 99.95% EV kept; feedback quiet (`silent_report`, default), after each draw, or before the draw. The
   bar and feedback start from your last pace session.
 - Arithmetic in `cruise/pace.ts`: a hand's pace = time since the previous hand in the session (gaps over 60 s aren't a
-  pace); EV kept = Σ chosen EV ÷ Σ best EV; mistakes' cost = mean EV lost per coin bet, as % of return, and × $/point.
+  pace); EV kept = Σ chosen EV ÷ Σ best EV; mistakes' cost = EV lost ÷ money bet (coins × lines ×
+  denomination, so it agrees with the session's cost of mistakes), as % of your bets, and × $/point.
   `paceBands` groups Free Play hands into under 500 / 500–700 / 700–900 / 900–1,100 / 1,100+ hands/hr;
   `bestPace` = the fastest band with ≥ 50 hands that keeps the bar. Archived decisions have no timing, so the bands
   cover the raw-decision window.
@@ -591,7 +607,7 @@ R3 — why one hold beats another:
 ## Adaptive training, round A (docs/15-ADAPTIVE-TRAINING-PLAN.md)
 
 - Route `#/train` (`pages/TrainPage.tsx`): machine picker (its game and pay table), "Review or Weakness Trainer?",
-  Today's review, Weakness Trainer, Close Calls (slider 0.01–0.50 credits per coin, default 0.10), and your cards.
+  Today's review, Weakness Trainer, Close Calls (slider 1–50% of the bet, default 10%; saved as credits per coin, 0.01–0.50), and your cards.
   Round B adds the Strategy Ladder and Pay Table Switcher (see below). **Today's review and the Weakness Trainer were
   reworked later: see "Today's review and the Weakness Trainer" below; the review and mix notes here are the
   original design.**
@@ -781,7 +797,8 @@ R3 — why one hold beats another:
   - **Coverage:** decisions not yet archived (90 days).
 - **AI coach report.** `ai/coach.ts` and `components/CoachReportPanel.tsx`.
   - **Facts:** `coachFacts`, from the report only.
-  - **Reply:** `{ headline, wins, focus, plan }`. Every number is checked (`coachProblem`), with one retry.
+  - **Reply:** `{ headline, wins, focus, plan }`. Every number and its unit is checked (`coachProblem`), with one retry. Costs are
+    percentages of the bet; saved reports from prompt version 1 are in credits and say so (`inCredits`).
   - **Saved** in `coachReports` (Dexie v7), with its scope and facts, and listed per pay table and bet.
   - **Backups:** included. `backup.ts` `ADDED_LATER` lets backups made before the table existed restore with none.
 - **Tests:** `packages/engine/tests/context.test.ts` (difficulty adjustment, intervals, placement), `tests/coach.test.ts`

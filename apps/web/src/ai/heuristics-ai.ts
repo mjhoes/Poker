@@ -42,7 +42,7 @@ export function polishFacts(card: HeuristicCard, context: { familyId: string; ga
     game: context.game, payTable: context.payTable, coinsBet: card.coins,
     rule: words.rule, exceptions: words.exceptions,
     holds: { preferred: gradeLabel(card.targetLabelPair[0], context.familyId), other: gradeLabel(card.targetLabelPair[1], context.familyId) },
-    costIfFollowedPctOfReturn: round(card.costPct, 3), costWithoutExceptionsPctOfReturn: round(card.costWithoutExceptionsPct, 3),
+    costIfFollowedPctOfBets: round(card.costPct, 3), costWithoutExceptionsPctOfBets: round(card.costWithoutExceptionsPct, 3),
     rightPctOfTheDealsItDecides: round(card.rightFreq * 100, 1), dealsItDecidesPer1000: round(card.appliesFreq * 1000, 1),
     examples: card.examples.slice(0, 4).map(example => ({ cards: example.hand.map(shortCard).join(" "), hold: held(example.hand, example.mask), from: example.exception ? "an exception" : "the rule" })),
     mnemonicStyle: STYLE_GUIDE[context.style],

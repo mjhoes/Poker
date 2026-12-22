@@ -1,10 +1,13 @@
 import type { Session } from "@perfect-draw/shared";
-import { Badge } from "../components/ui";
+import { Badge, betShare } from "../components/ui";
 import { money } from "../components/UiHelpers";
 import { mistakeCostPerPointCents } from "./pace";
 import { useProgram, useSessionPace } from "./useCruise";
 
 const number = (value: number, digits = 0) => value.toLocaleString(undefined, { maximumFractionDigits: digits, minimumFractionDigits: digits });
+
+/** What mistakes cost, "0.25% of your bets": two decimals, because speed moves it by hundredths. */
+export const mistakeShare = (errorCostPct: number) => betShare(errorCostPct, 100, { digits: 2, long: "bets" });
 
 /**
  * Casino-Pace Mode's meter in the session room: hands per hour over the last 20 hands against the target, and the
@@ -35,7 +38,7 @@ export function PaceMeter({ session }: { session: Session }) {
     {quiet ? <p className="status-note">Accuracy shows when you close the session (quiet feedback, like a real machine).</p>
       : kept !== null && <>
         <div className="metric-row"><span>EV kept</span><strong className={held ? "positive" : "negative"}>{number(kept, 2)}% · {held ? "bar held" : "below your bar"}</strong></div>
-        {pace?.errorCostPct != null && <div className="metric-row"><span>Mistakes cost</span><strong>{number(pace.errorCostPct, 2)}% of return{program ? ` · ${money(mistakeCostPerPointCents(program.dollarsPerPoint, pace.errorCostPct))} a point` : ""}</strong></div>}
+        {pace?.errorCostPct != null && <div className="metric-row"><span>Mistakes cost</span><strong>{mistakeShare(pace.errorCostPct)}{program ? ` · ${money(mistakeCostPerPointCents(program.dollarsPerPoint, pace.errorCostPct))} a point` : ""}</strong></div>}
       </>}
   </section>;
 }

@@ -22,12 +22,27 @@ describe("a session's pace", () => {
     expect(pace.evKeptPct).toBe(100);
     expect(sessionPace(hands("b", 4, 5000)).handsPerHour).toBeNull(); // too few to say
   });
-  it("measures accuracy as EV kept and mistakes as a share of return, leaving corrections out", () => {
+  it("measures accuracy as EV kept and mistakes as a share of the bets, leaving corrections out", () => {
     const rows = hands("a", 10, 5000, 0, 5); // 2 mistakes of 0.5 from 50 of EV
     rows.push({ ...rows[4], isCorrection: true, chosenEv: 0, evLoss: 5 });
     const pace = sessionPace(rows);
     expect(pace.evKeptPct).toBeCloseTo(98, 9);
-    expect(pace.errorCostPct).toBeCloseTo(2 * 0.5 / 5 * 100 / 10, 9); // 2% of return
+    expect(pace.errorCostPct).toBeCloseTo(2 * 0.5 / 5 * 100 / 10, 9); // 2% of the bets
+  });
+});
+
+describe("what mistakes cost is a share of the money bet", () => {
+  const hand = (more: Partial<PaceDecision>, index: number): PaceDecision => ({ sessionId: "a", createdAt: index * 5000, isCorrection: false, bestEv: 4.068, chosenEv: 4.068, evLoss: 0, coins: 5, lines: 1, denominationCents: 100, ...more });
+  const miss = { chosenEv: 3.335, evLoss: 0.7327 };
+  it("weights each hand by its bet: a 5-coin miss and a right 1-coin hand cost 12.2%, as the session says, not 7.33%", () => {
+    const rows = [hand(miss, 0), hand({ coins: 1, bestEv: 0.81, chosenEv: 0.81 }, 1)];
+    expect(sessionPace(rows).errorCostPct).toBeCloseTo(0.7327 / 6 * 100, 9);
+    expect(paceBands([hand({ coins: 1 }, 0), hand(miss, 1), hand({ coins: 1 }, 2)])[2].errorCostPct).toBeCloseTo(0.7327 / 6 * 100, 9);
+  });
+  it("counts lines and denominations, so dollars a point are right over different machines", () => {
+    // $50 bet with a $7.327 miss, then a right $1.25 hand.
+    const rows = [hand({ ...miss, lines: 10 }, 0), hand({ denominationCents: 25 }, 1)];
+    expect(sessionPace(rows).errorCostPct).toBeCloseTo(7.327 / 51.25 * 100, 9);
   });
 });
 
@@ -46,7 +61,7 @@ describe("the trade-off between speed and mistakes", () => {
     expect(bands[1].evKeptPct).toBe(100);
     expect(bands[2].evKeptPct).toBeCloseTo(100 - 2 * 0.5 / 1000 * 100, 9); // 99.9
     expect(bands[4].evKeptPct).toBeCloseTo(99.5, 9); // 5 mistakes of 0.5 from 500 of EV
-    expect(bands[4].errorCostPct).toBeCloseTo(5 * 0.5 / 5 * 100 / 100, 9); // 0.5% of return
+    expect(bands[4].errorCostPct).toBeCloseTo(5 * 0.5 / 5 * 100 / 100, 9); // 0.5% of the bets
   });
   it("picks the fastest band that keeps the bar", () => {
     expect(bestPace(bands, 99.9)?.from).toBe(700);
@@ -56,7 +71,7 @@ describe("the trade-off between speed and mistakes", () => {
     expect(bestPace(bands, 99.5, 201)).toBeNull();
   });
   it("prices mistakes per point, and works out the pace a trip needs", () => {
-    expect(mistakeCostPerPointCents(15, 0.25)).toBeCloseTo(3.75, 9); // 0.25% of return → $0.0375 a point
+    expect(mistakeCostPerPointCents(15, 0.25)).toBeCloseTo(3.75, 9); // 0.25% of your bets → $0.0375 a point
     expect(neededPace(2500, 15, 125, 40)).toBe(750);
     expect(neededPace(0, 15, 125, 40)).toBeNull();
     expect(neededPace(100, 15, 125, 0)).toBeNull();

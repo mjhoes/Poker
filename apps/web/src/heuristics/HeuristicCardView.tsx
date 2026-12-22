@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { AiProvider, AiTier } from "@perfect-draw/shared";
-import { Badge, Button } from "../components/ui";
+import { Badge, Button, betShare } from "../components/ui";
 import { familyName } from "../components/UiHelpers";
 import { errorMessage } from "../hooks/useActionRunner";
 import { formatCost, modelFor, modelInfo } from "../ai/models";
@@ -19,14 +19,14 @@ export const percent = (value: number) => value > 0 && value < 0.001 ? "under 0.
 const heldText = (hand: readonly number[], mask: number) => maskIndexes(mask).map(index => shortCard(hand[index])).join(" ") || "nothing (draw five)";
 
 /** One deal: the five cards with the card's hold raised, and what the best play is when the card is wrong. */
-export function ExampleHand({ example }: { example: Example }) {
+export function ExampleHand({ example, coins }: { example: Example; coins: number }) {
   const text = `${example.hand.map(shortCard).join(" ")}: hold ${heldText(example.hand, example.mask)}`;
   return <div className={`heuristic-example ${example.evLoss > 0 ? "is-wrong" : ""}`}>
     <span className="hold-cards" role="img" aria-label={text}>{example.hand.map((card, index) =>
       <span key={`${card}-${index}`} className={`mini-card ${(example.mask & (1 << index)) ? "is-held" : "is-dropped"}`}><CardFace card={card} variant="compact" /></span>)}</span>
     <span className="heuristic-example-text">
       <strong>{example.exception ? "Exception" : "Rule"}: hold {heldText(example.hand, example.mask)}</strong>
-      {example.evLoss > 0 && <span>Best: {heldText(example.hand, example.bestMask)} · gives up {example.evLoss.toFixed(3)} credits</span>}
+      {example.evLoss > 0 && <span>Best: {heldText(example.hand, example.bestMask)} · gives up {betShare(example.evLoss, coins, { long: true })}</span>}
     </span>
   </div>;
 }
@@ -34,7 +34,7 @@ export function ExampleHand({ example }: { example: Example }) {
 /** The engine's figures for a card or a Rule Lab rule. */
 export function CostLine({ costPct, costWithoutExceptionsPct, appliesFreq, rightFreq, hasExceptions }: { costPct: number; costWithoutExceptionsPct: number; appliesFreq: number; rightFreq: number; hasExceptions: boolean }) {
   return <p className="heuristic-cost">
-    <span><strong>{percent(costPct)}</strong> of return if you follow it{hasExceptions ? <> ({percent(costWithoutExceptionsPct)} without the exceptions)</> : null}</span>
+    <span>Costs <strong>{percent(costPct)}</strong> of your bets if you follow it{hasExceptions ? <> ({percent(costWithoutExceptionsPct)} without the exceptions)</> : null}</span>
     <span>Decides {(appliesFreq * 1000).toFixed(1)} of every 1,000 deals · right on {(rightFreq * 100).toFixed(1)}% of them</span>
   </p>;
 }
@@ -66,9 +66,9 @@ export function HeuristicCardView({ card, mastery, busy, ai, onOpenInLab, run }:
     {card.aiModel && <p className="heuristic-exact" aria-label="The engine's rule"><span className="field-label">The engine's rule</span> {exact.join(" ")}</p>}
     {mastery === "hidden" && <p className="status-note">Mastery shows after your quiet session closes.</p>}
     <CostLine costPct={card.costPct} costWithoutExceptionsPct={card.costWithoutExceptionsPct} appliesFreq={card.appliesFreq} rightFreq={card.rightFreq} hasExceptions={card.exceptions.length > 0} />
-    {card.examples.length > 0 && <div className="heuristic-examples" aria-label="Examples"><p className="field-label">Examples</p>{card.examples.map((example, index) => <ExampleHand key={index} example={example} />)}</div>}
+    {card.examples.length > 0 && <div className="heuristic-examples" aria-label="Examples"><p className="field-label">Examples</p>{card.examples.map((example, index) => <ExampleHand key={index} example={example} coins={card.coins} />)}</div>}
     {card.counterexamples.length > 0 && <details className="heuristic-wrong"><summary>Where it's wrong ({card.counterexamples.length} costliest)</summary>
-      {card.counterexamples.map((example, index) => <ExampleHand key={index} example={example} />)}</details>}
+      {card.counterexamples.map((example, index) => <ExampleHand key={index} example={example} coins={card.coins} />)}</details>}
     <div className="train-actions">
       {ai.provider ? <Button variant="secondary" size="sm" loading={polishing} loadingLabel={`Writing with ${modelFor(ai.provider, ai.tier).name}…`} disabled={busy || archived} onClick={() => void polish()}>
         {card.aiModel ? "Polish again" : "Polish with AI"} · about {formatCost(heuristicsAi.estimatePolish(facts, ai.provider, ai.tier))}</Button>

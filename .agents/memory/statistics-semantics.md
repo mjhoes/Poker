@@ -76,5 +76,8 @@ Keep paytables and coin counts separate when estimating error cost and return.
 five-coin result is not a valid short-coin baseline.
 
 **How to apply:** Use each saved configuration's actual value vector and bet for
-analysis. Per-line bet-normalized error metrics are not wallet profit. Continue
+analysis. The engine and saved records give costs in credits per line at that bet;
+screens show them as a share of the bet (credits / coins), so the optimal return
+less the cost of mistakes is the return on those hands. Never store the share.
+Per-line bet-normalized error metrics are not wallet profit. Continue
 to exclude assisted corrections as described in practice-integrity.md.

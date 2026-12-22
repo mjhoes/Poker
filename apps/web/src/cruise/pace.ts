@@ -4,11 +4,12 @@ import { HOUR_MS, PRACTICE_IDLE_MS } from "./economics";
 /*
  * Casino-Pace Mode's arithmetic (docs/14-CASINO-PACE-PLAN.md), pure and unit-tested. A hand's pace is the time since
  * the previous hand in the same session; a gap longer than a minute is a break, not a pace. Accuracy is "EV kept":
- * Σ EV of the holds chosen ÷ Σ EV of the best holds. What mistakes cost is in % of return (EV lost per coin bet), so
- * hands at different bets and games can be compared, and in $ per point (× the program's $ per point).
+ * Σ EV of the holds chosen ÷ Σ EV of the best holds. What mistakes cost is the share of everything bet that they
+ * lose (the session's "Cost of mistakes"), so a big bet's mistake counts for more, and in $ per point (× the program's
+ * $ per point).
  */
 
-export type PaceDecision = Pick<Records["decisions"], "sessionId" | "createdAt" | "isCorrection" | "chosenEv" | "bestEv" | "evLoss" | "coins">;
+export type PaceDecision = Pick<Records["decisions"], "sessionId" | "createdAt" | "isCorrection" | "chosenEv" | "bestEv" | "evLoss" | "coins"> & Partial<Pick<Records["decisions"], "lines" | "denominationCents">>;
 export const ACCURACY_CHOICES = [99.5, 99.8, 99.9, 99.95] as const;
 export const DEFAULT_ACCURACY_PCT = 99.9;
 export const BAND_EDGES = [500, 700, 900, 1100] as const;
@@ -16,14 +17,16 @@ export const BAND_EDGES = [500, 700, 900, 1100] as const;
 export const MIN_BAND_HANDS = 50;
 const RECENT = 20;
 
-type Totals = { hands: number; chosenEv: number; bestEv: number; lossPctSum: number };
-const empty = (): Totals => ({ hands: 0, chosenEv: 0, bestEv: 0, lossPctSum: 0 });
+type Totals = { hands: number; chosenEv: number; bestEv: number; /** Money lost to mistakes, and bet, in cents over every line. */ lostCents: number; betCents: number };
+const empty = (): Totals => ({ hands: 0, chosenEv: 0, bestEv: 0, lostCents: 0, betCents: 0 });
 function add(totals: Totals, decision: PaceDecision) {
   totals.hands++; totals.chosenEv += decision.chosenEv; totals.bestEv += decision.bestEv;
-  totals.lossPctSum += decision.evLoss / decision.coins * 100;
+  // Hands saved before lines and denominations were recorded take the record's defaults.
+  const creditCents = (decision.lines ?? 1) * (decision.denominationCents ?? 25);
+  totals.lostCents += decision.evLoss * creditCents; totals.betCents += decision.coins * creditCents;
 }
 const evKept = (totals: Totals) => totals.bestEv > 0 ? Math.min(100, totals.chosenEv / totals.bestEv * 100) : null;
-const errorCost = (totals: Totals) => totals.hands ? totals.lossPctSum / totals.hands : null;
+const errorCost = (totals: Totals) => totals.betCents ? totals.lostCents / totals.betCents * 100 : null;
 
 /** Each session's first decisions (corrections left out), in time order. */
 function bySession(decisions: readonly PaceDecision[]) {
@@ -87,7 +90,7 @@ export function bestPace(bands: readonly PaceBand[], accuracyPct: number, minHan
   return [...bands].reverse().find(band => band.hands >= minHands && band.evKeptPct !== null && band.evKeptPct + 1e-9 >= accuracyPct) ?? null;
 }
 
-/** Extra cost of a point from mistakes: $ per point × the share of return they cost. */
+/** Extra cost of a point from mistakes: $ per point × the share of your bets they cost. */
 export const mistakeCostPerPointCents = (dollarsPerPoint: number, errorCostPct: number) => dollarsPerPoint * 100 * errorCostPct / 100;
 
 /** The pace a trip needs: hands for the points still needed at this bet, over the casino hours left. */

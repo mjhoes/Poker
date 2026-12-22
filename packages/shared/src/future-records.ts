@@ -20,7 +20,7 @@ export const heuristicExampleSchema = z.object({
 });
 /**
  * A personal heuristic card (docs/17-HEURISTICS-PLAN.md): a rule "hold A over B, unless …" on one pay table at one bet,
- * scored by the engine over every deal (costs in percentage points of return). `source`: engine-written from your
+ * scored by the engine over every deal (costs as a percentage of everything bet). `source`: engine-written from your
  * mistakes, or saved from the Rule Lab. Words may be polished by AI (`aiModel`), the rule never is.
  */
 export const heuristicSchema = z.object({
