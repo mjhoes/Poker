@@ -29,6 +29,8 @@ export { CHART_TIE_RULE, isChartLabel, holdPreference, preferHold } from "./hold
 export { formatStrategyChart } from "./chart-sections";
 export type { StrategySection } from "./chart-sections";
 export { describeExtraCards, describeLabel, extraCards } from "./label-descriptions";
+export { chartTerms } from "./chart-terms";
+export type { ChartTerm, ChartTermId } from "./chart-terms";
 export { evaluateRule, validateRuleAST } from "./rules";
 export { scoreHeuristic, suggestExceptions } from "./heuristics";
 export type { HeuristicExample, HeuristicScore } from "./heuristics";
