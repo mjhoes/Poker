@@ -15,11 +15,12 @@ export const statsQuerySchema = z.object({
 export type StatsQuery = z.input<typeof statsQuerySchema>;
 /**
  * The engine report plus what the app needs to show dollars (denominations present in scope, and archived decisions
- * with none recorded), when mistakes happen (`context`: from decisions not yet archived, which keep their context), and
- * the extra cards held in each confusion pair's mistakes.
+ * with none recorded), and when mistakes happen (`context`: from decisions not yet archived, which keep their context).
+ * On a confusion pair, `extras`: the extra cards held in its mistakes. `savedAs`: where holds tie for best, the other
+ * best holds its mistakes were saved (and counted on Train's cards) under; also only from decisions not yet archived.
  */
 export type StatsReportView = Omit<StatsReport, "confusion"> & {
-  confusion: (ConfusionStats & { extras?: HeldExtras })[];
+  confusion: (ConfusionStats & { extras?: HeldExtras; savedAs?: string[] })[];
   denominations: number[]; undenominatedArchived: number; context: ContextReport;
 };
 export const trainingFocusSchema = z.object({ label: z.string().min(1).max(250), analysisKey: hash });

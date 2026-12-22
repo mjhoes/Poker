@@ -55,11 +55,11 @@ beforeEach(async () => {
 afterEach(() => vi.restoreAllMocks());
 
 /** A play service whose "worker" deals the given hand and records what each deal asked for. */
-async function setup(hand = "Ah Kh Qh Jh 2c") {
+async function setup(hand = "Ah Kh Qh Jh 2c", on = table) {
   const cards = parseHand(hand);
   const api = {
     prepareRound: vi.fn(async (_id: string, coins: number) => ({
-      analysis: analyzeHandFast(cards, standardVariant.valueVector(table, coins, {})),
+      analysis: analyzeHandFast(cards, standardVariant.valueVector(on, coins, {}), on.familyId),
       drawDecks: [Array.from({ length: 52 }, (_, i) => i).filter(card => !cards.includes(card))],
     })),
     resolveRound: vi.fn(),
@@ -68,7 +68,7 @@ async function setup(hand = "Ah Kh Qh Jh 2c") {
   // The same, with the training plan's random choices fixed (0.3: not an ordinary hand; a card coming due before a rarely seen one).
   const fixedPlay = (random = 0.3) => createPlayService(() => api as never, { nextDeal: (session, coins) => trainingService.nextDeal(session, coins, () => random) });
   const wallet = await walletService.create({ name: "Practice", initialCents: 10_000 });
-  const machine = await machineService.save({ name: "Jacks", paytableId: table.id, defaultWalletId: wallet.id, denominationCents: 25 });
+  const machine = await machineService.save({ name: "Jacks", paytableId: on.id, defaultWalletId: wallet.id, denominationCents: 25 });
   return { play, api, machine, fixedPlay };
 }
 const bestOf = (hand: readonly number[], coins: number) => analyzeHandFast([...hand] as unknown as Hand, standardVariant.valueVector(table, coins, {})).best.label;
@@ -548,6 +548,40 @@ describe("Mastered and open mistakes", () => {
     await answers(tempting, 1);
     expect(await trainingService.weaknessTargets(table.id, 5)).toEqual([]);
     expect(await badge()).toBe(true);
+  }, 60_000);
+  it("a tied hand's mistakes hold back the type its answers were saved under, not only the one Statistics files them under", async () => {
+    // Both pairs are held at a cost, and either pair is best: play saves the first by position, Statistics always the low one.
+    const deuces = getLibraryPayTable("deuces-wild-full-pay"), dealt = "Jc Jd 5h 5s 9c";
+    await realEngine();
+    const { play, api, machine } = await setup(dealt, deuces);
+    const vector = standardVariant.valueVector(deuces, 5, {});
+    api.resolveRound.mockImplementation(async (hand: Hand, mask: number, decks: number[][]) => resolveRound(hand, mask, decks, deuces.familyId, vector));
+    expect(analyzeHandFast(parseHand(dealt), vector, deuces.familyId).best.label).toBe("D0_HP");
+    const pair = { bestLabel: "D0_LP", chosenLabel: "D0_2P" };
+    await db.table("categoryMastery").bulkPut(["D0_HP", "D0_LP", "D0_3K"].map(label => ({ ...card(label, clock + 9e9), familyId: deuces.familyId, alpha: 501, beta: 1 })));
+    const badges = async () => {
+      const { open } = await trainingService.mistakes(deuces.id, 5);
+      return (await trainingService.cards()).filter(row => mastered(row, open)).map(row => row.label).sort();
+    };
+    const drill = await sessionService.start({ machineId: machine.id, mode: "drill" });
+    const answers = async (count: number, mask: number) => { for (let i = 0; i < count; i++) { clock += 1000; await answer(play, drill.id, mask); } };
+    expect(await badges()).toEqual(["D0_3K", "D0_HP", "D0_LP"]);
+    await answers(7, 0b01111);
+    expect((await trainingService.cards()).find(row => row.label === "D0_HP")).toMatchObject({ alpha: 501, beta: 8 });
+    expect(await trainingService.weaknessTargets(deuces.id, 5)).toMatchObject([pair]);
+    expect(await badges()).toEqual(["D0_3K"]);
+    await answers(9, 0b00011);
+    expect(await badges()).toEqual(["D0_3K"]);
+    await answers(1, 0b00011);
+    expect(await badges()).toEqual(["D0_3K", "D0_HP", "D0_LP"]);
+    await answers(1, 0b01111); // a new mistake brings it back
+    expect(await badges()).toEqual(["D0_3K"]);
+    // The same while a quiet session has answered a hand of the pair, whatever its answer.
+    await answers(10, 0b00011);
+    const quiet = await sessionService.start({ machineId: machine.id, mode: "free_play", feedbackMode: "silent_report" });
+    const row = (await db.table("decisions").toArray()).at(-1);
+    await db.table("decisions").put({ ...row, id: newId(), handId: newId(), sessionId: quiet.id, createdAt: clock += 1000, bestLabel: "D0_LP" });
+    expect(await badges()).toEqual(["D0_3K"]);
   }, 60_000);
   it("nothing about an open quiet session shows: its answers never bring Mastered or take it away", async () => {
     const { machine, answers, badge } = await realEngine();

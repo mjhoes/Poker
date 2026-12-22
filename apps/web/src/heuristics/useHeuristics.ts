@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { liveQuery } from "dexie";
 import type { AiProvider } from "@perfect-draw/shared";
 import { useAiStore } from "../ai/store";
+import { useLatestRead } from "../hooks/useLatestRead";
 import type { MnemonicStyle } from "../ai/heuristics-ai";
 import { heuristicService } from "../services/heuristics";
 import { trainingService } from "../services/training";
@@ -14,7 +15,7 @@ import type { HeuristicCard, HeuristicMastery } from "../services/heuristics";
  */
 export function useHeuristicCards(machine: { paytableId: string; coins: number } | undefined) {
   const [value, setValue] = useState<{ paytableId?: string; cards: HeuristicCard[]; version: string } | null>(null);
-  const [mastery, setMastery] = useState<{ key: string; of: ReadonlyMap<string, HeuristicMastery> } | null>(null);
+  const [mastery, setMastery] = useState<{ table: string; of: ReadonlyMap<string, HeuristicMastery> } | null>(null);
   const paytableId = machine?.paytableId;
   useEffect(() => {
     const subscription = liveQuery(async () => ({
@@ -23,16 +24,12 @@ export function useHeuristicCards(machine: { paytableId: string; coins: number }
     return () => subscription.unsubscribe();
   }, [paytableId]);
   const cards = (value?.cards ?? []).filter(card => card.paytableId === paytableId && card.coins === machine?.coins);
-  const key = JSON.stringify([value?.version, ...cards.map(card => [card.id, card.targetLabelPair[0]]).sort()]);
-  const ready = cards.length > 0 && value?.paytableId === paytableId;
-  useEffect(() => {
-    if (!ready) return;
-    let cancelled = false;
-    // If history can't be read, nothing is called mastered.
-    heuristicService.mastery(cards).then(of => { if (!cancelled) setMastery({ key, of }); }, () => { if (!cancelled) setMastery({ key, of: new Map() }); });
-    return () => { cancelled = true; };
-  }, [key, ready]); // eslint-disable-line react-hooks/exhaustive-deps -- the key names the cards and what their mastery depends on
-  return value && { cards, mastery: mastery?.key === key ? mastery.of : new Map<string, HeuristicMastery>() };
+  const table = `${paytableId}:${machine?.coins}`, ready = cards.length > 0 && value?.paytableId === paytableId;
+  const key = JSON.stringify([table, value?.version, ...cards.map(card => [card.id, card.targetLabelPair[0]]).sort()]);
+  // If history can't be read, nothing is called mastered.
+  useLatestRead(ready ? key : null, () => heuristicService.mastery(cards).then(of => () => setMastery({ table, of }), () => () => setMastery({ table, of: new Map() })));
+  // While it's read again the last answer stays, so cards don't leave their group and come back.
+  return value && { cards, mastery: mastery?.table === table ? mastery.of : new Map<string, HeuristicMastery>() };
 }
 
 /** The provider and model size AI heuristics use: the chosen heuristics provider when its key is set, else the other. */

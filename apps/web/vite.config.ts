@@ -49,9 +49,12 @@ export default defineConfig(({ command }) => ({
     react(),
     contentSecurityPolicy,
     VitePWA({
-      registerType: "autoUpdate",
+      // A new version waits for the player's tap, or for the next full launch: src/updates.ts registers and asks.
+      registerType: "prompt",
+      injectRegister: null,
       includeAssets: ["icon.svg", "apple-touch-icon.png"],
       workbox: {
+        clientsClaim: true, // the first visit's page is served offline without a reload
         // Fonts are part of the app shell: precache them so the interface looks the same offline.
         globPatterns: ["**/*.{js,css,html,svg,woff2}"],
         // The AI SDKs load on first use and need the network anyway; don't make every install download them. The same goes

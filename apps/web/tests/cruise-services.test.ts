@@ -4,7 +4,7 @@ import { db, initializeDatabase } from "../src/data/db";
 import { casinoService, freePlayDecisions, programService, rewardService, tripService } from "../src/services/cruise";
 import { newId } from "@perfect-draw/shared";
 import { backupService } from "../src/services/backup";
-import { estimateFor, pointsEarned, rollup, sessionCoinIn } from "../src/cruise/economics";
+import { estimateFor, pointsEarned, rollup, sessionCoinIn, toCsv } from "../src/cruise/economics";
 
 let clock = new Date("2026-12-01T20:00:00").getTime();
 beforeEach(async () => {
@@ -114,6 +114,95 @@ describe("live casino session", () => {
     expect(estimateFor(closed, closed.activeMs, 600)).toBe(15_000);
     const again = await casinoService.edit(session.id, { cashInCents: 20_000, cashOutCents: 14_000, freePlayUsedCents: 0, notes: "", estimateHandsPerHour: 900 });
     expect(again.coinInCents).toBe(15_000);
+  });
+  it("cashes out in one write: total cash in and both point readings as entered, or nothing at all", async () => {
+    const { program, trip: saved } = await trip();
+    const session = await casinoService.start({ tripId: saved.id, denominationCents: 100, coins: 5, cashInCents: 10_000, pointsBefore: 1800 });
+    advance(60);
+    const live = await casinoService.pointsNow(session.id, 1850);
+    const readings = { cashInCents: 20_000, cashOutCents: 15_000, pointsBefore: 1800, pointsAfter: 1960 };
+    await expect(casinoService.close(session.id, { ...readings, pointsBefore: 2000 })).rejects.toThrow("Points can't be lower than the 2,000 you started with.");
+    await expect(casinoService.close(session.id, { ...readings, cashInCents: 9_000 })).rejects.toThrow("Cash in can only go up while playing");
+    // A failed save (say, a full disk) changes nothing either, so the retry can't add the cash twice.
+    const table = db.table("casinoSessions"), full = () => { throw new Error("QuotaExceededError"); };
+    table.hook("updating", full);
+    await expect(casinoService.close(session.id, readings)).rejects.toThrow("QuotaExceededError");
+    table.hook("updating").unsubscribe(full);
+    expect(await casinoService.live()).toEqual(live);
+
+    // Both readings are final, so the start can be corrected past the mid-session reading of 1,850.
+    const closed = await casinoService.close(session.id, { ...readings, pointsBefore: 1860 });
+    expect(closed).toMatchObject({ cashInCents: 20_000, cashOutCents: 15_000, pointsBefore: 1860, pointsAfter: 1960, coinInSource: "points", coinInCents: 0 });
+    expect(sessionCoinIn(closed, program).cents).toBe(150_000);
+    await expect(casinoService.close(session.id, readings)).rejects.toThrow("already been cashed out");
+  });
+  it("drops a mid-session reading cleared at cash-out (null), and keeps readings that aren't given", async () => {
+    const { program, trip: saved } = await trip();
+    const start = { tripId: saved.id, denominationCents: 100, coins: 5, cashInCents: 10_000, pointsBefore: 1960 };
+    const cleared = await casinoService.start(start);
+    advance(60);
+    await casinoService.pointsNow(cleared.id, 1970);
+    const closed = await casinoService.close(cleared.id, { cashOutCents: 5_000, pointsAfter: null, estimateHandsPerHour: 600 });
+    expect(closed).toMatchObject({ cashInCents: 10_000, pointsBefore: 1960, coinInSource: "estimate" });
+    expect(closed.pointsAfter).toBeUndefined();
+    expect(sessionCoinIn(closed, program)).toMatchObject({ cents: 300_000, source: "estimate" });
+
+    const kept = await casinoService.start(start);
+    await casinoService.pointsNow(kept.id, 1970);
+    expect(await casinoService.close(kept.id, { cashOutCents: 5_000 })).toMatchObject({ pointsBefore: 1960, pointsAfter: 1970, coinInSource: "points" });
+    const unread = await casinoService.start(start);
+    expect((await casinoService.close(unread.id, { cashOutCents: 0, pointsBefore: null })).pointsBefore).toBeUndefined();
+  });
+  it("corrects a session with one point reading: coin-in from hands, else the estimate, never a zero", async () => {
+    const { program, trip: saved } = await trip();
+    const session = await casinoService.start({ tripId: saved.id, denominationCents: 25, coins: 5, cashInCents: 20_000, pointsBefore: 1200 });
+    advance(60);
+    const closed = await casinoService.close(session.id, { cashOutCents: 15_000, pointsAfter: null, estimateHandsPerHour: 600 });
+    const readings = { cashInCents: 25_000, cashOutCents: 15_000, pointsBefore: 1200 };
+    const edited = await casinoService.edit(session.id, { ...readings, estimateHandsPerHour: 900 });
+    expect(edited).toMatchObject({ cashInCents: 25_000, pointsBefore: 1200, coinInSource: "estimate", coinInCents: closed.coinInCents });
+    // The lone reading counts for nothing: 600 hands × $1.25 = $750 of coin-in, 50 points at $15.
+    const points = pointsEarned([edited], program);
+    expect(rollup([edited], program, points, () => null)).toMatchObject({ coinInCents: 75_000, points: 50, hands: 600, netCents: -10_000, coinInBySource: { estimate: 75_000, points: 0 } });
+    expect(toCsv([[edited.pointsBefore, edited.pointsAfter, sessionCoinIn(edited, program).source]])).toBe("1200,,estimate\r\n");
+
+    expect(await casinoService.edit(session.id, { ...readings, handsCount: 300 })).toMatchObject({ coinInSource: "hands", coinInCents: 0 });
+    // From two readings (stored coin-in 0) down to one: worked out from the time played, as the preview shows.
+    await casinoService.edit(session.id, { ...readings, pointsAfter: 1300 });
+    const { pointsBefore: _, ...after } = readings;
+    const one = await casinoService.edit(session.id, { ...after, pointsAfter: 1300, estimateHandsPerHour: 600 });
+    expect(one).toMatchObject({ pointsAfter: 1300, coinInSource: "estimate", coinInCents: 75_000 });
+    expect(one.pointsBefore).toBeUndefined();
+  });
+  it("refuses to cash out or correct a session that changed since the dialog read it", async () => {
+    const { trip: saved } = await trip();
+    const seen = await casinoService.start({ tripId: saved.id, denominationCents: 25, coins: 5, cashInCents: 10_000 });
+    advance(1);
+    const changed = await casinoService.addCash(seen.id, 5_000);
+    await expect(casinoService.close(seen.id, { cashInCents: 10_000, cashOutCents: 0 }, seen.updatedAt)).rejects.toThrow("This session just changed");
+    expect(await casinoService.live()).toEqual(changed);
+    const closed = await casinoService.close(seen.id, { cashInCents: 15_000, cashOutCents: 0 }, changed.updatedAt);
+    advance(1);
+    const corrected = await casinoService.edit(seen.id, { cashInCents: 15_000, cashOutCents: 2_000 }, closed.updatedAt);
+    await expect(casinoService.edit(seen.id, { cashInCents: 15_000, cashOutCents: 3_000 }, closed.updatedAt)).rejects.toThrow("This session just changed");
+    expect((await casinoService.list())[0]).toEqual(corrected);
+  });
+
+  it("tells changes apart that land in the same millisecond, or after the clock moved back", async () => {
+    const { trip: saved } = await trip();
+    for (const minutes of [0, -30]) {
+      const session = await casinoService.start({ tripId: saved.id, denominationCents: 25, coins: 5, cashInCents: 10_000 });
+      advance(60);
+      const seen = await casinoService.addCash(session.id, 1_000);
+      advance(minutes);
+      const changed = await casinoService.addCash(session.id, 1_000);
+      expect(changed.updatedAt).toBeGreaterThan(seen.updatedAt);
+      const readings = { cashInCents: 12_000, cashOutCents: 0 };
+      await expect(casinoService.close(session.id, readings, seen.updatedAt)).rejects.toThrow("This session just changed");
+      const closed = await casinoService.close(session.id, readings, changed.updatedAt);
+      await casinoService.edit(session.id, { ...readings, cashOutCents: 500 }, closed.updatedAt);
+      await expect(casinoService.edit(session.id, readings, closed.updatedAt)).rejects.toThrow("This session just changed");
+    }
   });
 });
 

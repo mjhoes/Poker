@@ -15,7 +15,8 @@ the web client; production publishing uses a Static Deployment from
 
 ## Checks and CI
 
-- `bash scripts/check.sh` runs the pre-PR checks (precompute check, typecheck, unit tests, web build).
+- `bash scripts/check.sh` runs the pre-PR checks (precompute check, typecheck, unit tests, web build, and that the
+  built app still updates safely: `scripts/check-updates.mjs`).
 - GitHub Actions (`.github/workflows/ci.yml`) runs it on every PR, plus the e2e suite and the screenshot suite in
   the `mcr.microsoft.com/playwright:v1.65.1-noble` image. The `@timing` test runs there as a separate, non-blocking
   step.
@@ -28,7 +29,8 @@ the web client; production publishing uses a Static Deployment from
   skip because CI covers it.
 - The footer on every screen shows the running build: `BUILD <commit> · <build time>` (or `DEV SERVER`). The commit
   gets `+changes` when the working tree had edits. After a merge, the published app should show the merge commit or
-  later; if a Home Screen install still shows an older one, close and reopen it so the service worker updates. The
+  later. An open app keeps its version until "Update now" in the header is tapped or it is fully closed (every tab)
+  and reopened; reloading a tab isn't enough. See "App updates" under "iPhone Home Screen app". The
   screenshot suite hides the stamp (`e2e/visual-hide.css`) so baselines don't change with each commit.
 
 ## Analysis assets
@@ -306,6 +308,9 @@ Phase 4 (done) — the Machines floor:
   that wallet is gone or cannot cover one bet, or from "Play with another wallet…" in the ⋯ menu.
 - The ⋯ menu (`MenuButton`, WAI-ARIA menu pattern) holds Edit, Duplicate, Play with another wallet
   and Delete. Tests open it by its label "More actions for <machine name>".
+  The list opens above its button; inside a scrolling box (the casino sessions table) it is placed on the screen
+  instead, below the button if it fits, so the box can't cut it off. Opening it scrolls the button into view first; scrolling
+  the button away closes it.
 - The machine editor is a sheet with a live cabinet preview. Choices are radio chips
   (`ChoiceChips`): Game, Pay table, Denomination (plus the "Denomination in dollars" field), Coins per
   hand, Lines, Table felt and Table speed. Name is optional; a blank name becomes e.g.
@@ -534,6 +539,13 @@ R3 — why one hold beats another:
   changed inputs stay until "Back to the trip's figures" or switching trips.
 - Timer: one live session at a time; segments `{ start, end?, pauseReason? }` (pause reasons drink, break, hand pay
   with amount → `jackpots`, machine fault, other). It survives reloads because nothing ticks in storage.
+- Cash-out is one write (`casinoService.close`): total cash in and both point readings as entered, all or nothing, so a
+  retry can't add cash twice. `null` points = not read (clears a mid-session reading); left out = as last read. What is
+  saved is what the preview shows. The dialog follows the current record: fields not typed in update when another tab
+  changes the session, with a notice, and `close`/`edit` refuse readings based on an older copy (`seenAt`). A save within
+  a second of the notice is refused too: that tap was on its way before it could be read. One point reading alone counts
+  for nothing (hands, else the estimate), at cash-out and in a correction.
+- `Modal` brings its error into view each time it's set or the form is submitted again, without moving focus.
 - Planner = the spec's formulas exactly (`plan`); hours left = planned hours of later days + what's left of today.
   Pace: casino sessions with points/hands (≥ 30 min), else Free Play (`practicePace`, gaps > 60 s are breaks, ≥ 20
   intervals), else 600. Luck band: rare big pays (pay ≥ 20× and < 50 expected) drawn as Poisson counts, the rest
@@ -543,7 +555,8 @@ R3 — why one hold beats another:
   Backups already included the four tables; Settings notes that a backup now holds financial history.
 - Tests: `tests/cruise-economics.test.ts` (incl. the §4 worked example), `tests/risk.test.ts` (matches the spec's
   ±$950 / ±$1,900 example), `tests/cruise-services.test.ts`, `e2e/cruise.spec.ts` (clock-driven timer through a pause
-  and a reload, cash-out from point readings, planner example, rewards, CSV, program change).
+  and a reload, cash-out from point readings, a refused, double-tapped or two-tab cash-out, session menus on every row,
+  planner example, rewards, CSV, program change).
 
 ## Casino-Pace Mode (docs/14-CASINO-PACE-PLAN.md)
 
@@ -763,6 +776,24 @@ R3 — why one hold beats another:
   - Text that shows a player's own name uses `overflow-wrap: anywhere`: a name can be 100 letters without a space.
   - A box that scrolls sideways needs `position: relative` if it holds `.visually-hidden` text (`.table-scroll`):
     otherwise that text isn't clipped with the rest and widens the page.
+- **App updates** (`src/updates.ts`, `components/UpdateNotice.tsx`; VitePWA `registerType: "prompt"`, registered by the
+  app itself because VitePWA's client reloads every tab):
+  - **A new version waits.** The old one keeps all its own precached files. "Update now" (a button in a status region)
+    appears in the header's top row, where it covers and moves nothing. Tapped, the new version takes over and that page
+    reloads; left alone, it starts at the next full close and reopen. Nothing else reloads the page.
+  - **Checks:** at launch, and when the app comes back to the front (at most once a minute).
+  - **Several tabs:** updating one never reloads another. The others keep running, but files they hadn't loaded are gone,
+    so they offer "Update now" too.
+  - **Code loaded on first use:** wrap each `import()` in `loadPart(name, …)`. The AI SDKs and HEIC converter aren't
+    precached, so an old version can't fetch them after a deploy; the failure looks for the update and says to press
+    "Update now" (or to check the connection). The engine worker does the same. An API key that isn't remembered is lost
+    in the reload, and the AI message says so.
+  - The dev server has no service worker, so the button never appears there or in the screenshot baselines.
+  - **Tests:** `tests/updates.test.ts`, `e2e/updates.spec.ts` (a stand-in service worker) and `e2e/pwa.spec.ts`, which
+    updates between two builds (`e2e/two-versions.ts` makes the second by renaming the first's files). In CI,
+    `scripts/check-updates.mjs` checks the built files: the service worker waits and keeps all the code the running
+    version needs, and the app registers it. CI doesn't run the offline suite: run `pnpm build`, then
+    `pnpm test:offline`, when changing any of this.
 - **Tests:** `e2e/iphone.spec.ts` (iPhone 13 size, touch and user agent in Chromium, with a stubbed share sheet).
 
 ## Performance notes
