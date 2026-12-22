@@ -1,5 +1,6 @@
 /* AI: Settings → AI and the Explain section of the Why? panel */
-.ai-settings { margin-top: 20px; }
+/* Links scroll here: the margin keeps the title clear of the sticky header (up to about 140px on a phone). */
+.ai-settings { margin-top: 20px; scroll-margin-top: 150px; }
 .ai-providers { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
 .ai-provider { display: grid; gap: 8px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-2); }
 .ai-provider-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }

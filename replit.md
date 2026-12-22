@@ -783,6 +783,18 @@ R3 — why one hold beats another:
     `pnpm test:offline`, when changing any of this.
 - **Tests:** `e2e/iphone.spec.ts` (iPhone 13 size, touch and user agent in Chromium, with a stubbed share sheet).
 
+## Where a page opens (`hooks/usePageScroll.ts`)
+
+- A new page opens at its top, and so does a closed session's report, which replaces the table without a new address
+  (`view` in `App.tsx`). Switching between open tables doesn't scroll: the cards and buttons stay where they were.
+- Back and Forward return to where the player left that page. Each history entry gets an id in `history.state`; the
+  places are kept in memory, and in `sessionStorage` while the app is hidden, so Back still works after a reload. A page
+  that loads late (Statistics, Cruise) is followed as it grows, until the player's first tap, key or scroll.
+- A change of search alone doesn't scroll. The link of the page already open goes to its top.
+- The browser's own restoring is off except across a reload. A link to a section scrolls there itself, skips it when
+  Back or a reload is returning to a place (`isReturning`), and needs a `scroll-margin-top` that clears the sticky header.
+- **Tests:** `e2e/scroll.spec.ts`.
+
 ## Performance notes
 
 - **Formatters are made once.** `Intl.NumberFormat`/`DateTimeFormat` objects are module constants (`money`, `credits`,
