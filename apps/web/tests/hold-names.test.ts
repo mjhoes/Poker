@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { shortHoldName } from "../src/table/hold-names";
+import { heldName, pairNames, shortHoldName } from "../src/table/hold-names";
 import { ordinal, rankHolds } from "../src/table/HoldOptions";
 
 describe("short hold names", () => {
@@ -17,6 +17,35 @@ describe("short hold names", () => {
   it("name a grouped label by its first part and leave unknown labels alone", () => {
     expect(shortHoldName("4FL / 2RF_QJ", "jacks_or_better")).toBe("4 to a Flush");
     expect(shortHoldName("NOT_A_LABEL", "jacks_or_better")).toBe("NOT_A_LABEL");
+  });
+});
+
+describe("names from the cards held", () => {
+  it("say which extra cards a hold keeps, in a natural and a wild game", () => {
+    const named = (label: string, masks: number[], family = "jacks_or_better") => masks.map(mask => heldName(label, mask, family, shortHoldName));
+    expect(named("LP", [0b00011, 0b00111, 0b01111])).toEqual(["Low pair", "Low pair + kicker", "Low pair + two cards"]);
+    expect(named("HP", [0b11000, 0b11111])).toEqual(["High pair", "High pair + three cards"]);
+    expect(named("3K", [0b00111, 0b01111, 0b11111])).toEqual(["Three of a kind", "Three of a kind + kicker", "Three of a kind + two cards"]);
+    expect(named("2P", [0b01111, 0b11111])).toEqual(["Two pair", "Two pair + fifth card"]);
+    expect(named("4FL|pen:straight", [0b01111])).toEqual(["4 to a Flush"]);
+    expect(named("HIGH_CARD", [0b11111])).toEqual(["All five cards"]); // a low pair and the other three
+    expect(heldName("D1_3K", 0b01111, "deuces_wild")).toBe("Three of a kind (one deuce held) + kicker");
+    expect(heldName("D0_LP", 0b00111, "deuces_wild")).toBe("Pair of 3s through Tens (no deuces held) + kicker");
+    // Where the kicker belongs in the hold, the engine's own name says so.
+    expect(heldName("4K_A_w234", 0b11111, "double_double_bonus")).toBe("Four Aces with a 2, 3, or 4 kicker");
+    expect(heldName("4K_A", 0b01111, "double_double_bonus")).toBe("Four Aces");
+  });
+  it("tell a pair's two holds apart, either way round, and never claim more than is known", () => {
+    const names = (extras?: [number, number][], bestLabel = "LP", chosenLabel = "LP") => Object.values(pairNames({ bestLabel, chosenLabel, extras }, "jacks_or_better", shortHoldName));
+    expect(names([[0, 1]])).toEqual(["Low pair", "Low pair + kicker"]);
+    expect(names([[1, 0]])).toEqual(["Low pair + kicker", "Low pair"]);
+    expect(names([[0, 1], [0, 2]])).toEqual(["Low pair", "Low pair + extra cards"]);
+    expect(names([[0, 1], [1, 0]])).toEqual(["Low pair", "Low pair (different cards)"]);
+    expect(names([[0, 0]])).toEqual(["Low pair", "Low pair (different cards)"]);
+    expect(names(undefined)).toEqual(["Low pair", "Low pair (different cards)"]); // saved with labels only
+    expect(names([[0, 1]], "4FL")).toEqual(["4 to a Flush", "Low pair + kicker"]);
+    expect(names([[0, 0], [0, 1]], "4FL")).toEqual(["4 to a Flush", "Low pair"]);
+    expect(names(undefined, "4FL")).toEqual(["4 to a Flush", "Low pair"]);
   });
 });
 

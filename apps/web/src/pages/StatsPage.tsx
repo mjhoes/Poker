@@ -7,6 +7,7 @@ import { dollarsFor } from "../components/ui";
 import { denominationLabel } from "../machines/machine-info";
 import { TrendChart, WeaknessRankingChart } from "../components/StatisticsCharts";
 import { localCount } from "../components/UiHelpers";
+import { pairNames } from "../table/hold-names";
 import { StatsContext } from "../components/StatsContext";
 import { CoachReportPanel } from "../components/CoachReportPanel";
 import { statsService } from "../services/statistics";
@@ -270,9 +271,14 @@ export function StatsPage({ machines, decisionCount, onTrainStarted, onGoMachine
               <button type="button" onClick={() => sortBy(key)}>{title}{sortKey === key && <span aria-hidden="true"> {sortDirection === "ascending" ? "↑" : "↓"}</span>}</button>
             </th>)}
           </tr></thead>
-          <tbody>{confusionRows.map(row => <tr key={`${row.bestLabel}\u0000${row.chosenLabel}`}>
-            <th scope="row">{describe(row.bestLabel, report.familyId)}</th><td>{describe(row.chosenLabel, report.familyId)}{row.errors === 0 && <small> · Equivalent hold / zero loss</small>}</td><td>{count(row.n)}</td><td>{count(row.errors)}</td><td>{coins(row.evLostTotal)}</td><td>{(row.errorRate * 100).toFixed(1)}%</td><td>{coins(row.avgEvLoss)}</td>
-          </tr>)}</tbody>
+          <tbody>{confusionRows.map(row => {
+            // The extra cards are the mistakes' own. A row can also count right answers: the best hold itself, or one tied with it.
+            const plain = describe(row.chosenLabel, report.familyId);
+            const names = row.errors ? pairNames(row, report.familyId) : { best: describe(row.bestLabel, report.familyId), chosen: plain };
+            const onlyWhenWrong = row.n > row.errors && (row.bestLabel === row.chosenLabel || names.chosen !== plain);
+            return <tr key={`${row.bestLabel}\u0000${row.chosenLabel}`}>
+            <th scope="row">{names.best}</th><td>{names.chosen}{row.errors === 0 ? <small> · Equivalent hold / zero loss</small> : onlyWhenWrong && <small> · when wrong</small>}</td><td>{count(row.n)}</td><td>{count(row.errors)}</td><td>{coins(row.evLostTotal)}</td><td>{(row.errorRate * 100).toFixed(1)}%</td><td>{coins(row.avgEvLoss)}</td>
+          </tr>; })}</tbody>
         </table></div> : <div className="stats-chart-empty">No mistake pairs in this scope. Enable the toggle to include zero-loss equivalent holds.</div>}
       </section>
 

@@ -30,7 +30,8 @@ Engine: `scoreHeuristic(rule, analysisKey)` (new; `evaluateRule` keeps its skip 
 
 - **Make cards from my mistakes** on a machine's table: the Weakness Trainer's targets (Statistics' costliest confusion
   pairs, quiet sessions excluded). Each pair becomes "Hold <best> over <what you held>". Pairs of the same category
-  (which cards to keep) can't be written as a rule and are skipped.
+  (which cards to keep, such as a low pair with or without a kicker) can't be written as a rule, because a rule names each
+  hold by its category, and are skipped.
 - **Exception search** (`suggestExceptions`): greedily adds up to two conditions (a flush or straight penalty on either
   hold, a rank held or discarded) that most reduce the cost, while each removes more loss than a small threshold.
 - Cards are saved (`heuristicCards`) with the rule, its words, exceptions, examples and costs; making cards again

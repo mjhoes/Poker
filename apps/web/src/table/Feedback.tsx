@@ -1,4 +1,3 @@
-import { describeLabel } from "@perfect-draw/engine";
 import type { Session } from "@perfect-draw/shared";
 import type React from "react";
 import { Button, dollarsFor } from "../components/ui";
@@ -6,14 +5,12 @@ import { Icon } from "../components/Icons";
 import { CardFace } from "./CardFace";
 import { cardName, maskIndexes } from "./cards";
 import { HeldCards, HoldOptions, ordinal } from "./HoldOptions";
-import { shortHoldName } from "./hold-names";
+import { gradeLabel, heldName, shortHoldName } from "./hold-names";
 
 type Grade = NonNullable<Session["state"]["feedback"]>;
 
-export const gradeLabel = (label: string, familyId: string) => {
-  try { return describeLabel(label, familyId as Parameters<typeof describeLabel>[1]); }
-  catch { return label; }
-};
+export { gradeLabel };
+const shortHeldName = (label: string, mask: number, session: Session) => heldName(label, mask, familyOf(session), shortHoldName);
 const familyOf = (session: Session) => session.state.analysis?.familyId ?? "jacks_or_better";
 const multiLine = (session: Session) => session.mode === "free_play" && session.machineSnapshot.lines > 1;
 
@@ -59,7 +56,7 @@ const placeOf = (grade: Grade, session: Session) => {
 };
 const bestLine = (grade: Grade, session: Session) => {
   const hand = session.state.analysis?.hand ?? [];
-  const name = shortHoldName(grade.bestLabel, familyOf(session)).replace(/ \(.*\)$/, "");
+  const name = heldName(grade.bestLabel, grade.bestMask, familyOf(session), (label, familyId) => shortHoldName(label, familyId).replace(/ \(.*\)$/, ""));
   return hand.length === 5 ? <><HeldCards hand={hand} mask={grade.bestMask} /> · {name}</> : name;
 };
 /** Credits lost, with dollars beside; on a multi-line machine, across every line. */
@@ -78,7 +75,7 @@ export function OptimalFeedback({ grade, session, open, onToggle }: { grade: Gra
   const { of } = placeOf(grade, session);
   return <div className="grade grade-optimal" role="status">
     <Verdict tone="optimal" title="Optimal hold" sub={open && of ? `Best of ${of} holds` : hand.length === 5
-      ? <><HeldCards hand={hand} mask={grade.chosenMask} /> · {shortHoldName(grade.chosenLabel, familyOf(session))}</> : shortHoldName(grade.chosenLabel, familyOf(session))}>
+      ? <><HeldCards hand={hand} mask={grade.chosenMask} /> · {shortHeldName(grade.chosenLabel, grade.chosenMask, session)}</> : shortHeldName(grade.chosenLabel, grade.chosenMask, session)}>
       {!open && canCompare(session) && <ShowHolds open={false} onToggle={onToggle} id={id} />}
     </Verdict>
     <Holds grade={grade} session={session} open={open} onToggle={onToggle} id={id} />

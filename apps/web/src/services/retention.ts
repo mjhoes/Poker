@@ -1,8 +1,9 @@
 import { aggregateStatistics, gradeDecision, localDay, pairHands } from "@perfect-draw/engine";
 import type { ConfusionPair, GameAnalysis, StatsObservation } from "@perfect-draw/engine";
 import { decisionSchema, newId, pairHistoryId, recordSchemas, sessionSchema } from "@perfect-draw/shared";
-import type { Records } from "@perfect-draw/shared";
+import type { HeldExtras, Records } from "@perfect-draw/shared";
 import { db, live, stamp } from "../data/db";
+import { extrasOf, joinExtras } from "./held-extras";
 
 export const RAW_DECISION_RETENTION_DAYS = 90;
 /**
@@ -46,7 +47,7 @@ export async function rollupDecisions(timeZone: string,
     const miss = (correct: string, confusedWith: string) => missed.set(JSON.stringify([correct, confusedWith]), { correct, confusedWith });
     for (const group of groups.values()) {
       const first = group[0], session = sessions.get(first.sessionId)!;
-      const ranges = new Map<string, { firstAt: number; lastAt: number }>();
+      const ranges = new Map<string, { firstAt: number; lastAt: number; extras: HeldExtras }>();
       const observations: StatsObservation[] = group.map(decision => {
         const canonical = analysis.perHand.get(decision.canonicalHandId);
         if (!canonical) throw new Error("Historical canonical hand is missing; raw history has been retained.");
@@ -57,7 +58,9 @@ export async function rollupDecisions(timeZone: string,
         }
         const bucket = JSON.stringify([localDay(decision.createdAt, timeZone), canonical.bestLabel, decision.chosenLabel]);
         const range = ranges.get(bucket);
-        ranges.set(bucket, { firstAt: Math.min(range?.firstAt ?? decision.createdAt, decision.createdAt), lastAt: Math.max(range?.lastAt ?? decision.createdAt, decision.createdAt) });
+        const mistake = { ...decision, bestLabel: canonical.bestLabel, bestMask: canonical.bestMask };
+        const extras = joinExtras(range?.extras ?? [], !decision.isCorrection && decision.evLoss > 1e-9 ? extrasOf(mistake) : []);
+        ranges.set(bucket, { extras, firstAt: Math.min(range?.firstAt ?? decision.createdAt, decision.createdAt), lastAt: Math.max(range?.lastAt ?? decision.createdAt, decision.createdAt) });
         return { bestLabel: canonical.bestLabel, chosenLabel: decision.chosenLabel, evLoss: decision.evLoss, createdAt: decision.createdAt, isCorrection: decision.isCorrection };
       });
       for (const stats of aggregateStatistics(observations, timeZone)) {
@@ -97,7 +100,9 @@ export async function rollupDecisions(timeZone: string,
       const previous = await db.records("dailyAggregates").where("bucketKey").equals(row.bucketKey).first();
       if (!previous) await db.records("dailyAggregates").add(row);
       else {
-        const combined = { ...row, id: previous.id, firstAt: Math.min(row.firstAt, previous.firstAt), lastAt: Math.max(row.lastAt, previous.lastAt) };
+        const combined = { ...row, id: previous.id, firstAt: Math.min(row.firstAt, previous.firstAt), lastAt: Math.max(row.lastAt, previous.lastAt),
+          // An archive from before extras were kept leaves its pair's extras unknown, unless it holds no mistakes.
+          extras: joinExtras(row.extras, previous.errors ? previous.extras : previous.extras ?? []) };
         for (const field of ["n", "errors", "evLostTotal", "weightedN", "weightedErrors", "weightedEvLost", "excludedCorrections"] as const) combined[field] += previous[field];
         await db.records("dailyAggregates").put(recordSchemas.dailyAggregates.parse(combined));
       }

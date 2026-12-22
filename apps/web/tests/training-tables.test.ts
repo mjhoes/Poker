@@ -2,7 +2,7 @@ import "fake-indexeddb/auto";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { analyzeHand, analyzeHandFast, canonicalizeHand, cardRank, pairHands, parseHand, standardVariant, unpackHand } from "@perfect-draw/engine";
+import { analyzeHand, analyzeHandFast, canonicalizeHand, cardRank, extraCards, pairHands, parseHand, standardVariant, unpackHand } from "@perfect-draw/engine";
 import type { GameHandResult } from "@perfect-draw/engine";
 import { getLibraryPayTable } from "@perfect-draw/paytables";
 import { loadPrecomputedAnalysis, loadPrecomputedManifest } from "@perfect-draw/precomputed";
@@ -127,6 +127,28 @@ describe("a confusion pair's hands", () => {
     await put(plain, true); // another mistake on a low pair says nothing about this one
     for (let i = 0; i < 10; i++) { expect(await engine.pairStreaks(jacks.id, 5, [pair], 10)).toEqual([i]); await put(tempting, false); }
     expect(await engine.pairStreaks(jacks.id, 5, [pair], 10)).toEqual([10]);
+  }, 60_000);
+  it("of one category (a kicker kept with the pair) are every hand of it: a kicker is always there to keep", async () => {
+    const kicker = { correct: "LP", confusedWith: "LP" }, { key } = await engine.game(jacks.id, 5);
+    expect(await Promise.all([tempting, plain, other].map(hand => engine.pairHits(jacks.id, 5, hand, [kicker])))).toEqual([[true], [true], [false]]);
+    for (let i = 0; i < 8; i++) {
+      const deal = await engine.prepareDeal(jacks.id, 5, { labels: ["LP"], pairs: [kicker] });
+      const mistakes = deal.results.filter(row => row.label === "LP" && deal.best.ev - row.ev > 1e-9);
+      // The best hold is the bare pair, and each mistake of that name keeps it with one or two more cards.
+      expect([deal.best.label, extraCards("LP", deal.best.mask)]).toEqual(["LP", 0]);
+      expect(mistakes.map(row => extraCards("LP", row.mask)).sort()).toEqual([1, 1, 1, 2, 2, 2]);
+      expect(mistakes.every(row => (row.mask & deal.best.mask) === deal.best.mask)).toBe(true);
+    }
+    const saved = await db.table("decisions").toArray();
+    await db.table("decisions").clear();
+    let at = 1;
+    const put = (canonicalHandId: number, mistake: boolean) => db.table("decisions").put({
+      id: crypto.randomUUID(), updatedAt: at, deletedAt: null, paytableId: jacks.id, coins: 5, analysisKey: key, canonicalHandId,
+      evLoss: mistake ? 0.5 : 0, isCorrection: false, attemptIndex: 0, createdAt: at++,
+    });
+    await put(plain, false); await put(plain, true); await put(tempting, false); await put(other, true); await put(plain, false);
+    expect(await engine.pairStreaks(jacks.id, 5, [kicker], 10)).toEqual([2]);
+    await db.table("decisions").clear(); await db.table("decisions").bulkPut(saved);
   }, 60_000);
   it("carries runs on from the last read, and reads history afresh when it was replaced or an answer landed out of order", async () => {
     const saved = await db.table("decisions").toArray(), { key } = await engine.game(jacks.id, 5);

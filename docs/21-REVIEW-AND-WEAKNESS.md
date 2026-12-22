@@ -114,8 +114,9 @@ so a long session still keeps them moving.
   - **A pair the table never deals** at the bet (the bet changed since the targets were read) has no run: `pairStreaks`
     gives null, it leaves the targets without counting as fixed, and no hand is dealt in its name.
   - **Same name on both sides** (low pair → low pair: a kicker was kept): the same rule, so every low pair counts, because
-    a kicker is always there to keep. Labels can't say which kicker, so such a pair can still be called fixed without
-    meeting the tempting one.
+    a kicker is always there to keep. It's shown as "Low pair, not Low pair + kicker": the name comes from the cards the
+    mistakes held (`targets[].extras`), and the pair is still its two labels. Neither says which kicker, so such a pair can
+    still be called fixed without meeting the tempting one.
 - **A pair's run** (`StatsEngine.pairStreaks`): first answers on this table at this bet (any session, however the hand
   was dealt; never a correction), newest first, on the pair's own hands. Right answers in a row count; any mistake on one
   ends the run. `PAIR_FIXED_STREAK` (10) in a row means fixed.

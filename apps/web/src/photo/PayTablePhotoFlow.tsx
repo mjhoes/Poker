@@ -11,7 +11,7 @@ import { useLibraryReturns } from "../machines/machine-info";
 import type { SaveResult } from "../services/paytables";
 import { useAppStore } from "../state/app-store";
 import { CardFace } from "../table/CardFace";
-import { gradeLabel } from "../table/Feedback";
+import { heldName } from "../table/hold-names";
 import { strategyDifferenceInWorker } from "../worker/client";
 import type { StrategyDifference } from "../worker/engine-api";
 import { closestLibraryTable, returnRank } from "./closest-table";
@@ -59,7 +59,7 @@ export function PhotoTableSummary({ result }: { result: SaveResult }) {
           <p><strong>{difference.differPct < 0.005 ? "The best hold is the same on every deal" : `The best hold changes on ${difference.differPct < 0.1 ? difference.differPct.toFixed(2) : difference.differPct.toFixed(1)}% of deals`}</strong> compared with {base.name}.</p>
           {difference.examples.length > 0 && <ul className="photo-examples">{difference.examples.map((example, index) => <li key={index}>
             <span className="photo-example-cards" aria-label={`Hand ${index + 1}`}>{example.hand.map(card => <span key={card} className="mini-card"><CardFace card={card} variant="compact" /></span>)}</span>
-            <span>Here: <strong>{gradeLabel(example.best, table.familyId)}</strong> · on {base.name}: {gradeLabel(example.baseBest, table.familyId)}</span>
+            <span>Here: <strong>{heldName(example.best, example.bestMask, table.familyId)}</strong> · on {base.name}: {heldName(example.baseBest, example.baseBestMask, table.familyId)}</span>
           </li>)}</ul>}
         </> : error ? <p className="explain-error" role="alert">{error}</p>
           : <div className="photo-progress" role="status"><span>Comparing strategy with {base.name}… the full analysis takes about 20 seconds, once.</span>

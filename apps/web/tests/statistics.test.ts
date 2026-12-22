@@ -118,6 +118,39 @@ describe("statistics worker and local service", () => {
     await db.records("decisions").bulkAdd([decision(session, { at: now - 2000, loss: 1 }), decision(session, { at: now - 1000, loss: 0 })]);
     expect(await engine.pairStreaks(table.id, 5, [pair], 10)).toEqual([1]);
   });
+  it("names a pair's extra cards from the hands saved: old mistakes, archived ones, and an archive that never kept them", async () => {
+    const now = Date.now(); vi.spyOn(Date, "now").mockReturnValue(now);
+    const { session } = await setup();
+    const id = canonicalizeHand(hand).id;
+    const pairGame = { ...game, perHand: new Map(game.perHand).set(id, { ...game.perHand.get(id)!, bestLabel: "HP" }) } satisfies GameAnalysis;
+    // Decisions as they've always been saved: the labels are the same, the holds aren't.
+    const kept = (chosenMask: number, at: number, loss = 1) => ({ ...decision(session, { at, loss }), chosenLabel: "HP", chosenMask });
+    const engine = new StatsEngine(async () => pairGame), query = { paytableId: table.id, coins: 5, timeZone: "America/New_York" };
+    const row = async () => (await engine.report(query)).confusion.map(({ bestLabel, chosenLabel, n, errors, extras }) => ({ bestLabel, chosenLabel, n, errors, extras }));
+    const old = now - 92 * 86_400_000;
+    await db.records("decisions").bulkAdd([kept(0b00011, old, 0), kept(0b00111, old + 1000), kept(0b01011, now - 1000)]);
+    // One row, keyed by its labels as before; a right answer adds nothing to the mistakes' extras.
+    const expected = { bestLabel: "HP", chosenLabel: "HP", n: 3, errors: 2, extras: [[0, 1]] };
+    expect(await row()).toEqual([expected]);
+    await rollupDecisions(query.timeZone, (table, coins) => engine.game(table, coins), now);
+    expect(await db.records("decisions").count()).toBe(1);
+    expect(await row()).toEqual([expected]);
+    // A second batch merges into the same day's row.
+    await db.records("decisions").add(kept(0b01111, old + 2000));
+    await rollupDecisions(query.timeZone, (table, coins) => engine.game(table, coins), now);
+    expect(await db.records("dailyAggregates").count()).toBe(1);
+    expect(await row()).toEqual([{ ...expected, n: 4, errors: 3, extras: [[0, 1], [0, 2]] }]);
+    // A backup carries it. An archive (or a backup) from before still loads, and its pair's extras are then unknown.
+    const envelope = JSON.parse(await backupService.export());
+    await backupService.import(JSON.stringify(envelope));
+    expect((await row())[0].extras).toHaveLength(2);
+    delete envelope.tables.dailyAggregates[0].extras;
+    await backupService.import(JSON.stringify(envelope));
+    expect(await row()).toEqual([{ ...expected, n: 4, errors: 3, extras: undefined }]);
+    await db.records("decisions").add(kept(0b00111, old + 3000));
+    await rollupDecisions(query.timeZone, (table, coins) => engine.game(table, coins), now);
+    expect(await row()).toEqual([{ ...expected, n: 5, errors: 4, extras: undefined }]);
+  });
   it("archives a partial run so new right answers carry it on", async () => {
     const now = Date.now(); vi.spyOn(Date, "now").mockReturnValue(now);
     const { session } = await setup();

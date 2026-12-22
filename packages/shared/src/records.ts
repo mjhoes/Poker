@@ -209,7 +209,13 @@ export const reviewStateSchema = z.object({
   dealt: z.array(labelSchema).max(500).default([]),
   dueReviewed: z.number().int().min(0).default(0), mistakes: z.number().int().min(0).default(0),
 });
-const targetSchema = z.object({ bestLabel: labelSchema, chosenLabel: labelSchema, weight: z.number().finite().nonnegative(), streak: z.number().int().min(0).default(0) });
+/**
+ * The extra cards held in a pair's mistakes (the engine's `extraCards`): each different [best hold, hold chosen] count
+ * once. For naming only; labels stay the key. Absent = not known for every mistake (saved before this was recorded).
+ */
+export const heldExtrasSchema = z.array(z.tuple([z.number().int().min(0).max(3), z.number().int().min(0).max(3)])).max(16).optional();
+export type HeldExtras = z.infer<typeof heldExtrasSchema>;
+const targetSchema = z.object({ bestLabel: labelSchema, chosenLabel: labelSchema, extras: heldExtrasSchema, weight: z.number().finite().nonnegative(), streak: z.number().int().min(0).default(0) });
 export const trainingSchema = z.object({
   kind: z.enum(["review", "weakness", "close_calls", "ladder", "switcher"]),
   /** No longer used (the review's daily cap). Kept so older sessions parse. */

@@ -2,8 +2,8 @@ import type { Session } from "@perfect-draw/shared";
 import { Button } from "../components/ui";
 import { Icon } from "../components/Icons";
 import type { Run } from "../hooks/useActionRunner";
-import { gradeLabel } from "../table/Feedback";
-import { shortHoldName } from "../table/hold-names";
+import { pairNames, shortHoldName } from "../table/hold-names";
+import type { NamedPair } from "../table/hold-names";
 import { trainingService } from "../services/training";
 import { betForNextDeal } from "../services/bet";
 import { useFamily, useReview, useTrainingTable } from "./useTraining";
@@ -87,18 +87,16 @@ export function WeaknessButton({ open, onToggle }: { open: boolean; onToggle: ()
     aria-label={open ? "Hide your costliest mistakes" : "Your costliest mistakes"} title="Your costliest mistakes" onClick={onToggle}><Icon name="list" size={14} /></button>;
 }
 
-type Pair = { bestLabel: string; chosenLabel: string };
 /**
  * Short names for each pair ("Unsuited KJ not Discard all five cards"), or the full ones where shortening would make a
  * pair's two holds, or two pairs, read the same (the chart's refinements are what tell them apart).
  */
-function pairNames(pairs: readonly Pair[], familyId: string) {
-  const short = pairs.map(pair => ({ best: shortHoldName(pair.bestLabel, familyId), chosen: shortHoldName(pair.chosenLabel, familyId) }));
+function shortPairNames(pairs: readonly NamedPair[], familyId: string) {
+  const short = pairs.map(pair => pairNames(pair, familyId, shortHoldName));
   const key = (names: { best: string; chosen: string }) => `${names.best}\n${names.chosen}`;
   const counts = new Map<string, number>();
   for (const names of short) counts.set(key(names), (counts.get(key(names)) ?? 0) + 1);
-  return short.map((names, index) => names.best === names.chosen || counts.get(key(names))! > 1
-    ? { best: gradeLabel(pairs[index].bestLabel, familyId), chosen: gradeLabel(pairs[index].chosenLabel, familyId) } : names);
+  return short.map((names, index) => names.best === names.chosen || counts.get(key(names))! > 1 ? pairNames(pairs[index], familyId) : names);
 }
 
 /** A pair's run of right answers: ten steps and "7/10". */
@@ -118,15 +116,15 @@ export function WeaknessStrip({ session, onClose }: { session: Session; onClose:
     <div className="weakness-strip-head"><b>Your costliest mistakes</b><span>right in a row, of {PAIR_FIXED_STREAK}</span>
       <button type="button" className="why-this-hand-close" aria-label="Hide your costliest mistakes" onClick={onClose}><Icon name="x" size={14} /></button></div>
     {targets.length || fixed.length ? <ul className="weakness-rows">
-      {pairNames(targets, familyId).map((names, index) => {
-        const target = targets[index];
-        return <li key={index} title={`${gradeLabel(target.bestLabel, familyId)}, not ${gradeLabel(target.chosenLabel, familyId)}`}>
+      {shortPairNames(targets, familyId).map((names, index) => {
+        const target = targets[index], full = pairNames(target, familyId);
+        return <li key={index} title={`${full.best}, not ${full.chosen}`}>
           <span className="weakness-row-names"><strong>{names.best}</strong> <span>not {names.chosen}</span></span>
           <RunMeter streak={target.streak} />
         </li>;
       })}
       {!!fixed.length && <li className="is-fixed"><span className="weakness-row-names"><Icon name="check" size={13} /><strong>{number(fixed.length)} fixed</strong>{" "}
-        <span>· {[...new Set(pairNames(fixed, familyId).map(names => names.best))].join(", ")}</span></span></li>}
+        <span>· {[...new Set(shortPairNames(fixed, familyId).map(names => names.best))].join(", ")}</span></span></li>}
     </ul> : <p>No costly mistakes left on this table, so hands are due reviews and ordinary deals. The list is re-read every {TARGETS_REFRESH_HANDS} hands.</p>}
   </section>;
 }
@@ -144,7 +142,7 @@ export function TrainingNote({ session, review, busy, run }: { session: Session;
   if (training.kind === "review" && !review?.done) return null;
   // So does a Weakness Trainer in play (its pairs behind the list button); its closed report keeps the full list.
   if (training.kind === "weakness" && session.status !== "closed") return null;
-  const label = (value: string) => gradeLabel(value, familyId ?? "");
+  const names = (pair: NamedPair) => { const { best, chosen } = pairNames(pair, familyId ?? ""); return <div><strong>{best}</strong><span>your hold: {chosen}</span></div>; };
   const fixed = fixedPairs(training);
   return <section className="focused-drill-note training-note" aria-label="Training plan">
     {training.kind === "ladder" ? <LadderNote session={session} />
@@ -164,11 +162,11 @@ export function TrainingNote({ session, review, busy, run }: { session: Session;
       {/* One pair per row: the best hold, the hold you tend to choose, and its run of right answers (or a check once fixed). */}
       {!!(training.targets?.length || fixed.length) && <ul className="weakness-pairs">
         {training.targets?.map((target, index) => <li key={`t${index}`}>
-          <div><strong>{label(target.bestLabel)}</strong><span>your hold: {label(target.chosenLabel)}</span></div>
+          {names(target)}
           <b className="weakness-run" aria-label={`${target.streak} of ${PAIR_FIXED_STREAK} right in a row`}>{target.streak}/{PAIR_FIXED_STREAK}</b>
         </li>)}
         {fixed.map((target, index) => <li key={`f${index}`} className="is-fixed">
-          <div><strong>{label(target.bestLabel)}</strong><span>your hold: {label(target.chosenLabel)}</span></div>
+          {names(target)}
           <b className="weakness-run"><Icon name="check" size={14} />Fixed</b>
         </li>)}
       </ul>}

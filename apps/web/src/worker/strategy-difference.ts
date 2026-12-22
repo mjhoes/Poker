@@ -38,17 +38,17 @@ export function bestHoldDiffers(id: number, mine: Analysis, base: Analysis, hand
 export function compareStrategies(mine: Analysis, base: Analysis, hands: ReadonlyMap<number, Hand>, examples = 4) {
   if (mine.familyId !== base.familyId) throw new Error("Compare with a table of the same game.");
   let total = 0, differing = 0;
-  const changes: { id: number; weight: number; best: string; baseBest: string }[] = [];
+  const changes: { id: number; weight: number; best: string; bestMask: number; baseBest: string; baseBestMask: number }[] = [];
   for (const [id, result] of mine.perHand) {
     total += result.weight;
     const other = base.perHand.get(id);
     if (!other || !bestHoldDiffers(id, mine, base, hands)) continue;
     differing += result.weight;
-    changes.push({ id, weight: result.weight, best: result.bestLabel, baseBest: other.bestLabel });
+    changes.push({ id, weight: result.weight, best: result.bestLabel, bestMask: result.bestMask, baseBest: other.bestLabel, baseBestMask: other.bestMask });
   }
   changes.sort((a, b) => b.weight - a.weight || a.id - b.id);
   return {
     differPct: total ? (differing / total) * 100 : 0,
-    examples: changes.slice(0, examples).map(change => ({ hand: [...(hands.get(change.id) ?? [])], best: change.best, baseBest: change.baseBest, dealsPct: (change.weight / total) * 100 })),
+    examples: changes.slice(0, examples).map(({ id, weight, ...holds }) => ({ hand: [...(hands.get(id) ?? [])], ...holds, dealsPct: (weight / total) * 100 })),
   };
 }
