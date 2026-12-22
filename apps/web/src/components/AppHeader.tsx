@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import type { Session } from "@perfect-draw/shared";
 import { Badge } from "./ui";
 import { creditLabel, sessionModeName, money } from "./UiHelpers";
@@ -17,16 +18,41 @@ const NAV: { route: Route; label: string }[] = [
   { route: "/settings", label: "Settings" },
 ];
 
+/** How far a link that's cut off or out of sight is from the center of the links' box; 0 when all of it shows. */
+function linkOffset(nav: Element, link: Element) {
+  const room = nav.getBoundingClientRect(), at = link.getBoundingClientRect();
+  return at.left < room.left || at.right > room.right ? (at.left + at.right - room.left - room.right) / 2 : 0;
+}
+/** Where the links scroll, centers one that doesn't fully show; one that does stays put. */
+function showLink(nav: Element, link: Element) {
+  const offset = linkOffset(nav, link);
+  if (offset) nav.scrollLeft += offset;
+}
+
 export function AppHeader({ route, openSessions, activeSessionId, shownSessionId, onSelectSession, bankrollCents }: {
   route: Route; openSessions: Session[]; activeSessionId: string | null; onSelectSession: (id: string) => void;
   /** The session the session screen is showing, if any: with only that one open, the rail repeats its title on phones. */
   shownSessionId?: string;
   /** Total across wallets; null before the first wallet exists. */ bankrollCents: number | null;
 }) {
+  const nav = useRef<HTMLElement>(null);
+  // The current page's link comes into view after a page change, and stays there when the room for it or its text changes
+  // size (a phone turned, a bigger bankroll), unless the player has swiped it away.
+  useEffect(() => {
+    const box = nav.current, link = box?.querySelector(".active");
+    if (!box || !link) return;
+    let shown = true, room = box.clientWidth;
+    const observer = new ResizeObserver(() => { room = box.clientWidth; if (shown) showLink(box, link); });
+    // A scroll that comes with a new width is the browser's, not the player's.
+    const scrolled = () => { if (box.clientWidth === room) shown = linkOffset(box, link) === 0; };
+    observer.observe(box); observer.observe(link); box.addEventListener("scroll", scrolled, { passive: true });
+    return () => { observer.disconnect(); box.removeEventListener("scroll", scrolled); };
+  }, [route]);
   return <header className="app-header">
     <div className="header-inner">
       <a className="brand" href="#/" aria-label="Perfect Draw home"><img className="brand-mark" src="/icon.svg" alt="" width="34" height="34" /><span className="brand-name">PERFECT DRAW</span></a>
-      <nav className="nav-links" aria-label="Main navigation">
+      {/* Browsers leave a half-hidden link half hidden on Tab. Not for a press: moving the link under it would lose the click. */}
+      <nav ref={nav} className="nav-links" aria-label="Main navigation" onFocus={event => { if (event.target.matches(":focus-visible")) showLink(event.currentTarget, event.target); }}>
         {NAV.map(item => <a key={item.route} className={`nav-link ${route === item.route ? "active" : ""}`} href={`#${item.route}`}>{item.label}</a>)}
       </nav>
       <UpdateNotice />

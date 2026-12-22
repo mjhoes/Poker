@@ -29,6 +29,7 @@ const versionArrives = (page: Page) => page.evaluate(() => {
 const updateButton = (page: Page) => page.getByRole("status").getByRole("button", { name: "Update now", exact: true });
 
 test("Update now fits every width without moving the hand being played, and the hand survives the update", async ({ page }) => {
+  test.setTimeout(150_000);
   const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
   await createPlayTable(page);
   await page.getByRole("button", { name: "Deal hand", exact: true }).click();
@@ -36,7 +37,7 @@ test("Update now fits every width without moving the hand being played, and the 
   await chooseMask(page, 0b00110);
   const box = async (selector: string) => (await page.locator(selector).first().boundingBox())!;
   const places = async () => ({ header: await box(".app-header"), nav: await box(".nav-links"), heading: await box("main h1"), draw: await page.getByRole("button", { name: "Draw", exact: true }).boundingBox() });
-  for (const width of [1440, 1280, 390, 375, 320]) {
+  for (const width of [1440, 1280, 1180, 1024, 844, 768, 390, 375, 320]) {
     await page.setViewportSize({ width, height: 844 });
     await page.reload();
     await expect(page.getByRole("button", { name: "Draw", exact: true })).toBeEnabled();
@@ -54,6 +55,8 @@ test("Update now fits every width without moving the hand being played, and the 
     expect(button.x + button.width, `${width} px wide`).toBeLessThanOrEqual(chip.x);
     expect(chip.x + chip.width).toBeLessThanOrEqual(width);
     await expect(page.getByRole("link", { name: "Perfect Draw home" })).toBeVisible();
+    // The links make room for the button by scrolling, with the current page's link still in view.
+    await expect.poll(async () => { const nav = await box(".nav-links"), link = await box(".nav-link.active"); return link.x >= nav.x - 1 && link.x + link.width <= nav.x + nav.width + 1; }, { message: `${width} px wide` }).toBe(true);
   }
   const paid = await readPlayState(page);
   await updateButton(page).click();

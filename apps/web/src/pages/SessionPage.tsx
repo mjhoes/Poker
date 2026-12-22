@@ -107,6 +107,8 @@ export function SessionPage({ session, felt, sessions, analysis, analysisError, 
         return;
       }
       if (event.key === " " || event.key === "Enter") {
+        // A section heading such as "Table details" opens or closes; the hint around a disabled button does nothing.
+        if (target.closest("summary") || target.matches(".tooltip-anchor")) return;
         if (actionButton) event.preventDefault();
         else if (interactive && !cardButton) return;
         else event.preventDefault();

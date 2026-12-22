@@ -2,7 +2,8 @@
 
 /* ── Header bar ── */
 .session-bar { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin: 0 0 18px; }
-.session-bar h1 { font-size: clamp(28px, 3.6vw, 40px); }
+.session-bar-title { min-width: 0; }
+.session-bar h1 { font-size: clamp(28px, 3.6vw, 40px); overflow-wrap: anywhere; }
 .session-eyebrow { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
 .session-eyebrow .badge { letter-spacing: .06em; }
 .session-bar-meta { margin: 7px 0 0; color: var(--muted); font-size: var(--text-md); }
@@ -368,8 +369,7 @@ button.hold-option-head:focus-visible { outline: 2px solid var(--felt); outline-
 @media (max-width: 680px) {
   /* One row on phones: the name, then Pause and Close session as icon buttons. Their text stays for screen readers. */
   .session-bar { align-items: center; gap: 10px; margin-bottom: 12px; }
-  .session-bar-title { min-width: 0; }
-  .session-bar h1 { font-size: 21px; line-height: 1.2; overflow-wrap: anywhere; text-wrap: balance; }
+  .session-bar h1 { font-size: 21px; line-height: 1.2; text-wrap: balance; }
   .session-eyebrow { margin-bottom: 4px; }
   .session-eyebrow.is-routine { display: none; }
   .session-bar-meta { display: none; }

@@ -118,7 +118,9 @@ hold masks must be remapped to the user's original card order before use.
 - Feedback modes are warn-before-draw, show-after-draw and silent-until-report.
   Closed reports show hands, coin-in, net, errors/rate, EV loss, largest hit and
   the top three mistakes. Cards and controls support 1–5 and Space/Enter without
-  stealing form input or Ctrl+1–9 session switching.
+  stealing form input, Ctrl+1–9 session switching, or Space/Enter from a focused
+  section heading ("Table details"), which they open or close (except under a hold
+  warning). On the disabled "Close session" they do nothing.
 - `pnpm test:e2e` includes ten-hand multi-line play, keyboard use, corrections,
   full decision audits and mobile drill feedback timing. `pnpm test:offline`
   also reloads a pending production hand and completes it while offline.
@@ -729,6 +731,14 @@ R3 — why one hold beats another:
   buttons. Their text is clipped, not removed, so the names stay. The detail line shows only what a custom name leaves
   out (`table/session-title.ts`); the mode eyebrow shows only when paused; the open-sessions rail hides on the session
   screen when that session is the only one open. Below 360 px the pay table tightens its padding so 320 px fits.
+- **No page slides sideways** (`e2e/sideways.spec.ts`: every route with saved data, 320 to 1440 px).
+  - Above 680 px the header is one row, and the links scroll in whatever room the brand and bankroll leave, so there is no
+    width to keep in step with the number of links or the size of the bankroll. All nine fit from about 1180 px. Phones
+    upright keep their own row of links. `AppHeader` scrolls the current page's link, or one reached with Tab, into view, and
+    leaves links the player swiped away where they are.
+  - Text that shows a player's own name uses `overflow-wrap: anywhere`: a name can be 100 letters without a space.
+  - A box that scrolls sideways needs `position: relative` if it holds `.visually-hidden` text (`.table-scroll`):
+    otherwise that text isn't clipped with the rest and widens the page.
 - **App updates** (`src/updates.ts`, `components/UpdateNotice.tsx`; VitePWA `registerType: "prompt"`, registered by the
   app itself because VitePWA's client reloads every tab):
   - **A new version waits.** The old one keeps all its own precached files. "Update now" (a button in a status region)
