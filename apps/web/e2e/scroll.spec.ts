@@ -128,6 +128,9 @@ test("a section link still opens its section; a change of search alone doesn't m
   await link(page, "Statistics").click();
   const addKey = page.getByRole("link", { name: "Add an AI key to get a coach report" });
   await expect(addKey).toBeVisible({ timeout: 60_000 });
+  // After a reload the browser restores the page's place; the first link tapped then must open its section all the same.
+  await page.reload();
+  await expect(addKey).toBeVisible({ timeout: 60_000 });
   // The place at the tap itself: Playwright scrolls to the link first.
   await addKey.evaluate(element => element.addEventListener("click", () => { Object.assign(window, { leftAt: Math.round(window.scrollY) }); }));
   await addKey.click();
