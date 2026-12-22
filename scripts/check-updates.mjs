@@ -1,9 +1,9 @@
 /*
  * Checks the built app (apps/web/dist) for what keeps updates safe (replit.md, "App updates"): the service worker waits
- * to be told to take over, and the app is what registers and tells it. The unit and browser tests can't see either: they
+ * to be told to take over and keeps the files the running version needs, and the app is what registers and tells it. The unit and browser tests can't see either: they
  * run without the build. Usage: node scripts/check-updates.mjs [build folder]
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import vm from "node:vm";
 
@@ -15,14 +15,16 @@ const read = name => {
 };
 const problems = [];
 
-/** Runs sw.js with stand-ins for the browser and Workbox, counting its calls to skipWaiting (take over now). */
+/** Runs sw.js with stand-ins for the browser and Workbox, counting its calls to skipWaiting (take over now) and noting what it keeps offline. */
 let takeovers = 0;
+const kept = new Set();
+const precache = entries => { for (const entry of entries) kept.add(entry.url ?? entry); };
 const skipWaiting = () => { takeovers++; return Promise.resolve(); };
 const listeners = [];
-const anything = new Proxy(function () {}, { get: (_target, name) => name === "skipWaiting" ? skipWaiting : name === Symbol.toPrimitive ? () => "" : anything, apply: () => anything, construct: () => anything });
+const anything = new Proxy(function () {}, { get: (_target, name) => name === "skipWaiting" ? skipWaiting : name === "precacheAndRoute" ? precache : name === Symbol.toPrimitive ? () => "" : anything, apply: () => anything, construct: () => anything });
 const self = {
   skipWaiting, location: { href: "https://app.example/sw.js" }, addEventListener: (type, listener) => listeners.push([type, listener]),
-  define: (_dependencies, factory) => factory(anything),
+  define: (dependencies, factory) => factory(...dependencies.map(() => anything)),
 };
 vm.runInNewContext(read("sw.js"), { self, define: self.define, location: self.location, addEventListener: self.addEventListener, skipWaiting, URL, Promise });
 const send = (type, event = {}) => { for (const [name, listener] of listeners) if (name === type) listener({ waitUntil() {}, ...event }); };
@@ -31,6 +33,13 @@ if (takeovers) problems.push(`The service worker takes over by itself, which del
 takeovers = 0;
 send("message", { data: { type: "SKIP_WAITING" } });
 if (takeovers !== 1) problems.push(`The service worker ignores the SKIP_WAITING message, so "Update now" can't work.`);
+
+// The engine, the PDF code and the pages have to go on loading after the server has only a newer version's files.
+const ONLINE_ONLY = /^assets\/(anthropic|openai|heic-to)-[^/]*\.js$/; // vite.config.ts, globIgnores
+const needed = ["index.html", ...readdirSync(join(dist, "assets")).filter(name => /\.(js|css)$/.test(name)).map(name => `assets/${name}`).filter(name => !ONLINE_ONLY.test(name))];
+const left = needed.filter(name => !kept.has(name)), absent = [...kept].filter(name => !existsSync(join(dist, name)));
+if (left.length) problems.push(`The service worker doesn't keep ${left.join(", ")}. After the next update, a page still running would lose what it hasn't loaded yet.`);
+if (absent.length) problems.push(`The service worker lists files that aren't in the build, so it can't install: ${absent.join(", ")}.`);
 
 // startUpdates() is the only code that listens for "controllerchange"; when nothing calls it, the build drops it.
 const page = read("index.html");
@@ -41,4 +50,4 @@ if (page.includes("registerSW.js")) problems.push("VitePWA registers the service
 
 for (const problem of problems) console.error(`check-updates: ${problem}`);
 if (problems.length) process.exit(1);
-console.log("check-updates: a new version waits for the player, and the app offers it.");
+console.log(`check-updates: a new version waits for the player, the app offers it, and all ${kept.size} files of the running one are kept.`);

@@ -153,6 +153,12 @@ describe("code that can't be loaded", () => {
     await expect(updates.loadPart("The PDF maker", gone, "Extra note.")).rejects.toThrow(`${NEEDS} Extra note.`);
   });
 
+  it("knows Safari's words for a web page in the file's place, as a Wi-Fi sign-in sends", async () => {
+    const { updates } = await start();
+    const page = new TypeError("'text/html' is not a valid JavaScript MIME type.");
+    await expect(updates.loadPart("The PDF maker", () => Promise.reject(page))).rejects.toThrow("The PDF maker couldn't be loaded. Check your connection and try again.");
+  });
+
   it("doesn't blame the connection, or an update, for code that loaded and then failed", async () => {
     const { updates, registration } = await start();
     registration.find(); registration.finish();

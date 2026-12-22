@@ -94,8 +94,8 @@ export function updateNeeded(part: string): string | null {
   return `${part} needs the new version of Perfect Draw${downloading ? ", which is downloading" : ""}. ${press} Update now ${downloading ? "when it appears " : ""}at the top of the screen, then try again.`;
 }
 
-/** How Chrome and Edge, Firefox, Safari and Vite (for a stylesheet) say that a file couldn't be fetched. */
-const NOT_FETCHED = /dynamically imported module|importing a module script failed|unable to preload/i;
+/** How Chrome and Edge, Firefox, Safari (also for a web page in its place, as from a Wi-Fi sign-in) and Vite (for a stylesheet) say that a file couldn't be fetched. */
+const NOT_FETCHED = /dynamically imported module|importing a module script failed|unable to preload|not a valid javascript mime type/i;
 /**
  * Loads code that's fetched on first use. A failure says what to do about it instead of naming a missing file; `note`
  * is added when that means updating.
