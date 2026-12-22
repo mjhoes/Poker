@@ -244,7 +244,8 @@ test("a kicker kept with a low pair is named wherever the mistake is: at the tab
   const fits = async () => {
     for (const width of [390, 375, 320, 1280]) {
       await page.setViewportSize({ width, height: 844 });
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      // Measured once drawn: Statistics' charts take the new width in the frame after the change, just before it shows.
+      expect(await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(document.documentElement.scrollWidth)))))).toBe(width);
     }
   };
   /** The best hold is the bare pair; `extra` more cards are kept with it. */
