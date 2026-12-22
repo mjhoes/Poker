@@ -3,6 +3,7 @@ import type { Machine } from "@perfect-draw/shared";
 import { Badge, Button } from "../components/ui";
 import type { Run } from "../hooks/useActionRunner";
 import { errorMessage } from "../hooks/useActionRunner";
+import { useLatestRead } from "../hooks/useLatestRead";
 import { gradeLabel } from "../table/Feedback";
 import { findPaytable } from "../paytables/catalog";
 import { trainingService } from "../services/training";
@@ -91,14 +92,12 @@ export function TrainPage({ machines, busy, run, onOpenRoom }: { machines: Machi
   const now = Date.now();
   const targetsKey = machine ? `${machine.paytableId}:${machine.coins}` : "";
 
-  useEffect(() => {
-    if (!machine) return;
-    let cancelled = false;
-    setTargets({ key: targetsKey });
-    trainingService.mistakes(machine.paytableId, machine.coins)
-      .then(({ targets: value, open }) => { if (!cancelled) setTargets({ key: targetsKey, value, open }); }, reason => { if (!cancelled) setTargets({ key: targetsKey, error: errorMessage(reason) }); });
-    return () => { cancelled = true; };
-  }, [targetsKey, review?.version]); // eslint-disable-line react-hooks/exhaustive-deps -- re-rank as answers land and quiet sessions close
+  // After the cards, so history is read once on opening; again as answers land and quiet sessions close.
+  const targetsVersion = table && review ? review.version : tableInfo?.error ? "" : null;
+  useLatestRead(machine && targetsVersion !== null ? `${targetsKey}:${targetsVersion}` : null, () =>
+    trainingService.mistakes(machine!.paytableId, machine!.coins).then(
+      ({ targets: value, open }) => () => setTargets({ key: targetsKey, value, open }),
+      reason => () => setTargets({ key: targetsKey, error: errorMessage(reason) })));
 
   async function start(kind: "review" | "weakness" | "close_calls") {
     if (!machine) return;

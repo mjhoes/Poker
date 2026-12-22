@@ -89,7 +89,9 @@ async function readMistakes(paytableId: string, coins: number, forMastered: bool
   const costly = report.confusion.filter(pair => pair.weightedEvLost > 0).sort((a, b) => b.weightedEvLost - a.weightedEvLost);
   // A pair's run also counts its hold's variants, so a quiet answer to one of those could show too.
   const isHidden = (pair: { bestLabel: string }) => [...hidden].some(label => ofKind(label, pair.bestLabel));
-  const candidates = costly.filter(pair => !isHidden(pair)), open = new Set([...hidden, ...costly.filter(isHidden).map(pair => pair.bestLabel)]);
+  // The types whose cards hold a pair's mistakes: a tied hand's answer counts on the card of the name it was saved with.
+  const typesOf = (pair: (typeof costly)[number]) => [pair.bestLabel, ...pair.savedAs ?? []];
+  const candidates = costly.filter(pair => !isHidden(pair)), open = new Set([...hidden, ...costly.filter(isHidden).flatMap(typesOf)]);
   const streaks = new Map<(typeof candidates)[number], number | null>();
   const read = async (pairs: typeof candidates) => {
     if (!pairs.length) return;
@@ -97,7 +99,7 @@ async function readMistakes(paytableId: string, coins: number, forMastered: bool
     pairs.forEach((pair, index) => streaks.set(pair, found[index]));
   };
   // The graduated types' runs come with the first batch: each call can walk far back through history, so one is cheaper.
-  await read(candidates.filter((pair, index) => index < TARGET_BATCH || types.has(pair.bestLabel)));
+  await read(candidates.filter((pair, index) => index < TARGET_BATCH || typesOf(pair).some(label => types.has(label))));
   // Then a batch at a time until five unfixed pairs are found: fixing the costliest pairs brings on the next ones.
   const targets: Target[] = [];
   for (let at = 0; at < candidates.length && targets.length < 5; at += TARGET_BATCH) {
@@ -108,7 +110,7 @@ async function readMistakes(paytableId: string, coins: number, forMastered: bool
       if (streak !== null && streak < PAIR_FIXED_STREAK) targets.push({ bestLabel: pair.bestLabel, chosenLabel: pair.chosenLabel, weight: pair.weightedEvLost, streak });
     }
   }
-  for (const [pair, streak] of streaks) if (types.has(pair.bestLabel) && streak !== null && streak < PAIR_FIXED_STREAK) open.add(pair.bestLabel);
+  for (const [pair, streak] of streaks) if (streak !== null && streak < PAIR_FIXED_STREAK) for (const label of typesOf(pair)) if (types.has(label)) open.add(label);
   return { targets: targets.slice(0, 5), open };
 }
 

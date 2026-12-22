@@ -76,6 +76,7 @@ export class StatsEngine {
     let excludedIncompatible = 0, undenominatedArchived = 0;
     const denominations = new Set<number>();
     const observations = [];
+    const savedAs = new Map<string, Set<string>>(), pairKey = (row: { bestLabel: string; chosenLabel: string }) => JSON.stringify([row.bestLabel, row.chosenLabel]);
     for (const raw of decisions) {
       if (!live(raw) || raw.createdAt < (query.since ?? 0) || raw.createdAt > until) continue;
       const decision = decisionSchema.parse(raw);
@@ -89,6 +90,10 @@ export class StatsEngine {
       const canonical = analysis.perHand.get(decision.canonicalHandId);
       if (!canonical) throw new Error("A saved decision is absent from the selected game analysis.");
       canonicalLabels.set(decision.id, canonical.bestLabel);
+      if (decision.bestLabel !== canonical.bestLabel && !decision.isCorrection && decision.evLoss > 1e-9) {
+        const key = pairKey({ ...decision, bestLabel: canonical.bestLabel });
+        savedAs.set(key, (savedAs.get(key) ?? new Set()).add(decision.bestLabel));
+      }
       observations.push({
         bestLabel: canonical.bestLabel, chosenLabel: decision.chosenLabel, evLoss: decision.evLoss,
         createdAt: decision.createdAt, isCorrection: decision.isCorrection,
@@ -118,8 +123,10 @@ export class StatsEngine {
         switcherSession: session.training?.kind === "switcher", inScope: canonicalLabels.has(row.id),
       });
     }
+    const stats = computeStatistics(observations, categoryDistribution(analysis), now, { timeZone: query.timeZone, aggregates });
+    const confusion = stats.confusion.map(row => { const names = savedAs.get(pairKey(row)); return names ? { ...row, savedAs: [...names].sort() } : row; });
     return {
-      ...computeStatistics(observations, categoryDistribution(analysis), now, { timeZone: query.timeZone, aggregates }), excludedIncompatible,
+      ...stats, confusion, excludedIncompatible,
       denominations: [...denominations].sort((a, b) => a - b), undenominatedArchived, context: analyzeContext(context),
     };
   }
