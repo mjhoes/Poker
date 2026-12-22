@@ -1,4 +1,4 @@
-import { describeExtraCards, describeLabel, extraCards } from "@perfect-draw/engine";
+import { chartTerms, describeExtraCards, describeLabel, extraCards } from "@perfect-draw/engine";
 import type { HeldExtras } from "@perfect-draw/shared";
 
 type FamilyId = Parameters<typeof describeLabel>[1];
@@ -8,6 +8,10 @@ export const gradeLabel = (label: string, familyId: string) => {
   try { return describeLabel(label, familyId as FamilyId); }
   catch { return label; }
 };
+
+/** What the terms in these labels' names mean. A label the engine doesn't know is shown as it is, so it explains nothing. */
+export const explainTerms = (labels: readonly string[], familyId: string, options?: Parameters<typeof chartTerms>[2]) =>
+  chartTerms(labels.flatMap(label => label.split(" / ")).filter(label => gradeLabel(label, familyId) !== label), familyId as FamilyId, options);
 
 /**
  * A hold's name short enough for one line on a phone: "2 to a Royal (K–J)", "Unsuited KQJ", "4 to an Inside Straight".

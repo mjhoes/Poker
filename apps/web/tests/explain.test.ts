@@ -4,7 +4,7 @@ import { analyzeHandFast, parseHand, standardVariant } from "@perfect-draw/engin
 import { getLibraryPayTable } from "@perfect-draw/paytables";
 import { aiExplanationSchema } from "@perfect-draw/shared";
 import { db, initializeDatabase } from "../src/data/db";
-import { checkNumbers, comparisonKey, explainFacts, factNumbers } from "../src/ai/explain-facts";
+import { checkNumbers, comparisonKey, EXPLAIN_PROMPT_VERSION, explainFacts, factNumbers } from "../src/ai/explain-facts";
 import { explainService } from "../src/ai/explain";
 import { setProviderFactory } from "../src/ai/router";
 import { aiService, usageService, useAiStore } from "../src/ai/store";
@@ -145,20 +145,41 @@ describe("explaining a comparison", () => {
       expect(await explainService.latest(key, chart)).toEqual(record);
     }
   });
+  /** A saved explanation as it was before charts were recorded: none in the row or in its ID. */
+  const saveOlder = async (olderKey: string) => {
+    replies.push(good);
+    const { chart: _chart, ...record } = (await explainService.explain({ key: olderKey, facts, provider: "anthropic", tier: "heavy" })).record;
+    await db.records("aiExplanations").delete(record.id);
+    const older = aiExplanationSchema.parse({ ...record, id: `v${EXPLAIN_PROMPT_VERSION}|${record.provider}|${record.model}|${olderKey}` });
+    await db.records("aiExplanations").put(older);
+    return older;
+  };
   it("one saved before charts were recorded counts as Expert's at max bet, and as no chart's below it", async () => {
-    const save = async (saveKey: string) => {
-      replies.push(good);
-      const { chart: _chart, ...old } = (await explainService.explain({ key: saveKey, facts, provider: "anthropic", tier: "heavy" })).record;
-      await db.records("aiExplanations").put(aiExplanationSchema.parse(old));
-      return old;
-    };
-    const old = await save(key);
-    expect(await explainService.saved(key, "anthropic", "heavy", "Expert")).toEqual(old);
+    const older = await saveOlder(key);
+    expect(await explainService.saved(key, "anthropic", "heavy", "Expert")).toEqual(older);
     expect(await explainService.saved(key, "anthropic", "heavy", "Beginner")).toBeNull();
     expect(await explainService.latest(key, "Beginner")).toBeNull();
     const oneCoin = comparisonKey({ hand, paytableId: table.id, coins: 1, bestMask: royalDraw, otherMask: sevens });
-    const plain = await save(oneCoin);
+    const plain = await saveOlder(oneCoin);
+    expect(await explainService.saved(oneCoin, "anthropic", "heavy", "Beginner")).toEqual(plain);
     expect(await explainService.latest(oneCoin, "Beginner")).toEqual(plain);
+    // Asked again below max bet, the new one is what reopens.
+    await db.records("aiExplanations").update(plain.id, { createdAt: plain.createdAt - 1000 });
+    replies.push({ ...good, summary: "Asked again." });
+    const again = (await explainService.explain({ key: oneCoin, facts, provider: "anthropic", tier: "heavy" })).record;
+    expect(await explainService.saved(oneCoin, "anthropic", "heavy", "Beginner")).toEqual(again);
+  });
+  it("one given no chart's line (none could be found) replaces neither an older one nor a chart's", async () => {
+    const older = await saveOlder(key);
+    replies.push({ ...good, summary: "With no chart's line." });
+    const plain = (await explainService.explain({ key, facts, provider: "anthropic", tier: "heavy" })).record;
+    expect(plain.chart).toBeNull();
+    expect(await db.records("aiExplanations").get(older.id)).toEqual(older);
+    // It quotes no chart, so it suits a player on Beginner; on Expert, the one with that chart's line still comes first.
+    expect(await explainService.saved(key, "anthropic", "heavy", "Beginner")).toEqual(plain);
+    expect(await explainService.latest(key, "Beginner")).toEqual(plain);
+    expect(await explainService.saved(key, "anthropic", "heavy", "Expert")).toEqual(older);
+    expect(await explainService.latest(key, "Expert")).toEqual(older);
   });
   it("retries when the reply invents a number, then shows nothing if it does again", async () => {
     replies.push({ ...good, why: "A royal comes 1 in 1,000 draws." }, good);

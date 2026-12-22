@@ -544,6 +544,29 @@ test("Strategy Ladder: one saved before lessons, in the middle of a line, goes o
   expect((await openSession(page)).training!.ladder).toMatchObject({ step: 9, pending: null });
 });
 
+test("Strategy Ladder: what the chart's terms mean, closed until asked for, on every phone width", async ({ page }) => {
+  await createPlayTable(page);
+  await page.getByRole("link", { name: "Train", exact: true }).click();
+  const panel = page.getByRole("region", { name: "Climb a strategy chart" });
+  const summary = panel.getByText("What the terms mean", { exact: true }), terms = panel.locator(".chart-terms dt");
+  await expect(summary).toBeVisible({ timeout: 60_000 }); // the first visit builds the table's training data in the engine
+  await expect(terms.first()).toBeHidden();
+  await panel.getByRole("button", { name: "Expert", exact: true }).click();
+  await summary.click();
+  await expect(terms).toHaveText(["Type 1", "Type 2", "Type 3", "Open-Ended", "Inside", "High cards", "No penalty cards"]);
+  await expect(panel.getByRole("definition").first()).toHaveText(/^Count the ranks your three cards skip .+ Example: 5♥ 6♥ 7♥ skips no rank\./);
+  for (const width of [390, 375, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    expect(await panel.locator(".chart-terms").evaluate(box => box.scrollWidth - box.clientWidth)).toBe(0);
+  }
+  // Another chart, its own terms: Beginner has no type 3 and names no penalty cards.
+  await panel.getByRole("button", { name: "Beginner", exact: true }).click();
+  await expect(summary).toBeVisible();
+  if (!await terms.first().isVisible()) await summary.click();
+  await expect(terms).toHaveText(["Type 1", "Type 2", "Open-Ended", "Inside", "High cards"]);
+});
+
 test("Pay Table Switcher: the same cards on two pay tables, then how they compare", async ({ page }) => {
   const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
   await createPlayTable(page);

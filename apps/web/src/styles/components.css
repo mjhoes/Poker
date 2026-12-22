@@ -135,6 +135,13 @@
 .disclosure-chevron { display: inline-grid; transition: transform var(--dur-base) ease; }
 .disclosure[open] > summary .disclosure-chevron { transform: rotate(90deg); }
 .disclosure-body { padding-top: 2px; }
+/* What the terms mean: under a strategy chart, or a line of one. */
+.chart-terms { width: 100%; margin-top: 0; }
+.chart-terms dl { display: grid; gap: 8px; margin: 8px 0 0; font-size: var(--text-sm); line-height: 1.45; }
+.chart-terms dt { color: var(--ink); font-weight: 700; }
+.chart-terms dd { margin: 0; color: var(--muted); }
+.chart-terms dd span { display: block; }
+.chart-terms dd b { font-weight: inherit; white-space: nowrap; }
 
 .badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: var(--radius-pill); background: #e6e9e1; color: #4b584f; font-size: 10px; font-weight: 800; letter-spacing: .06em; line-height: 1.4; text-transform: uppercase; white-space: nowrap; }
 .badge-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
