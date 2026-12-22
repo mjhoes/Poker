@@ -140,6 +140,31 @@ describe("a clock that moves back", () => {
     expectRunningBalances(await app.wallets.ledger(wallet.id), (await app.db.records("wallets").get(wallet.id))!.balanceCents);
   });
 
+  it("keeps every entry as saved when more than one order adds up, and says the order was worked out", async () => {
+    const { followsIds } = await import("../src/services/ledger-order");
+    const wallet = await app.wallets.create({ name: "Bankroll", initialCents: 10_000 });
+    expect(followsIds(await app.wallets.ledger(wallet.id))).toBe(true);
+    // Two round trips from $100, by a $50 and by a $25: swapped, the balances still chain. The ids put the second first.
+    const envelope = JSON.parse(await app.backup.export()) as Envelope, [first] = envelope.tables.walletLedger;
+    const amounts = [[10_000, 10_000], [-5000, 5000], [5000, 10_000], [-2500, 7500], [2500, 10_000]], at = [0, 10, 11, 2, 3].map(minutes => START + minutes * 60_000);
+    envelope.tables.walletLedger = amounts.map(([amountCents, balanceAfterCents], index) =>
+      ({ ...first, type: index ? "adjust" as const : "topup" as const, id: idAt(at[index]), createdAt: at[index], amountCents, balanceAfterCents }));
+    const inOrder = [...envelope.tables.walletLedger].sort((a, b) => a.id < b.id ? -1 : 1);
+    await app.backup.import(JSON.stringify(envelope));
+    // Either trip may be listed first, and nothing saved can tell; ids alone already chain here, as they always did.
+    expect(await app.db.records("walletLedger").toArray()).toEqual(inOrder);
+    expect(followsIds(await app.wallets.ledger(wallet.id))).toBe(true);
+    // With the first trip split by the clock change, ids no longer chain: the list has to be worked out, and is marked so.
+    envelope.tables.walletLedger[2] = { ...envelope.tables.walletLedger[2], id: idAt(START + 60_000), createdAt: START + 60_000 };
+    await app.backup.import(JSON.stringify(envelope));
+    const rows = await app.wallets.ledger(wallet.id);
+    expectRunningBalances(rows, 10_000);
+    expect(followsIds(rows)).toBe(false);
+    expect((await app.db.records("walletLedger").toArray()).map(row => [row.id, row.createdAt, row.amountCents, row.balanceAfterCents]).sort())
+      .toEqual(envelope.tables.walletLedger.map(row => [row.id, row.createdAt, row.amountCents, row.balanceAfterCents]).sort());
+    expect((await app.db.records("wallets").get(wallet.id))!.balanceCents).toBe(10_000);
+  });
+
   it("orders 50,000 entries that share a few balances in near-linear time", async () => {
     const { orderLedger } = await import("../src/services/ledger-order");
     let balance = 0;

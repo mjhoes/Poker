@@ -11,12 +11,16 @@ function addsUp(rows: readonly Entry[]) {
   });
 }
 
+/** Are these entries, newest first, in the order of their ids? If not, `orderLedger` had to work the order out. */
+export const followsIds = (rows: readonly Pick<Entry, "id">[]) => rows.every((row, index) => index === 0 || row.id < rows[index - 1].id);
+
 /**
  * One wallet's entries, oldest first, or null if no order of them adds up. Ids follow the device clock, so entries made
  * after it was moved back sort too early (`byId` is false for those). Then the entries themselves give an order: each
  * one leads from the balance before it to the balance after it, so an order that adds up is a path from zero that uses
- * every entry once (an Eulerian trail, found with Hierholzer's algorithm). Several paths can fit when balances repeat;
- * this one prefers the entry with the next id, which follows each stretch between clock changes. Near-linear time.
+ * every entry once (an Eulerian trail, found with Hierholzer's algorithm). Several paths can fit when balances repeat, and
+ * nothing saved tells which one happened: this one prefers the entry with the next id, which follows each stretch between
+ * clock changes. The total is the same for all of them; a list that shows the order says it was worked out. Near-linear time.
  */
 export function orderLedger<T extends Entry>(rows: readonly T[]): { rows: T[]; byId: boolean } | null {
   const sorted = [...rows].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);

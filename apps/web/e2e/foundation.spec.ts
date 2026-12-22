@@ -154,6 +154,8 @@ test("a backup restores after the device clock moved back, and one that couldn't
   await page.getByRole("link", { name: "Wallets", exact: true }).click();
   await addCredits("5");
   await expect(balances).toHaveText(["$105.00", "$100.00"]);
+  const note = page.getByText("The device's clock moved back while this wallet was in use");
+  await expect(note).toHaveCount(0); // new entries keep their order, whatever the clock says
 
   await page.getByRole("link", { name: "Settings", exact: true }).click();
   const good = await exportFile(), saved = await readLedger();
@@ -166,6 +168,7 @@ test("a backup restores after the device clock moved back, and one that couldn't
   await expect(page.getByText(/Backup restored:/)).toHaveCount(0); // it reloads
   await page.getByRole("link", { name: "Wallets", exact: true }).click();
   await expect(balances).toHaveText(["$105.00", "$100.00"]);
+  await expect(note).toBeVisible();
 
   // A damaged file is refused, and nothing changes, also after a reload.
   const before = await readLedger();
