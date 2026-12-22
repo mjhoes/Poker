@@ -187,6 +187,23 @@ describe("live casino session", () => {
     await expect(casinoService.edit(seen.id, { cashInCents: 15_000, cashOutCents: 3_000 }, closed.updatedAt)).rejects.toThrow("This session just changed");
     expect((await casinoService.list())[0]).toEqual(corrected);
   });
+
+  it("tells changes apart that land in the same millisecond, or after the clock moved back", async () => {
+    const { trip: saved } = await trip();
+    for (const minutes of [0, -30]) {
+      const session = await casinoService.start({ tripId: saved.id, denominationCents: 25, coins: 5, cashInCents: 10_000 });
+      advance(60);
+      const seen = await casinoService.addCash(session.id, 1_000);
+      advance(minutes);
+      const changed = await casinoService.addCash(session.id, 1_000);
+      expect(changed.updatedAt).toBeGreaterThan(seen.updatedAt);
+      const readings = { cashInCents: 12_000, cashOutCents: 0 };
+      await expect(casinoService.close(session.id, readings, seen.updatedAt)).rejects.toThrow("This session just changed");
+      const closed = await casinoService.close(session.id, readings, changed.updatedAt);
+      await casinoService.edit(session.id, { ...readings, cashOutCents: 500 }, closed.updatedAt);
+      await expect(casinoService.edit(session.id, readings, closed.updatedAt)).rejects.toThrow("This session just changed");
+    }
+  });
 });
 
 it("backs up and restores the cruise records", async () => {

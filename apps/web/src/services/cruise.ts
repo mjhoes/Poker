@@ -100,13 +100,16 @@ export const tripService = {
 export const CASHED_OUT = "This casino session has already been cashed out.";
 export const CHANGED_ELSEWHERE = "This session just changed, perhaps in another tab. Check the readings below, then save again.";
 const sessions = () => db.records("casinoSessions");
-/** `seenAt`: the `updatedAt` of the copy the new readings are based on; a session changed since then is left alone. */
+/**
+ * `seenAt`: the `updatedAt` of the copy the new readings are based on; a session changed since then is left alone. Every
+ * change gets a later `updatedAt`, even within a millisecond or after the clock moved back, so no two look the same.
+ */
 async function update(id: string, change: (session: CasinoSession) => Partial<CasinoSession>, requireLive = true, seenAt?: number) {
   return db.transaction("rw", sessions(), async () => {
     const session = await requireRecord("casinoSessions", id);
     if (requireLive && session.endedAt !== null) throw new Error(CASHED_OUT);
     if (seenAt !== undefined && session.updatedAt !== seenAt) throw new Error(CHANGED_ELSEWHERE);
-    const row = parse(casinoSessionSchema, { ...session, ...change(session), updatedAt: Date.now() });
+    const row = parse(casinoSessionSchema, { ...session, ...change(session), updatedAt: Math.max(Date.now(), session.updatedAt + 1) });
     await sessions().put(row);
     return row;
   });
