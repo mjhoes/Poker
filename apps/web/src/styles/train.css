@@ -62,11 +62,11 @@
 .lesson-rule, .lesson-when, .lesson-beats { max-width: 60ch; margin: 0; font-size: var(--text-md); line-height: 1.45; }
 .lesson-rule strong { font-size: 16px; line-height: 1.35; }
 .lesson-when { color: var(--felt-muted); }
-.ladder-lesson .link-button { color: var(--felt-accent); font-size: var(--text-sm); }
+.ladder-lesson .link-button { color: var(--felt-ink); font-size: var(--text-sm); }
 .lesson-cards { padding-top: 12px; }
 .lesson-cards .hand-card { max-width: 84px; animation: none; }
 .ladder-lesson .chart-terms { padding-top: 0; border-top: 0; text-align: center; }
-.ladder-lesson .chart-terms > summary, .ladder-lesson .chart-terms dt { color: var(--felt-accent); }
+.ladder-lesson .chart-terms > summary, .ladder-lesson .chart-terms dt { color: var(--felt-ink); }
 .ladder-lesson .chart-terms dl { max-width: 60ch; margin-inline: auto; text-align: left; }
 .ladder-lesson .chart-terms dd { color: inherit; }
 .ladder-lesson .btn { min-width: 170px; min-height: 46px; font-size: 14px; }
