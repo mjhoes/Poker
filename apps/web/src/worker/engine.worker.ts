@@ -227,9 +227,6 @@ const api: EngineAPI = {
     const charts = await findCharts(paytableId);
     return "compute" in charts ? null : charts;
   },
-  async readyMemoryCharts(paytableId) {
-    return (await api.readyCharts(paytableId))?.strategyLists.filter(list => list.forMemorization) ?? null;
-  },
   async analyzeGame(family, vector, betCoins, progress) {
     prepareSolver(family);
     const analysis = analyzeGame(family, vector, progress, { betCoins });

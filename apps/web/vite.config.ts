@@ -56,7 +56,8 @@ export default defineConfig(({ command }) => ({
       workbox: {
         clientsClaim: true, // the first visit's page is served offline without a reload
         // Fonts are part of the app shell: precache them so the interface looks the same offline.
-        globPatterns: ["**/*.{js,css,html,svg,woff2}"],
+        // So are the built-in tables' strategy charts (about 15 KB each), for the rule after a miss.
+        globPatterns: ["**/*.{js,css,html,svg,woff2}", "analyses/*.charts.json"],
         // The AI SDKs load on first use and need the network anyway; don't make every install download them. The same goes
         // for the HEIC decoder (3 MB, only for HEIC photos on browsers that can't open them, which are read online).
         globIgnores: ["**/assets/anthropic-*.js", "**/assets/openai-*.js", "**/assets/heic-to-*.js"],

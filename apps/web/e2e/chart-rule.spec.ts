@@ -83,12 +83,20 @@ async function fits(page: Page) {
   }
   await page.setViewportSize({ width: 390, height: 844 });
 }
-/** Holds back a built-in table's chart file until `release`. */
+/** Holds back the built-in tables' chart files until `release`: called before the table opens, which is when they're read. */
 async function holdCharts(page: Page) {
   const waiting: Route[] = []; let open = false;
-  await page.route(/\/analyses\/[a-f0-9]{64}\.bin/, route => { if (open) return route.continue(); waiting.push(route); });
+  await page.route(/\.charts\.json/, route => { if (open) return route.continue(); waiting.push(route); });
   return { asked: () => waiting.length, release: async () => { open = true; for (const route of waiting.splice(0)) await route.continue(); } };
 }
+
+/** The rule in the very frame that shows the next verdict on a miss. */
+const withVerdict = (page: Page) => page.evaluate(() => new Promise<string | null>(done => {
+  new MutationObserver((_, observer) => {
+    if (!document.querySelector(".grade-mistake")) return;
+    observer.disconnect(); done(document.querySelector(".chart-rule")?.textContent ?? null);
+  }).observe(document.body, { childList: true, subtree: true });
+}));
 
 test("a miss names the chart rule that finds the best hold, for each way of missing, on the player's own chart", async ({ page }) => {
   const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
@@ -115,12 +123,12 @@ test("a miss names the chart rule that finds the best hold, for each way of miss
   await expect(rule(page)).toHaveText("Your chart: line 6, Low pair. Your hold isn't on the chart.");
   // The chart is wrong here: never given as the reason.
   await play(page, FOLLOWED);
-  await expect(rule(page)).toHaveText("You followed your chart: line 12, Unsuited AJ. But this hand is an exception. The Expert chart has it: line 43, 2 to a Royal (J–10).");
+  await expect(rule(page)).toHaveText("You followed your chart (line 12, Unsuited AJ), but it's wrong for this hand. Expert line 43 is right: 2 to a Royal (J–10).");
   await fits(page);
   await play(page, { cards: "4c Kc 9s Tc 5s", held: 0b01011 });
-  await expect(rule(page)).toHaveText("This hand is an exception to your chart, which says line 13, 2 to a Royal (K–10). The Expert chart misses it too.");
+  await expect(rule(page)).toHaveText("Your chart is wrong for this hand: it says line 13, 2 to a Royal (K–10). Expert is wrong here too.");
   await chooseChart(page, "Expert");
-  await expect(rule(page)).toHaveText("This hand is an exception to your chart, which says line 49, 2 to a Royal (K–10).");
+  await expect(rule(page)).toHaveText("Your chart is wrong for this hand: it says line 49, 2 to a Royal (K–10).");
   // A best hold gets no rule.
   await dealHand(page, KICKER.cards);
   await answer(page, 0b00011);
@@ -136,12 +144,40 @@ test("a miss names the chart rule that finds the best hold, for each way of miss
   expect(errors).toEqual([]);
 });
 
+test("the first miss shows its rule with the verdict, without the engine and without saving anything", async ({ page }) => {
+  await open(page, { mode: "drill" });
+  await dealHand(page, KICKER.cards);
+  await chooseMask(page, KICKER.held);
+  // Every call to the engine from here on, by name.
+  await page.evaluate(async () => {
+    const { engineClient } = await import("/src/worker/client.ts" as string) as typeof import("../src/worker/client");
+    const client = engineClient() as unknown as Record<string, (...args: unknown[]) => unknown>, calls: string[] = [];
+    for (const [name, call] of Object.entries(client)) client[name] = (...args) => { calls.push(name); return call(...args); };
+    Object.assign(window, { engineCalls: calls });
+  });
+  const calls = () => page.evaluate(() => (window as unknown as { engineCalls: string[] }).engineCalls);
+  const analyses = () => page.evaluate(async () => {
+    const { db } = await import("/src/data/db.ts" as string) as typeof import("../src/data/db");
+    return db.records("analyses").count();
+  });
+  const shown = withVerdict(page);
+  await draw(page).click();
+  expect(await shown).toBe(KICKER.says);
+  await page.waitForTimeout(1500); // longer than reading and saving a whole analysis takes
+  // `warmOffline` only downloads the table's file for later, once per table opened.
+  expect((await calls()).filter(name => name !== "warmOffline")).toEqual([]);
+  expect(await analyses()).toBe(0);
+  await deal(page).click();
+  await expect(draw(page)).toBeEnabled();
+  expect((await calls()).filter(name => name !== "warmOffline")).toEqual(["prepareRound"]);
+});
+
 test("the first rule on a table waits for its charts without holding up play, and none shows for a hand it isn't about", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await open(page);
   const charts = await holdCharts(page);
+  await open(page);
   await play(page, FLUSH);
-  await expect.poll(charts.asked).toBeGreaterThan(0);
+  expect(charts.asked()).toBeGreaterThan(0);
   await expect(rule(page)).toHaveText("");
   // Room is kept for it, so the holds below don't move when it comes.
   const top = () => page.locator(".grade-mistake .hold-options").evaluate(node => Math.round(node.getBoundingClientRect().top + scrollY));
@@ -150,8 +186,8 @@ test("the first rule on a table waits for its charts without holding up play, an
   await dealHand(page, KICKER.cards);
   await charts.release();
   await page.waitForFunction(async () => {
-    const { engineClient } = await import("/src/worker/client.ts" as string) as typeof import("../src/worker/client");
-    return !!await engineClient().readyMemoryCharts("02aafeb5aab773838c6b88bb25c015998b81bec15181587c1250acf58e49f69c");
+    const { readyCharts } = await import("/src/table/ready-charts.ts" as string) as typeof import("../src/table/ready-charts");
+    return !!await readyCharts("02aafeb5aab773838c6b88bb25c015998b81bec15181587c1250acf58e49f69c");
   });
   await expect(rule(page)).toHaveCount(0); // not answered yet
   await answer(page, KICKER.held);
@@ -172,7 +208,6 @@ test("a hand on another of the Switcher's tables gets that table's chart", async
 
 test("fewer than five coins, or a quiet session, shows no rule", async ({ page }) => {
   await open(page);
-  const charts = await holdCharts(page); await charts.release();
   await page.getByRole("radiogroup", { name: "Credits per line" }).getByRole("radio", { name: "4 credits" }).click();
   await play(page, KICKER, { coins: 4 });
   await expect(page.locator(".grade-cost")).toBeVisible();
@@ -198,7 +233,7 @@ test("a pay table without charts shows none and doesn't start building them; onc
   await open(page, { slug: null });
   await play(page, KICKER);
   await expect(page.locator(".grade-cost")).toBeVisible();
-  const engine = (work: "readyMemoryCharts" | "loadAnalysis") => page.evaluate(async work => {
+  const engine = (work: "hasStrategyCharts" | "loadAnalysis") => page.evaluate(async work => {
     const { engineClient } = await import("/src/worker/client.ts" as string) as typeof import("../src/worker/client");
     const { db } = await import("/src/data/db.ts" as string) as typeof import("../src/data/db");
     const { machineSnapshot: { paytableId } } = (await db.records("sessions").toArray()).find(row => row.status !== "closed")!;
@@ -206,7 +241,7 @@ test("a pay table without charts shows none and doesn't start building them; onc
     return { found, ms: performance.now() - started };
   }, work);
   // The engine answers at once, so it isn't busy with a chart, and there is none.
-  const asked = await engine("readyMemoryCharts");
+  const asked = await engine("hasStrategyCharts");
   expect(asked.found).toBe(false); expect(asked.ms).toBeLessThan(3000);
   await expect(rule(page)).toHaveCount(0);
   await expect(page.locator(".toast")).toHaveCount(0);
@@ -217,20 +252,28 @@ test("a pay table without charts shows none and doesn't start building them; onc
 });
 
 test("a chart file that can't be read leaves the verdict alone", async ({ page }) => {
-  await open(page);
   await page.route(/\/analyses\//, route => route.abort());
-  await play(page, KICKER);
+  await open(page);
+  // No room is kept for a rule that isn't coming, on this miss or the next, so nothing moves.
+  await page.evaluate(() => {
+    const seen = window as unknown as { rules: number }; seen.rules = 0;
+    new MutationObserver(() => { seen.rules += document.querySelectorAll(".chart-rule").length; }).observe(document.body, { childList: true, subtree: true });
+  });
+  for (const hand of [KICKER, FLUSH, KICKER]) await play(page, hand);
   await expect(page.locator(".grade-cost")).toHaveText("Cost 14.7% of your bet ($0.73)");
-  await expect(rule(page)).toHaveCount(0, { timeout: 30_000 });
+  expect(await page.evaluate(() => (window as unknown as { rules: number }).rules)).toBe(0);
   await expect(page.locator(".toast")).toHaveCount(0);
   await expect(page.locator(".play-error")).toHaveCount(0);
-  await dealHand(page, FLUSH.cards); // play goes on
+  // It is looked for again: once the file can be read, the rules are back.
+  await page.unroute(/\/analyses\//);
+  await play(page, FLUSH);
+  await expect(rule(page)).toHaveText(FLUSH.says);
 });
 
 test("warn before draw: the rule comes under the two choices and never moves them", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await open(page, { feedback: "warn_before_draw" });
   const charts = await holdCharts(page);
+  await open(page, { feedback: "warn_before_draw" });
   await dealHand(page, FLUSH.cards);
   await expect(rule(page)).toHaveCount(0);
   await answer(page, FLUSH.held);
@@ -265,13 +308,7 @@ test("Rapid Drill by keyboard: the rule is there with the verdict, and Enter sti
   await page.locator(".session-side").click({ position: { x: 2, y: 2 } });
   for (const key of ["1", "2", "3"]) await page.keyboard.press(key);
   await expect(page.getByRole("group", { name: "Current poker hand. Select cards to hold." }).getByRole("button", { pressed: true })).toHaveCount(3);
-  // The charts are known by now: the frame that shows the verdict shows its rule too.
-  const shown = page.evaluate(() => new Promise<string | null>(done => {
-    new MutationObserver((_, observer) => {
-      if (!document.querySelector(".grade-mistake")) return;
-      observer.disconnect(); done(document.querySelector(".chart-rule")?.textContent ?? null);
-    }).observe(document.body, { childList: true, subtree: true });
-  }));
+  const shown = withVerdict(page);
   await page.keyboard.press("Enter");
   expect(await shown).toBe(KICKER.says);
   await page.keyboard.press("Enter");

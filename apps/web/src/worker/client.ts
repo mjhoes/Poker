@@ -43,7 +43,6 @@ export function engineClient() {
       analyzeGame: (...args) => call(() => remote.analyzeGame(...args)),
       loadAnalysis: (...args) => call(() => remote.loadAnalysis(...args)),
       readyCharts: (...args) => call(() => remote.readyCharts(...args)),
-      readyMemoryCharts: (...args) => call(() => remote.readyMemoryCharts(...args)),
       previewGame: (...args) => call(() => remote.previewGame(...args)),
       riskBand: (...args) => call(() => remote.riskBand(...args)),
       tableSummary: (...args) => call(() => remote.tableSummary(...args)),

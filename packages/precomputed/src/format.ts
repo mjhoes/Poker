@@ -62,6 +62,13 @@ const strategySchema: z.ZodType<StrategyList> = z.object({
   }).strict()),
 }).strict();
 
+/** The three charts to memorize, as in a table's analysis: what `<key>.charts.json` holds. */
+export const memoryChartsSchema = z.array(strategySchema).length(3)
+  .refine(lists => lists.every(list => list.forMemorization) && new Set(lists.map(list => list.tier)).size === 3, "Not the three charts to memorize.");
+export const memoryCharts = (lists: readonly StrategyList[]) => memoryChartsSchema.parse(lists.filter(list => list.forMemorization));
+/** A table's charts on their own, a few KB beside its analysis file. */
+export const chartsFile = (key: string) => `${key}.charts.json`;
+
 export const serializedAnalysisSchema = z.object({
   schemaVersion: z.literal(4),
   engineVersion: z.literal(ENGINE_VERSION),

@@ -4,7 +4,7 @@ import { gzipSync } from "node:zlib";
 import { analyzeGame, ENGINE_VERSION, generateStrategyList, registerTrainingAnalysis, standardVariant, STRATEGY_TIERS } from "@perfect-draw/engine";
 import { analysisKey, PAY_TABLE_LIBRARY } from "@perfect-draw/paytables";
 import {
-  deserializeAnalysis, loadPrecomputedAnalysis, loadPrecomputedManifest, serializeAnalysis,
+  deserializeAnalysis, loadPrecomputedAnalysis, loadPrecomputedCharts, loadPrecomputedManifest, memoryCharts, serializeAnalysis,
 } from "../src";
 import type { PrecomputedManifest, SerializedAnalysis } from "../src";
 import type { GameAnalysis } from "@perfect-draw/engine";
@@ -77,6 +77,16 @@ describe("static analysis loading", () => {
     await expect(loadPrecomputedAnalysis(table.id, manifest, {
       fetch: asFetch(() => new Response(damaged.slice(1))),
     })).rejects.toThrow(/integrity/);
+  });
+
+  it("reads a table's three charts from their own small file, and no other table's", async () => {
+    const requests: string[] = [], charts = memoryCharts(serialized.strategyLists);
+    const answer = (body: unknown) => ({ fetch: asFetch(url => { requests.push(url); return Response.json(body); }) });
+    expect(await loadPrecomputedCharts(table.slug, answer(charts))).toEqual(serialized.strategyLists.filter(list => list.forMemorization));
+    expect(requests).toEqual([`/analyses/${serialized.key}.charts.json`]);
+    await expect(loadPrecomputedCharts(PAY_TABLE_LIBRARY[1].slug, answer(charts))).rejects.toThrow(/aren't the/);
+    for (const bad of [charts.slice(1), [charts[0], charts[0], charts[1]], serialized.strategyLists.slice(-3)]) await expect(loadPrecomputedCharts(table.id, answer(bad))).rejects.toThrow();
+    await expect(loadPrecomputedCharts(table.id, { fetch: asFetch(() => new Response("", { status: 404 })) })).rejects.toThrow(/HTTP 404/);
   });
 
   it("rejects stale, incomplete, or path-traversal manifests", async () => {

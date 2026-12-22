@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CHART_TIE_RULE, describeHold, isChartLabel, parseHand, preferHold, readChart } from "../src/index";
-import type { ChartTieReason, GameFamilyId, Hand, StrategyList } from "../src/index";
+import type { GameFamilyId, Hand, StrategyList } from "../src/index";
 
 const chart = (labels: (string | string[])[], familyId: GameFamilyId = "jacks_or_better", refinement: 0 | 1 | 2 = 0): StrategyList => ({
   analysisKey: "test", familyId, tier: "Beginner", refinement, returnPct: 99, costVsOptimal: 0, optimalDecisionFreq: 1, meetsTarget: true, forMemorization: true, tieBreakRule: CHART_TIE_RULE,
@@ -23,18 +23,26 @@ describe("reading a chart", () => {
     expect([flush.mask, flush.place]).toEqual([0b11101, { line: 1, label: "4FL", rank: 2 }]);
     expect(flush.against(0b00011)).toEqual({ kind: "line", place: { line: 2, label: "LP", rank: 3 } });
     expect(flush.against(0b10000)).toEqual({ kind: "off_chart" });
-    expect(flush.against(0b11111)).toEqual({ kind: "extra_cards" });
+    expect(flush.against(0b11111)).toEqual({ kind: "extra_cards", mask: 0b11101 });
     expect(flush.against(0b11101)).toEqual({ kind: "same" });
     const pair = readChart(parseHand("7c 7d Ks 4h 2c"), "jacks_or_better", list)!;
-    expect(pair.against(0b00111)).toEqual({ kind: "extra_cards" }); // same name, same line
+    expect(pair.against(0b00111)).toEqual({ kind: "extra_cards", mask: 0b00011 }); // same name, same line
     const high = readChart(parseHand("Qc Jd Ks 4h 2c"), "jacks_or_better", list)!;
     expect(high.against(0b00110)).toEqual({ kind: "order", place: { line: 3, label: "KJ_unsuited", rank: 5 } });
     expect(high.against(0)).toEqual({ kind: "line", place: { line: 4, label: "DRAW5", rank: 6 } });
     // Drawing five is inside every hold: a kept card isn't "extra" to it.
     expect(readChart(parseHand("2c 4d 6h 8s 9c"), "jacks_or_better", list)!.against(1)).toEqual({ kind: "off_chart" });
   });
-  it("gives the tie rule's own reason for two holds of one name", () => {
-    const seen = new Set<ChartTieReason>();
+  it("tells a hold with cards added from the chart's own, whichever of two equal holds they were added to", () => {
+    const pairs = chart(["D0_LP", "DRAW5"], "deuces_wild"), reading = readChart(parseHand("3c 3d 4h 5c 5s"), "deuces_wild", pairs)!;
+    const [pick, twin] = [0b00011, 0b11000].sort(mask => mask === reading.mask ? -1 : 1);
+    expect(pick).toBe(reading.mask);
+    expect(reading.against(twin)).toEqual({ kind: "same" }); // the same line's hold, nothing extra
+    expect(reading.against(twin | 0b00100)).toEqual({ kind: "extra_cards", mask: twin });
+    expect(reading.against(pick | 0b00100)).toEqual({ kind: "extra_cards", mask: pick });
+    expect(reading.against(0b11111)).toEqual({ kind: "extra_cards", mask: pick });
+    // On real deals: "same" is never a hold with one of the line's own inside, and "extra_cards" always names one.
+    const seen = new Set<string>();
     for (const familyId of ["jacks_or_better", "deuces_wild"] as const) for (const cards of deals(700)) {
       const groups = new Map<string, number[]>();
       for (let mask = 1; mask < 32; mask++) {
@@ -42,24 +50,17 @@ describe("reading a chart", () => {
         if (isChartLabel(base)) groups.set(base, [...groups.get(base) ?? [], mask]);
       }
       for (const [label, masks] of groups) {
-        const reading = readChart(cards, familyId, chart([label, "DRAW5"], familyId))!;
-        expect(reading.mask).toBe(masks.reduce((best, mask) => preferHold(cards, mask, best, familyId) ? mask : best, -1));
-        const a = describeHold(cards, reading.mask, familyId);
+        const found = readChart(cards, familyId, chart([label, "DRAW5"], familyId))!;
+        expect(found.mask).toBe(masks.reduce((best, mask) => preferHold(cards, mask, best, familyId) ? mask : best, -1));
         for (const mask of masks) {
-          const reason = reading.against(mask);
-          if (reason.kind !== "tie") { expect(mask & reading.mask).toBe(reading.mask); continue; }
-          const b = describeHold(cards, mask, familyId);
-          const steps: Record<Exclude<ChartTieReason, "suits">, number> = { penalties: b.flushPenalty + b.straightPenalty - a.flushPenalty - a.straightPenalty,
-            flush_penalties: b.flushPenalty - a.flushPenalty, straight_penalties: b.straightPenalty - a.straightPenalty, fewer_cards: b.heldRanks.length - a.heldRanks.length,
-            higher_ranks: Number(a.heldRanks !== b.heldRanks) };
-          const first = Object.entries(steps).find(([, by]) => by !== 0);
-          expect(reason.tie).toBe(first?.[0] ?? "suits");
-          if (first) expect(first[1]).toBeGreaterThan(0); // the pick wins it
-          seen.add(reason.tie);
+          const reason = found.against(mask), inside = masks.filter(other => other !== mask && (mask & other) === other);
+          seen.add(reason.kind);
+          if (mask === found.mask || !inside.length) expect(reason).toEqual({ kind: "same" });
+          else { expect(reason.kind).toBe("extra_cards"); expect(inside).toContain((reason as { mask: number }).mask); }
         }
       }
     }
-    expect([...seen].sort()).toEqual(expect.arrayContaining(["fewer_cards", "higher_ranks", "penalties", "suits"]));
+    expect([...seen].sort()).toEqual(["extra_cards", "same"]);
   });
   it("reads refined lines first, and only charts without exceptions", () => {
     const refined = chart(["1H_K|pen:none", "1H_K", "DRAW5"], "jacks_or_better", 2);

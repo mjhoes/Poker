@@ -25,28 +25,20 @@ export function chartPlaces(list: Pick<StrategyList, "lines" | "refinement">): (
   };
 }
 
-/** The first thing in CHART_TIE_RULE that separates two holds of one name. */
-export type ChartTieReason = "penalties" | "flush_penalties" | "straight_penalties" | "fewer_cards" | "higher_ranks" | "suits";
 /** Why a chart picks its own hold over another one:
- * - `line`: the other is on a lower line. `order`: on the same line, but listed later. `tie`: the same name, separated by the tie rule.
- * - `extra_cards`: the pick's cards and more, which the chart has no other place for.
+ * - `same`: it doesn't; this is its hold, or one of the same name with nothing extra (the same hold in another suit, say).
+ * - `line`: the other is on a lower line. `order`: on the same line, but listed later.
+ * - `extra_cards`: the other is `mask`, a hold the chart's own line names, with more cards kept.
  * - `off_chart`: the other isn't on the chart. */
-export type ChartReason = { readonly kind: "line" | "order"; readonly place: ChartPlace } | { readonly kind: "tie"; readonly tie: ChartTieReason }
-  | { readonly kind: "extra_cards" | "off_chart" | "same" };
+export type ChartReason = { readonly kind: "line" | "order"; readonly place: ChartPlace }
+  | { readonly kind: "extra_cards"; readonly mask: number } | { readonly kind: "off_chart" | "same" };
 export interface ChartReading {
   /** The hold the chart picks, and where it prints it. */
   readonly mask: number;
   readonly place: ChartPlace;
-  /** Why the chart doesn't pick this other hold (`same`: it does). */
+  /** Why the chart doesn't pick this other hold. */
   readonly against: (mask: number) => ChartReason;
 }
-
-const tieReason = (a: HoldPattern, b: HoldPattern): ChartTieReason =>
-  a.flushPenalty + a.straightPenalty !== b.flushPenalty + b.straightPenalty ? "penalties"
-  : a.flushPenalty !== b.flushPenalty ? "flush_penalties"
-  : a.straightPenalty !== b.straightPenalty ? "straight_penalties"
-  : a.heldRanks.length !== b.heldRanks.length ? "fewer_cards"
-  : a.heldRanks !== b.heldRanks ? "higher_ranks" : "suits";
 
 /**
  * A hand read down a chart whose lines have no exceptions (every chart to memorize): the first line with a hold in the
@@ -58,21 +50,19 @@ export function readChart(hand: readonly Card[], familyId: GameFamilyId, list: S
   const placeOf = chartPlaces(list), order = canonicalMaskOrder(hand);
   const holds = Array.from({ length: 32 }, (_, mask) => {
     const pattern = describeHoldUnchecked(hand, mask, familyId);
-    return { mask, pattern, place: placeOf(pattern), preference: holdPreference(pattern) };
+    return { mask, place: placeOf(pattern), preference: holdPreference(pattern) };
   });
-  let pick: typeof holds[number] | null = null;
-  for (const hold of holds) {
-    if (hold.place && (!pick || hold.place.rank < pick.place!.rank || hold.place.rank === pick.place!.rank &&
-      (hold.preference > pick.preference || hold.preference === pick.preference && order[hold.mask] < order[pick.mask]))) pick = hold;
-  }
-  if (!pick) return null;
-  const { mask, place, pattern } = pick as typeof holds[number] & { place: ChartPlace };
+  const top = Math.min(...holds.map(hold => hold.place?.rank ?? Infinity));
+  // Every hold the chart's line names, its own pick first.
+  const named = holds.filter(hold => hold.place?.rank === top).sort((a, b) => b.preference - a.preference || order[a.mask] - order[b.mask]);
+  if (!named.length) return null;
+  const { mask } = named[0], place = named[0].place!;
   return { mask, place, against: other => {
     const hold = holds[other];
     if (!hold) throw new RangeError("Hold mask must be an integer from 0 to 31.");
-    if (other === mask) return { kind: "same" };
     if (hold.place && hold.place.rank !== place.rank) return { kind: hold.place.line === place.line ? "order" : "line", place: hold.place };
-    if (mask && (other & mask) === mask) return { kind: "extra_cards" };
-    return hold.place ? { kind: "tie", tie: tieReason(pattern, hold.pattern) } : { kind: "off_chart" };
+    const inside = named.find(twin => twin.mask && twin.mask !== other && (other & twin.mask) === twin.mask);
+    if (other !== mask && inside) return { kind: "extra_cards", mask: inside.mask };
+    return { kind: hold.place ? "same" : "off_chart" };
   } };
 }

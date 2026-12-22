@@ -67,19 +67,24 @@ draw it comes under "Use best hold" and "Draw anyway", so it can't move them.
 | The hold played | Shows |
 |---|---|
 | Is on a lower line | "Your chart: line 5, 4 to a Flush, comes before line 6, Low pair." |
-| Is the right one plus extra cards | "Your chart: line 6, Low pair. Hold the pair alone." |
+| Is a right one plus extra cards | "Your chart: line 6, Low pair. Hold the pair alone." |
 | Is on the same line, listed later | "Your chart: line 12 lists Unsuited KQJ before Unsuited QJ." |
-| Has the same name, and the chart's tie rule decides (Deuces Wild) | "Your chart: line 15, Pair of 3s through Tens, fits more than one hold here. It takes the one with fewer cards: 5♣ 5♠." |
 | Isn't on the chart | "Your chart: line 6, Low pair. Your hold isn't on the chart." |
-| Any, and the chart's own hold isn't a best one | "This hand is an exception to your chart, which says line 13, 2 to a Royal (K–10). The Expert chart misses it too." or "… The Expert chart has it: line 43, …" |
-| Is what a wrong chart says | "You followed your chart: line 12, Unsuited AJ. But this hand is an exception. The Expert chart has it: line 43, 2 to a Royal (J–10)." |
+| Any, and the chart's own hold isn't a best one | "Your chart is wrong for this hand: it says line 13, 2 to a Royal (K–10). Expert is wrong here too." or "… Expert line 43 is right: …" (on Expert, just the first sentence) |
+| Is what a wrong chart says | "You followed your chart (line 12, Unsuited AJ), but it's wrong for this hand. Expert line 43 is right: 2 to a Royal (J–10)." |
 
 - **The engine decides, the app words it.** `readChart` (engine, `chart-compare.ts`) says which line picks the hold and why it
   comes before the player's; `chartRuleText` (`table/chart-rule.ts`) puts that in words. A chart is right when its hold is
   worth as much as the best one, even with other cards: then the text says the two are worth the same.
 - **Only at 5 coins**, by the hand's own bet: charts are for max bet. With fewer coins there's no rule.
-- **Only charts that are ready.** Nothing is computed for it (a custom table takes about 20 seconds), and if charts can't be
-  read nothing shows. The first miss on a table loads its charts after the verdict; from then on the rule shows with it.
+- **Two equal holds of one name** (two pairs in Deuces Wild): a card kept with either of them reads "Hold the pair alone.", never as a
+  choice between the pairs. Checked on every possible deal of every built-in table: whenever the chart is right, a missed hold with
+  the name of the chart's own always has a best hold inside it.
+- **Never slows play.** `table/ready-charts.ts` reads the charts on the page while the hand is being played, never through the engine
+  worker, which the next deal needs. A built-in table has a file of its own for them (`<key>.charts.json`, about 15–25 KB, kept
+  offline from the start); a custom table's come from the figures saved with its analysis. Nothing is computed for it (a custom
+  table takes about 20 seconds) and nothing is saved. The rule normally shows in the same frame as the verdict; if a file is
+  still on its way, room is kept for it, and if it can't be read nothing shows and no room is kept again.
 - **Where:** every hand graded at the table (Free Play, Rapid Drill, reviews and the other training). A Pay Table Switcher hand
   uses its own table, a Strategy Ladder its own chart ("The ladder's Expert chart: …" when that isn't the player's). A
   session report's list of misses doesn't have it: each links to the analyzer, which shows the chart line.

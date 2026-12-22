@@ -38,6 +38,8 @@ if (takeovers !== 1) problems.push(`The service worker ignores the SKIP_WAITING 
 const ONLINE_ONLY = /^assets\/(anthropic|openai|heic-to)-[^/]*\.js$/; // vite.config.ts, globIgnores
 const needed = ["index.html", ...readdirSync(join(dist, "assets")).filter(name => /\.(js|css)$/.test(name)).map(name => `assets/${name}`).filter(name => !ONLINE_ONLY.test(name))];
 const left = needed.filter(name => !kept.has(name)), absent = [...kept].filter(name => !existsSync(join(dist, name)));
+const charts = readdirSync(join(dist, "analyses")).filter(name => name.endsWith(".charts.json"));
+if (!charts.length || charts.some(name => !kept.has(`analyses/${name}`))) problems.push("The service worker doesn't keep the built-in tables' charts (analyses/*.charts.json), so there'd be no rule after a miss offline.");
 if (left.length) problems.push(`The service worker doesn't keep ${left.join(", ")}. After the next update, a page still running would lose what it hasn't loaded yet.`);
 if (absent.length) problems.push(`The service worker lists files that aren't in the build, so it can't install: ${absent.join(", ")}.`);
 
