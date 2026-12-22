@@ -24,6 +24,7 @@ const active = (session: Session) => {
   if (!["free_play", "drill"].includes(session.mode)) throw new Error("Unsupported play mode.");
   if (session.variant.kind !== "standard" || session.machineSnapshot.variant.kind !== "standard") throw new Error("This game variant is not supported yet.");
 };
+const HOLD_CHANGED = "Your hold or feedback mode changed. Submit the current selection again.";
 const safeCents = (value: number) => {
   if (!Number.isSafeInteger(value) || value < 0) throw new Error("This payout or bet cannot be represented as whole safe cents.");
   return value;
@@ -96,7 +97,7 @@ export function createPlayService(getEngine: () => PlayEngine = engineClient, pl
         await db.records("sessions").put(next); return next;
       });
     },
-    async submit(id: string, handId: string, confirmMistake = false) {
+    async submit(id: string, handId: string, confirmMistake = false, shownMask?: number) {
       uuid.parse(id); uuid.parse(handId);
       const initial = await requireRecord("sessions", id); active(initial);
       if (initial.state.handId !== handId) throw new Error("This hand is no longer current.");
@@ -104,6 +105,7 @@ export function createPlayService(getEngine: () => PlayEngine = engineClient, pl
       const analysis = initial.state.analysis;
       if (!analysis || initial.state.phase !== "holding") throw new Error("Deal a hand first.");
       const mask = initial.state.heldMask;
+      if (shownMask !== undefined && shownMask !== mask) throw new Error(HOLD_CHANGED); // For example in another tab.
       const config = initial.machineSnapshot;
       const coins = initial.state.handCoins ?? config.coins;
       const paytableId = initial.state.handPaytableId ?? config.paytableId;
@@ -126,7 +128,7 @@ export function createPlayService(getEngine: () => PlayEngine = engineClient, pl
         const session = await requireRecord("sessions", id); active(session);
         if (session.state.handId !== handId) throw new Error("This hand is no longer current.");
         if (session.state.phase === "complete") return session;
-        if (session.state.heldMask !== mask || session.state.feedbackMode !== initial.state.feedbackMode) throw new Error("Your hold or feedback mode changed. Submit the current selection again.");
+        if (session.state.heldMask !== mask || session.state.feedbackMode !== initial.state.feedbackMode) throw new Error(HOLD_CHANGED);
         let training = session.training;
         // Repeated warning/confirmation clicks reuse the logged attempt.
         const reuseWarning = session.state.warning?.chosenMask === mask;
@@ -161,7 +163,8 @@ export function createPlayService(getEngine: () => PlayEngine = engineClient, pl
           attempts++;
         }
         if (shouldWarn) {
-          const next = sessionSchema.parse({ ...session, updatedAt: Date.now(), state: { ...session.state, warning: grade, attempts, primaryGrade: session.state.primaryGrade ?? grade } });
+          // Never earlier than the hold it warns about (see `toggleHold`).
+          const next = sessionSchema.parse({ ...session, updatedAt: Math.max(Date.now(), session.updatedAt), state: { ...session.state, warning: grade, attempts, primaryGrade: session.state.primaryGrade ?? grade } });
           await db.records("sessions").put(next); return next;
         }
         const first = await db.records("decisions").get(handId);

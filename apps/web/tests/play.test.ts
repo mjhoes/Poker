@@ -47,6 +47,44 @@ async function hold(id: string, handId: string, mask: number) {
   await sessionService.applyAction(id, { type: "hold", heldMask: mask, handId });
 }
 describe("persistent play loop", () => {
+  it("saves quick hold taps as toggles, so none undoes another, and never on another hand", async () => {
+    const { play, session } = await setup();
+    const handId = (await play.deal(session.id, null)).state.handId!;
+    const tap = (cards: number, hand: string | null = handId) => sessionService.applyAction(session.id, { type: "toggleHold", cards, handId: hand });
+    // All sent before the first is saved, the fourth card twice.
+    const saved = await Promise.all([tap(0b00001), tap(0b00010), tap(0b01000), tap(0b00100), tap(0b01000)]);
+    expect(saved.map(row => row.state.heldMask)).toEqual([0b00001, 0b00011, 0b01011, 0b01111, 0b00111]);
+    for (let index = 1; index < saved.length; index++) expect(saved[index].updatedAt).toBeGreaterThan(saved[index - 1].updatedAt);
+    // Even after the clock went back, a tap is newer than the hand it changes.
+    vi.spyOn(Date, "now").mockReturnValue(saved[4].updatedAt - 3_600_000);
+    expect((await tap(0b10000)).updatedAt).toBeGreaterThan(saved[4].updatedAt);
+    vi.restoreAllMocks();
+    // A weaker hold is warned about; a tap clears the warning, and tapping back doesn't bring it back.
+    const warned = await play.submit(session.id, handId, false, 0b10111);
+    expect(warned.state.warning?.chosenMask).toBe(0b10111);
+    expect((await tap(0b01000)).state.warning).toBeNull();
+    await play.submit(session.id, handId);
+    const done = await stateOf(session.id);
+    expect(done.state.phase).toBe("complete");
+    await expect(tap(1)).rejects.toThrow("There is no hand to hold.");
+    const next = await play.deal(session.id, handId);
+    await expect(tap(1)).rejects.toThrow("This hand is no longer current.");
+    await expect(tap(1, null)).rejects.toThrow("This hand is no longer current.");
+    expect((await stateOf(session.id)).state).toMatchObject({ handId: next.state.handId, heldMask: 0 });
+  });
+  it("refuses to play a hold the player isn't looking at", async () => {
+    const { play, session, wallet } = await setup();
+    const handId = (await play.deal(session.id, null)).state.handId!;
+    await hold(session.id, handId, 0b00011); // changed in another tab; this one still shows all five held
+    await expect(play.submit(session.id, handId, false, 0b11111)).rejects.toThrow("Your hold or feedback mode changed.");
+    expect(await decisionService.query({ includeCorrections: true })).toHaveLength(0);
+    expect((await walletService.list()).find(row => row.id === wallet.id)!.balanceCents).toBe(10000 - 125);
+    await hold(session.id, handId, 0b11111);
+    const done = await play.submit(session.id, handId, false, 0b11111);
+    expect(done.state.phase).toBe("complete");
+    // A repeated Draw is still answered with the finished hand, whatever it says is held.
+    expect((await play.submit(session.id, handId, false, 0)).summary).toEqual(done.summary);
+  });
   it("bets the credits chosen at the table, locks them for the hand, and records them on the decision", async () => {
     const { play, session, wallet, api } = await setup({ lines: 3 });
     await sessionService.applyAction(session.id, { type: "bet", coins: 2 });

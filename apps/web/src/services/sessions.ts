@@ -65,12 +65,19 @@ export const sessionService: SessionService = {
         const next = sessionSchema.parse({ ...current, updatedAt: Date.now(), state: { ...current.state, betCoins: action.coins } });
         await db.records("sessions").put(next); return next;
       }
-      if (action.type === "hold" && current.state.phase !== "holding") throw new Error("There is no hand to hold.");
-      if (action.type === "hold" && action.handId !== undefined && action.handId !== current.state.handId) throw new Error("This hand is no longer current.");
-      if (action.type === "saveHand" && current.state.handId) throw new Error("Use the game loop to change a dealt hand.");
-      const state = action.type === "hold" ? { ...current.state, heldMask: action.heldMask, warning: action.heldMask === current.state.heldMask ? current.state.warning : null }
-        : { ...current.state, hand: action.hand, heldMask: action.heldMask, phase: "holding" };
-      const next = sessionSchema.parse({ ...current, state, updatedAt: Date.now() });
+      if (action.type === "hold" || action.type === "toggleHold") {
+        if (current.state.phase !== "holding") throw new Error("There is no hand to hold.");
+        if (action.handId !== undefined && action.handId !== current.state.handId) throw new Error("This hand is no longer current.");
+        const heldMask = action.type === "hold" ? action.heldMask : current.state.heldMask ^ action.cards;
+        const next = sessionSchema.parse({
+          // Always later than the last save, even if the clock went back: the table uses it to see which taps it shows.
+          ...current, updatedAt: Math.max(Date.now(), current.updatedAt + 1),
+          state: { ...current.state, heldMask, warning: heldMask === current.state.heldMask ? current.state.warning : null },
+        });
+        await db.records("sessions").put(next); return next;
+      }
+      if (current.state.handId) throw new Error("Use the game loop to change a dealt hand.");
+      const next = sessionSchema.parse({ ...current, updatedAt: Date.now(), state: { ...current.state, hand: action.hand, heldMask: action.heldMask, phase: "holding" } });
       await db.records("sessions").put(next); return next;
     });
   },
