@@ -13,7 +13,7 @@ Goal: spend practice where mistakes cost the most, and keep what you've learned 
 ## Decisions (from the owner)
 1. Two rounds (A now, B next).
 2. Close calls: a **slider** per session for how close the best two holds must be.
-3. Strategy Ladder (Round B): you choose the chart each time; default Expert.
+3. Strategy Ladder (Round B): uses your strategy chart, Beginner to start (see docs/16).
 4. Daily reviews: an **adjustable cap** (default 50) plus **Keep going** for the due cards beyond it.
 
 ## A1 — Cards, mastery and spaced repetition

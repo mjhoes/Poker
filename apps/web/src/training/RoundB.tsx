@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { liveQuery } from "dexie";
 import type { Machine, Session } from "@perfect-draw/shared";
 import { Button, Segmented } from "../components/ui";
@@ -8,9 +8,10 @@ import { findPaytable, useAllPaytables } from "../paytables/catalog";
 import { heldName } from "../table/hold-names";
 import { maskIndexes, shortCard } from "../table/cards";
 import { trainingService } from "../services/training";
-import type { LadderTier } from "../worker/engine-api";
+import { useStrategyChart } from "../state/strategy-chart";
+import type { LadderChart, LadderTier } from "../worker/engine-api";
 import { LADDER_STREAK, ladderNewest, switcherRoundDealt } from "./plans";
-import { ALTERNATIVES_NOTE, chartLineText } from "./chart-text";
+import { ALTERNATIVES_NOTE, chartFiguresText, chartLineText } from "./chart-text";
 import { useLadderChart, useLadderProgress } from "./useTraining";
 
 /*
@@ -21,23 +22,43 @@ import { useLadderChart, useLadderProgress } from "./useTraining";
 const TIERS: readonly LadderTier[] = ["Beginner", "Intermediate", "Expert"];
 export type RoundBStart = { kind: "ladder"; tier: LadderTier; restart?: boolean } | { kind: "switcher"; compareWith: string[] };
 const lineText = chartLineText;
+/** The chart's lines (indexes) that a deal can practice. */
+const practicable = (chart: LadderChart) => chart.lines.flatMap((line, index) => line.dealable ? [index] : []);
 const percent = (value: number) => `${value < 1 ? value.toFixed(2) : value.toFixed(1)}%`;
 
+/** Your place on a chart other than the chosen one. Each chart keeps its own, so changing chart must not seem to lose it. */
+function OtherLadder({ paytableId, tier, onChoose }: { paytableId: string; tier: LadderTier; onChoose: (tier: LadderTier) => void }) {
+  const progress = useLadderProgress(paytableId, tier);
+  const started = !!progress && (progress.step > 1 || progress.streak > 0);
+  const chart = useLadderChart(started ? paytableId : undefined, tier)?.chart;
+  if (!started || !chart || progress.lines.join(",") !== practicable(chart).join(",")) return null;
+  return <p className="ladder-other">You also have progress on the {tier} chart: {Math.min(progress.lines.length, progress.step - 1)} of {progress.lines.length} learned.{" "}
+    <button type="button" className="link-button" onClick={() => onChoose(tier)}>Switch to {tier}</button></p>;
+}
+
 export function LadderPanel({ machine, busy, onStart }: { machine: Machine; busy: boolean; onStart: (input: RoundBStart) => void }) {
-  const [tier, setTier] = useState<LadderTier>("Expert");
+  const [tier, setTier] = useStrategyChart();
+  const panel = useRef<HTMLElement>(null);
+  /** "Switch to …" goes away once pressed, so the keyboard moves to the chart it chose. */
+  const switchTo = (value: LadderTier) => {
+    setTier(value);
+    panel.current?.querySelectorAll<HTMLElement>(".segmented-option")[TIERS.indexOf(value)]?.focus();
+  };
   const info = useLadderChart(machine.paytableId, tier);
   const progress = useLadderProgress(machine.paytableId, tier);
   const chart = info?.chart;
-  const lines = chart ? chart.lines.flatMap((line, index) => line.dealable ? [index] : []) : [];
+  const lines = chart ? practicable(chart) : [];
   // Progress counts only for the chart as it is now (a rebuilt chart starts again).
   const current = progress && progress.lines.join(",") === lines.join(",") ? progress : null;
   const state = { tier, lines, step: current?.step ?? 1, streak: current?.streak ?? 0, pending: null, progressAt: 0 };
   const newest = lines.length ? ladderNewest(state) : null;
   const learned = (index: number) => { const at = lines.indexOf(index); return at >= 0 && at < state.step - 1; };
-  return <section className="panel panel-pad train-panel" aria-labelledby="ladder-title">
+  return <section ref={panel} className="panel panel-pad train-panel" aria-labelledby="ladder-title">
     <p className="eyebrow">STRATEGY LADDER</p><h2 id="ladder-title">Climb a strategy chart</h2>
     <p className="train-copy">One line at a time, top-down. {LADDER_STREAK} right in a row on the newest line unlocks the next, with earlier lines mixed in. Charts are for max bet, so the ladder deals at 5 coins.</p>
     <Segmented label="Chart" value={tier} onChange={setTier} options={TIERS.map(value => ({ value, label: value }))} />
+    {chart && <p className="status-note">{chartFiguresText({ ...chart, lineCount: chart.lines.length })}</p>}
+    {chart && TIERS.map(item => item !== tier && <OtherLadder key={item} paytableId={machine.paytableId} tier={item} onChoose={switchTo} />)}
     {!info || (!chart && !info.error) ? <p className="status-note" role="status">Loading the {tier} chart… A table's first charts take a few seconds (longer for a pay table you entered yourself).</p>
       : info.error ? <p className="status-note" role="alert">Couldn't load the chart: {info.error}</p>
       : chart && <>
@@ -47,7 +68,7 @@ export function LadderPanel({ machine, busy, onStart }: { machine: Machine; busy
           <span className="muted">{state.step - 1 > lines.length ? lines.length : state.step - 1} of {lines.length} learned{newest !== null && state.streak ? ` · ${state.streak} of ${LADDER_STREAK} right in a row` : ""}</span>
           <progress max={lines.length} value={Math.min(lines.length, state.step - 1)} aria-label="Lines learned" />
         </div>
-        <details className="ladder-chart"><summary>The {tier} chart: {chart.lines.length} lines, returns {chart.returnPct.toFixed(2)}% (perfect play {chart.optimalReturnPct.toFixed(2)}%)</summary>
+        <details className="ladder-chart"><summary>The {tier} chart, line by line</summary>
           {chart.lines.some(line => line.alternatives?.length) && <p className="muted">{ALTERNATIVES_NOTE}</p>}
           <ol>{chart.lines.map((line, index) => <li key={index} className={index === newest ? "is-current" : learned(index) ? "is-learned" : ""}>
             <span>{lineText(line, chart.familyId)}</span>

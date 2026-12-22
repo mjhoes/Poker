@@ -68,7 +68,7 @@ hold ranked with exactly what it is worth and why, using the same engine numbers
 - Visual: analyzer desktop and phone shots added to the tour.
 
 ## Decisions (confirmed)
-1. Strategy citation: the **Expert** chart by default, with a switch for Beginner and Intermediate.
+1. Strategy citation: your strategy chart (Beginner to start; the switch changes it everywhere, see docs/16).
 2. Across pay tables: **your machines plus the seven popular tables**.
 3. **Recent hands:** yes — the last 20 analyzed hands, kept locally (in the profile, so backups include them).
 4. Phone picker: **rank row, then suit row** on small screens; the full 4 × 13 grid on larger ones.

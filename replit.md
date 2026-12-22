@@ -412,8 +412,11 @@ R3 — why one hold beats another:
   Selecting a hold opens the shared `HoldComparisonPanel` (the session drawer uses the same panel via `HoldComparison`).
   An analysis is shown only for exactly the current cards, table and bet (`computed.key`), never a stale one.
 - Strategy chart: worker `strategyCitation(cards, paytableId, tier)` uses the engine's `strategyChoice()` (which line of
-  the chart picks the hold; `selectStrategyHold` is now a wrapper). Expert by default; Beginner/Intermediate switch.
+  the chart picks the hold; `selectStrategyHold` is now a wrapper). The chart is the player's
+  (see Adaptive training, round B). A line is shown only for the hand, table and chart it was found for.
   Charts are max-bet only. Custom tables: `hasStrategyCharts()` is false until built (button, ~20 s once).
+  A line that lists several holds is cited by the one this hand has (`citedLineText`), with the whole line in small print;
+  the AI gets only that hold. `readyCharts()` returns a table's charts or null and never computes them (the print panel).
 - Other tables: worker `analyzeAcross(cards, targets)` (your machines + the seven popular tables, deduplicated by table
   and bet, excluding the selected one). It uses the direct solver (`analyzeHand`, ~10 ms per table) rather than the
   fast solver, whose per-family subset tables cost ~0.5 s each and are cleared on family switches.
@@ -498,7 +501,9 @@ R3 — why one hold beats another:
   `strategyDifference` from the worker = share of all deals where the best hold differs from the closest built-in
   table, with examples). Entry points: Settings → Your pay tables → From a photo; machine editor (From a photo…, and
   the "Photograph a pay table" card); Analyzer → From a photo (hand), which offers a second read of a visible pay table.
-- Explanations now include the Expert chart line (`chart` in the facts) when charts are already available at max bet.
+- Explanations include the player's chart's line (`chart` in the facts) when charts are already available at max bet.
+  The saved explanation records that chart and is shown only while it's the player's chart; one given no line suits any.
+  Rows without `chart` were saved when it was always Expert's.
 - Review rules (PR #5):
   - `PhotoReader` owns the preview images it prepares (blob URLs are revoked when replaced or when it closes) until it
     hands one over in `onRead`; a caller returns `false` to decline a reading and leave the image with the reader.
@@ -619,7 +624,13 @@ R3 — why one hold beats another:
 
 ## Adaptive training, round B (docs/16-ADAPTIVE-TRAINING-ROUND-B.md)
 
-- Strategy Ladder (Train page, chart Beginner/Intermediate/Expert, default Expert): learns the machine's chart top-down.
+- One strategy chart: `profile.prefs.strategyChart` (Beginner to start, travels with backups). Every place with a chart
+  (ladder, analyzer, printed strategy, AI explanation) reads and changes it through `useStrategyChart()`
+  (`state/strategy-chart.ts`); none keeps its own. A choice shows before it's saved, and database reads that may predate
+  it can't undo it (`chooseStrategyChart` in `state/app-store.ts`), so a PDF or ladder started right after uses it.
+  `chartFiguresText` puts the chart's lines and return beside the choice, from the engine's lists.
+- Strategy Ladder (Train page): learns the machine's chart top-down. Progress on another chart stays its own; the panel
+  names it with a "Switch to …" button. A ladder session keeps the chart it was started with.
   `chartLineIndex` (engine) maps each deal to the chart line that picks its hold; the ladder deals only deals where that
   hold is a best play, so grading agrees with the chart. Step n unlocks the first n practicable lines; 60% of hands are
   the newest line, 40% earlier lines (even); 4 right in a row on the newest line climbs; past the last line it is mixed
@@ -661,8 +672,9 @@ R3 — why one hold beats another:
 
 ## Printable strategy PDF (docs/18-PRINTABLE-STRATEGY-PLAN.md)
 
-- Heuristics page → "Take your strategy with you": pick a chart tier (Beginner, Intermediate, Expert) and paper
-  (letter or A4, defaulting by locale), then **Download PDF**. One file: the chart (max bet) with the machine's
+- Heuristics page → "Take your strategy with you": your strategy chart (changing it here changes it
+  everywhere) and paper (letter or A4, defaulting by locale), then **Download PDF**. One file: the chart (max bet)
+  with the machine's
   non-archived heuristic cards on full pages, then a wallet card on 3.5 × 2 in panels to cut and fold (2, 4 or 6
   panels, type from 7 down to 5 pt).
 - A chart line's grouped holds are in order (each has its own priority; the tie-break applies only within one), so

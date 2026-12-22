@@ -1,12 +1,17 @@
 import { useEffect, useRef, useState } from "react";
+import { liveQuery } from "dexie";
 import type { Machine } from "@perfect-draw/shared";
 import { Button, ChoiceChips } from "../components/ui";
 import { errorMessage } from "../hooks/useActionRunner";
+import { db } from "../data/db";
 import type { Paper } from "../print/strategy-pdf";
 import { PRINT_TIERS, printService } from "../services/print";
 import { signal } from "../diagnostics";
 import { downloadFile, prefersShareSheet, shareableFile, shareFile } from "../services/save-file";
-import type { LadderTier } from "../worker/engine-api";
+import { useStrategyChart } from "../state/strategy-chart";
+import { chartFiguresText } from "../training/chart-text";
+import { engineClient } from "../worker/client";
+import type { AnalysisSummary, LadderTier } from "../worker/engine-api";
 import { loadPart } from "../updates";
 
 /** Letter paper where it's the usual size; A4 everywhere else. */
@@ -17,16 +22,34 @@ export function defaultPaper(language = typeof navigator === "undefined" ? "en-U
   } catch { return "a4"; }
 }
 
+/** A table's charts, for their figures: null until there are some. Never computes them (about 20 s), but looks again when another screen or a PDF has. */
+function useCharts(paytableId: string) {
+  const [value, setValue] = useState<{ paytableId: string; analysis: AnalysisSummary } | null>(null);
+  useEffect(() => {
+    let done = false;
+    const saved = liveQuery(() => db.records("analyses").toCollection().primaryKeys()).subscribe(() => {
+      if (done) return;
+      engineClient().readyCharts(paytableId).then(analysis => {
+        if (done || !analysis) return;
+        done = true; setValue({ paytableId, analysis });
+      }, () => { /* the choice and the PDF work without the figures */ });
+    });
+    return () => { done = true; saved.unsubscribe(); };
+  }, [paytableId]);
+  return value?.paytableId === paytableId ? value.analysis : null;
+}
 
 /**
  * The printable strategy (docs/18-PRINTABLE-STRATEGY-PLAN.md): one PDF with the chart at a tier and the machine's
  * heuristic cards on full pages, then a wallet card. Built here in the browser; pdf-lib loads only when asked for.
  */
 export function PrintPanel({ machine, cardCount, busy }: { machine: Machine; cardCount: number; busy: boolean }) {
-  const [tier, setTier] = useState<LadderTier>("Expert");
+  const [tier, setTier] = useStrategyChart();
   const [paper, setPaper] = useState<Paper>(() => defaultPaper());
   const [working, setWorking] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const charts = useCharts(machine.paytableId);
+  const list = charts?.strategyLists.find(item => item.tier === tier);
   // On a phone the PDF goes to the share sheet, which needs its own tap once the file is made.
   const [ready, setReady] = useState<File | null>(null);
   // A PDF belongs to the machine, chart and paper it was made for. Changing any of them drops a PDF waiting to be
@@ -66,9 +89,10 @@ export function PrintPanel({ machine, cardCount, busy }: { machine: Machine; car
   return <section className="panel panel-pad print-panel" aria-labelledby="print-title">
     <p className="eyebrow">PRINT</p><h2 id="print-title">Take your strategy with you</h2>
     <p className="train-copy">One PDF: the chart for this pay table at max bet{cardCount ? <>, your {cardCount} heuristic {cardCount === 1 ? "card" : "cards"}</> : null} on full pages, then a wallet card to cut out and fold. Check a casino's house rules before using a strategy card at the table.</p>
+    <ChoiceChips label="Chart" value={tier} onChange={(value: LadderTier) => setTier(value)}
+      choices={PRINT_TIERS.map(item => ({ value: item, label: item, hint: item === "Beginner" ? "The fewest lines" : item === "Intermediate" ? "More lines, closer to perfect play" : "The closest to perfect play" }))} />
+    {charts && list && <p className="status-note">{chartFiguresText({ lineCount: list.lines.length, returnPct: list.returnPct, optimalReturnPct: charts.returnPct })}</p>}
     <div className="train-actions">
-      <ChoiceChips label="Chart" value={tier} onChange={(value: LadderTier) => setTier(value)}
-        choices={PRINT_TIERS.map(item => ({ value: item, label: item, hint: item === "Beginner" ? "The fewest lines" : item === "Intermediate" ? "More lines, closer to perfect play" : "The most lines, the closest to perfect play" }))} />
       <label className="field print-paper"><span className="field-label">Paper</span>
         <select aria-label="Paper" value={paper} onChange={event => setPaper(event.target.value as Paper)}>
           <option value="letter">Letter</option><option value="a4">A4</option>
