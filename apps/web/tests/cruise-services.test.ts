@@ -4,7 +4,7 @@ import { db, initializeDatabase } from "../src/data/db";
 import { casinoService, freePlayDecisions, programService, rewardService, tripService } from "../src/services/cruise";
 import { newId } from "@perfect-draw/shared";
 import { backupService } from "../src/services/backup";
-import { estimateFor, pointsEarned, rollup, sessionCoinIn } from "../src/cruise/economics";
+import { estimateFor, pointsEarned, rollup, sessionCoinIn, toCsv } from "../src/cruise/economics";
 
 let clock = new Date("2026-12-01T20:00:00").getTime();
 beforeEach(async () => {
@@ -152,6 +152,27 @@ describe("live casino session", () => {
     expect(await casinoService.close(kept.id, { cashOutCents: 5_000 })).toMatchObject({ pointsBefore: 1960, pointsAfter: 1970, coinInSource: "points" });
     const unread = await casinoService.start(start);
     expect((await casinoService.close(unread.id, { cashOutCents: 0, pointsBefore: null })).pointsBefore).toBeUndefined();
+  });
+  it("corrects a session with one point reading: coin-in from hands, else the estimate, never a zero", async () => {
+    const { program, trip: saved } = await trip();
+    const session = await casinoService.start({ tripId: saved.id, denominationCents: 25, coins: 5, cashInCents: 20_000, pointsBefore: 1200 });
+    advance(60);
+    const closed = await casinoService.close(session.id, { cashOutCents: 15_000, pointsAfter: null, estimateHandsPerHour: 600 });
+    const readings = { cashInCents: 25_000, cashOutCents: 15_000, pointsBefore: 1200 };
+    const edited = await casinoService.edit(session.id, { ...readings, estimateHandsPerHour: 900 });
+    expect(edited).toMatchObject({ cashInCents: 25_000, pointsBefore: 1200, coinInSource: "estimate", coinInCents: closed.coinInCents });
+    // The lone reading counts for nothing: 600 hands × $1.25 = $750 of coin-in, 50 points at $15.
+    const points = pointsEarned([edited], program);
+    expect(rollup([edited], program, points, () => null)).toMatchObject({ coinInCents: 75_000, points: 50, hands: 600, netCents: -10_000, coinInBySource: { estimate: 75_000, points: 0 } });
+    expect(toCsv([[edited.pointsBefore, edited.pointsAfter, sessionCoinIn(edited, program).source]])).toBe("1200,,estimate\r\n");
+
+    expect(await casinoService.edit(session.id, { ...readings, handsCount: 300 })).toMatchObject({ coinInSource: "hands", coinInCents: 0 });
+    // From two readings (stored coin-in 0) down to one: worked out from the time played, as the preview shows.
+    await casinoService.edit(session.id, { ...readings, pointsAfter: 1300 });
+    const { pointsBefore: _, ...after } = readings;
+    const one = await casinoService.edit(session.id, { ...after, pointsAfter: 1300, estimateHandsPerHour: 600 });
+    expect(one).toMatchObject({ pointsAfter: 1300, coinInSource: "estimate", coinInCents: 75_000 });
+    expect(one.pointsBefore).toBeUndefined();
   });
   it("refuses to cash out or correct a session that changed since the dialog read it", async () => {
     const { trip: saved } = await trip();

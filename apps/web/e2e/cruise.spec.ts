@@ -311,3 +311,138 @@ test("every action in a session's menu can be reached, on any row and at any wid
   for (const key of ["Enter", "ArrowDown", "ArrowUp", "Enter"]) await page.keyboard.press(key);
   await expect(page.getByRole("dialog", { name: "Correct this session" })).toBeVisible();
 });
+
+const DIALOG_SIZES = [[390, 844], [390, 664], [375, 667], [320, 568]] as const;
+test("a refused cash-out shows why, wherever the dialog is scrolled, and a change elsewhere can't be saved over", async ({ page }) => {
+  await planTrip(page);
+  await startSession(page);
+  await page.getByRole("region", { name: "Casino session" }).getByRole("button", { name: "Cash out" }).click();
+  const dialog = page.getByRole("dialog", { name: "Cash out" }), alert = dialog.getByRole("alert"), save = dialog.getByRole("button", { name: "Cash out" });
+  const inView = () => alert.evaluate(node => {
+    const box = node.getBoundingClientRect(), modal = node.closest(".modal")!.getBoundingClientRect();
+    return box.top >= Math.max(0, modal.top) && box.bottom <= Math.min(innerHeight, modal.bottom);
+  });
+  await dialog.getByLabel("Cash in").fill("250");
+  await dialog.getByLabel("Cash out amount").fill("100");
+  for (const [width, height] of DIALOG_SIZES) {
+    await page.setViewportSize({ width, height });
+    for (const [field, value, message] of [["Cash in", "250", /can only go up/], ["Hands played", "lots", /^Check the amounts/]] as const) {
+      await dialog.getByLabel(field).fill(value);
+      for (const attempt of [1, 2]) { // The second refusal sets the same message again.
+        await save.scrollIntoViewIfNeeded();
+        await save.click();
+        await expect(alert).toHaveText(message);
+        await expect.poll(inView, `${width}x${height}, ${field}, attempt ${attempt}`).toBe(true);
+      }
+    }
+    await dialog.getByLabel("Hands played").fill("");
+  }
+
+  // Another write while notes are being typed: the notice comes into view and typing goes on. Cash in is now $400.
+  const addCash = (submit: boolean) => page.evaluate(async click => {
+    const { casinoService } = await import("/src/services/cruise.ts" as string) as typeof import("../src/services/cruise");
+    const shown = click ? new Promise<void>(resolve => {
+      const modal = document.querySelector(".modal")!;
+      const watch = new MutationObserver(() => {
+        if (!modal.querySelector("[role=alert]")?.textContent?.startsWith("This session just changed")) return;
+        watch.disconnect();
+        // A double tap that was already on its way when the notice appeared.
+        for (let tap = 0; tap < 2; tap++) modal.querySelector<HTMLButtonElement>("button[type=submit]")!.click();
+        resolve();
+      });
+      watch.observe(modal, { childList: true, subtree: true, characterData: true });
+    }) : undefined;
+    await casinoService.addCash((await casinoService.live())!.id, 10_000);
+    await shown;
+  }, submit);
+  await dialog.getByLabel("Cash in").fill("500");
+  await dialog.getByLabel("Session notes").pressSequentially("Hot");
+  await addCash(false);
+  await expect(alert).toHaveText(/^This session just changed/);
+  await expect.poll(inView).toBe(true);
+  await expect(dialog.getByLabel("Session notes")).toBeFocused();
+  await page.keyboard.type(" seat");
+  await expect(dialog.getByLabel("Session notes")).toHaveValue("Hot seat");
+
+  // Replace the first notice with another message, so the next one can be told apart.
+  await page.waitForTimeout(1_100);
+  await dialog.getByLabel("Hands played").fill("none");
+  await save.click();
+  await expect(alert).toHaveText(/^Check the amounts/);
+  await dialog.getByLabel("Hands played").fill("");
+  await addCash(true);
+  await expect(alert).toHaveText(/^This session just changed/);
+  await expect.poll(inView).toBe(true);
+  expect(await savedSessions(page)).toMatchObject([{ endedAt: null, cashInCents: 50_000 }]);
+  await page.waitForTimeout(1_100);
+  await dialog.getByLabel("Cash in").fill("600");
+  await save.click();
+  await expect(dialog).toHaveCount(0);
+  expect(await savedSessions(page)).toMatchObject([{ cashInCents: 60_000, cashOutCents: 10_000, notes: "Hot seat" }]);
+});
+
+test("a session with one point reading can be corrected, and saves what the preview shows", async ({ page }) => {
+  await planTrip(page);
+  await startSession(page);
+  await page.clock.fastForward(60 * 60_000);
+  const live = page.getByRole("region", { name: "Casino session" });
+  await live.getByRole("button", { name: "Cash out" }).click();
+  await page.getByLabel("Cash out amount").fill("250");
+  await page.getByRole("dialog").getByRole("button", { name: "Cash out" }).click();
+  await expect(live).toHaveCount(0);
+  await page.getByRole("button", { name: /^Actions for the session of/ }).click();
+  await page.getByRole("menuitem", { name: "Correct readings" }).click();
+  const dialog = page.getByRole("dialog", { name: "Correct this session" });
+  await dialog.getByLabel("Cash in").fill("350");
+  await expect(dialog).toContainText("$750.00 estimated");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.reload();
+  const row = page.getByRole("region", { name: "What each session cost" }).getByRole("row").nth(1);
+  await expect(row).toContainText("$750.00estimated");
+  await expect(row).toContainText("−$100.00");
+  expect(await savedSessions(page)).toMatchObject([{ cashInCents: 35_000, pointsBefore: 1200, coinInSource: "estimate", coinInCents: 75_000 }]);
+});
+
+test("a session's menu opens from a button that is scrolled out of the table, or nearly", async ({ page }) => {
+  await planTrip(page);
+  await startSession(page);
+  await page.getByRole("region", { name: "Casino session" }).getByRole("button", { name: "Cash out" }).click();
+  await page.getByLabel("Cash out amount").fill("250");
+  await page.getByRole("dialog").getByRole("button", { name: "Cash out" }).click();
+  const button = page.getByRole("button", { name: /^Actions for the session of/ }), first = page.getByRole("menuitem", { name: "Correct readings" });
+  await expect(button).toHaveCount(1);
+  await expect(page.locator(".toast")).toHaveCount(0);
+  /** Scrolls the table so that `showing` px of the button are inside it. */
+  const show = (showing: number) => button.evaluate((node, px) => {
+    const box = node.closest(".table-scroll")!;
+    node.scrollIntoView({ block: "center", behavior: "instant" });
+    box.scrollLeft = 0;
+    box.scrollLeft = Math.max(0, node.getBoundingClientRect().left - box.getBoundingClientRect().right + px);
+  }, showing);
+  const reached = () => first.evaluate(node => {
+    const box = node.getBoundingClientRect(), button = document.querySelector("[aria-expanded=true]")!, at = button.getBoundingClientRect(), table = button.closest(".table-scroll")!.getBoundingClientRect();
+    return node.contains(document.elementFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2)) && at.left >= table.left - 1 && at.right <= table.right + 1;
+  });
+  for (const width of [390, 375, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const key of ["Enter", "ArrowDown"]) {
+      await button.focus();
+      await show(0);
+      await page.keyboard.press(key);
+      await expect(first, `${key} at ${width} px`).toBeFocused();
+      expect(await reached()).toBe(true);
+      await page.keyboard.press("Escape");
+      await expect(button).toBeFocused();
+    }
+    await show(8);
+    const box = (await button.boundingBox())!;
+    await page.mouse.click(box.x + 4, box.y + box.height / 2);
+    await expect(first).toBeFocused();
+    expect(await reached()).toBe(true);
+    // Scrolling the button away closes the menu, and focus goes back to the button, not the page.
+    await button.evaluate(node => { node.closest(".table-scroll")!.scrollLeft = 0; });
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await expect(button).toBeFocused();
+  }
+});

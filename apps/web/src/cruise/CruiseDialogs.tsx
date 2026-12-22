@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import type { Machine } from "@perfect-draw/shared";
 import type { pauseReasons } from "@perfect-draw/shared";
@@ -252,6 +252,8 @@ function Preview({ rows }: { rows: [string, ReactNode][] }) {
 }
 const signed = (cents: number) => `${cents > 0 ? "+" : cents < 0 ? "−" : ""}${money(Math.abs(cents))}`;
 
+/** How long the "just changed" notice has to be on screen before a save counts as made knowing about it. */
+const NOTICE_MS = 1000;
 /**
  * Cash out (live session) or correct the readings of a closed one. `session` is the current record, not a copy from when
  * the dialog opened: a field the player hasn't typed in follows it, so what another tab saved is never undone here.
@@ -266,12 +268,16 @@ export function CashOutDialog({ session, program, pace, busy, run, onClose }: Di
     hands = pointsText(session.handsCount), notes = session.notes,
   } = typed;
   const [error, setError] = useState("");
-  const seenAt = useRef(session.updatedAt);
-  useEffect(() => {
-    if (seenAt.current === session.updatedAt) return;
-    seenAt.current = session.updatedAt;
+  const seen = useRef({ updatedAt: session.updatedAt, noticeAt: -Infinity });
+  const showChanged = () => {
+    seen.current = { updatedAt: session.updatedAt, noticeAt: performance.now() };
     setError(!editing && session.endedAt !== null ? CASHED_OUT : CHANGED_ELSEWHERE);
-  }, [session.updatedAt, session.endedAt, editing]);
+  };
+  // In the same commit as the new readings, so no tap can come between them and the notice.
+  useLayoutEffect(() => {
+    if (seen.current.updatedAt !== session.updatedAt) showChanged();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session.updatedAt]);
   const now = Date.now();
   const values = {
     cashIn: parseCents(cashIn, true), cashOut: optionalCents(cashOut), before: parsePoints(pointsBefore), after: parsePoints(pointsAfter),
@@ -293,6 +299,8 @@ export function CashOutDialog({ session, program, pace, busy, run, onClose }: Di
   })() : null;
   async function save(event: FormEvent) {
     event.preventDefault();
+    // A tap (or double tap) already on its way when the notice appeared can't be an answer to it.
+    if (performance.now() - seen.current.noticeAt < NOTICE_MS) { showChanged(); return; }
     setError("");
     if (!valid) { setError("Check the amounts: dollars like 250.00, points and hands as whole numbers."); return; }
     if (values.before !== undefined && values.after !== undefined && values.after! < values.before!) { setError("Points at cash-out can't be lower than when you started."); return; }

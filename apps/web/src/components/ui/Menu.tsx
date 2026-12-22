@@ -39,13 +39,8 @@ export function MenuButton({ label, items, tone = "plain" }: { label: string; it
     if (!root || !list || !box) return;
     let below = true;
     const place = () => {
-      const at = root.getBoundingClientRect(), edges = box.getBoundingClientRect();
+      const at = root.getBoundingClientRect();
       const { clientWidth, clientHeight } = document.documentElement, { offsetWidth: width, offsetHeight: height } = list;
-      const middle = (at.left + at.right) / 2;
-      if (middle < edges.left || middle > edges.right) { // The button was scrolled out of the box.
-        setOpen(false); buttonRef.current?.focus({ preventScroll: true });
-        return;
-      }
       // Below if it fits there; while scrolling it changes sides only when it has to.
       below = at.bottom + GAP + height + EDGE <= clientHeight && (below || at.top - GAP - height < EDGE);
       Object.assign(list.style, {
@@ -53,10 +48,17 @@ export function MenuButton({ label, items, tone = "plain" }: { label: string; it
         left: `${Math.max(EDGE, Math.min(at.right, clientWidth - EDGE) - width)}px`,
       });
     };
+    const follow = () => {
+      const at = root.getBoundingClientRect(), edges = box.getBoundingClientRect(), middle = (at.left + at.right) / 2;
+      if (middle >= edges.left && middle <= edges.right) place();
+      else { setOpen(false); buttonRef.current?.focus({ preventScroll: true }); } // Scrolled out of the box since it opened.
+    };
+    // The button may be out of sight when a key opens the menu, or barely showing when it's tapped.
+    root.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
     place();
-    window.addEventListener("scroll", place, true);
-    window.addEventListener("resize", place);
-    return () => { window.removeEventListener("scroll", place, true); window.removeEventListener("resize", place); };
+    window.addEventListener("scroll", follow, true);
+    window.addEventListener("resize", follow);
+    return () => { window.removeEventListener("scroll", follow, true); window.removeEventListener("resize", follow); };
   }, [open]);
 
   useEffect(() => {

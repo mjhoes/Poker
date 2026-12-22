@@ -199,15 +199,13 @@ export const casinoService = {
     return update(id, session => {
       if (session.endedAt === null) throw new Error("Cash out of this session before editing it.");
       if (values.pointsAfter !== undefined && values.pointsBefore !== undefined && values.pointsAfter < values.pointsBefore) throw new Error("Points after can't be lower than points before.");
-      if ((values.pointsAfter === undefined) !== (values.pointsBefore === undefined) && values.handsCount === undefined && values.coinInCents === undefined) {
-        throw new Error("Enter both point readings, or the hands played.");
-      }
       const source = values.pointsAfter !== undefined && values.pointsBefore !== undefined ? "points" : values.handsCount !== undefined ? "hands" : "estimate";
-      // Becoming an estimate (e.g. both point readings removed): work one out from the time played, never keep the
+      // Becoming an estimate (e.g. a point reading removed): work one out from the time played, never keep the
       // zero a points- or hands-based session stores. An existing estimate is kept unless a new figure is given.
       const { estimateHandsPerHour, coinInCents, ...readings } = values;
       const estimate = coinInCents ?? estimateFor(session, session.activeMs, estimateHandsPerHour);
-      return { ...readings, coinInSource: source, coinInCents: source === "estimate" ? estimate : 0 };
+      // A reading left out is one that was removed: name each, so the old one can't stay behind.
+      return { ...readings, pointsBefore: values.pointsBefore, pointsAfter: values.pointsAfter, handsCount: values.handsCount, coinInSource: source, coinInCents: source === "estimate" ? estimate : 0 };
     }, false, seenAt);
   },
   async remove(id: string) {

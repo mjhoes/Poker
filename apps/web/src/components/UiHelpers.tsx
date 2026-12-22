@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { IconButton } from "./ui/Button";
 import type { ReactNode } from "react";
 
@@ -78,8 +78,19 @@ export function Modal({ title, subtitle, onClose, children, error, className = "
   title: string; subtitle?: string; onClose: () => void; children: ReactNode; error?: string; className?: string;
 }) {
   const dialogRef = useRef<HTMLElement>(null);
+  const alertRef = useRef<HTMLDivElement>(null);
+  const [submits, setSubmits] = useState(0);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+
+  // A long dialog is usually scrolled down to its buttons when it refuses something, so bring the message into view. Counting
+  // submits catches a second refusal with the same words. The scroll is instant (no motion) and focus stays where it was.
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current, alert = alertRef.current;
+    if (!dialog || !alert) return;
+    const frame = dialog.getBoundingClientRect(), box = alert.getBoundingClientRect();
+    if (box.top < frame.top || box.bottom > frame.bottom) dialog.scrollTo({ top: dialog.scrollTop + box.top - frame.top - 16, behavior: "instant" });
+  }, [error, submits]);
 
   useEffect(() => {
     const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -125,9 +136,9 @@ export function Modal({ title, subtitle, onClose, children, error, className = "
   }, []);
 
   return <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) onCloseRef.current(); }}>
-    <section ref={dialogRef} className={`modal ${className}`} role="dialog" aria-modal="true" aria-labelledby="modal-title" tabIndex={-1}>
+    <section ref={dialogRef} className={`modal ${className}`} role="dialog" aria-modal="true" aria-labelledby="modal-title" tabIndex={-1} onSubmit={() => setSubmits(count => count + 1)}>
       <div className="modal-head"><div><h2 id="modal-title">{title}</h2>{subtitle && <p>{subtitle}</p>}</div><IconButton icon="x" label="Close dialog" onClick={() => onCloseRef.current()} /></div>
-      {error && <div className="error-banner" role="alert">{error}</div>}
+      {error && <div ref={alertRef} className="error-banner" role="alert">{error}</div>}
       {children}
     </section>
   </div>;

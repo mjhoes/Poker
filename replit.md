@@ -284,7 +284,8 @@ Phase 4 (done) — the Machines floor:
 - The ⋯ menu (`MenuButton`, WAI-ARIA menu pattern) holds Edit, Duplicate, Play with another wallet
   and Delete. Tests open it by its label "More actions for <machine name>".
   The list opens above its button; inside a scrolling box (the casino sessions table) it is placed on the screen
-  instead, below the button if it fits, so the box can't cut it off.
+  instead, below the button if it fits, so the box can't cut it off. Opening it scrolls the button into view first; scrolling
+  the button away closes it.
 - The machine editor is a sheet with a live cabinet preview. Choices are radio chips
   (`ChoiceChips`): Game, Pay table, Denomination (plus the "Denomination in dollars" field), Coins per
   hand, Lines, Table felt and Table speed. Name is optional; a blank name becomes e.g.
@@ -516,7 +517,10 @@ R3 — why one hold beats another:
 - Cash-out is one write (`casinoService.close`): total cash in and both point readings as entered, all or nothing, so a
   retry can't add cash twice. `null` points = not read (clears a mid-session reading); left out = as last read. What is
   saved is what the preview shows. The dialog follows the current record: fields not typed in update when another tab
-  changes the session, with a notice, and `close`/`edit` refuse readings based on an older copy (`seenAt`).
+  changes the session, with a notice, and `close`/`edit` refuse readings based on an older copy (`seenAt`). A save within
+  a second of the notice is refused too: that tap was on its way before it could be read. One point reading alone counts
+  for nothing (hands, else the estimate), at cash-out and in a correction.
+- `Modal` brings its error into view each time it's set or the form is submitted again, without moving focus.
 - Planner = the spec's formulas exactly (`plan`); hours left = planned hours of later days + what's left of today.
   Pace: casino sessions with points/hands (≥ 30 min), else Free Play (`practicePace`, gaps > 60 s are breaks, ≥ 20
   intervals), else 600. Luck band: rare big pays (pay ≥ 20× and < 50 expected) drawn as Poisson counts, the rest
