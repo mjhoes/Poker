@@ -685,10 +685,14 @@ R3 — why one hold beats another:
   - **No longer used:** `prefs.dailyReviewCap` and `training.keepGoing` (kept for parsing).
 - **Worker:** `labelCatalog(paytableId, coins)` (each best-hold category's frequency and mean gap per coin; replaces
   `trainableLabels` for review), `pairStreaks(paytableId, coins, pairs, limit)` (a pair's run of right first
-  answers on its own hands, raw history plus `pairHistory`) and `pairHits(paytableId, coins, canonicalHandId, pairs)`
-  (which pairs a dealt hand belongs to, by the same rule).
-- **Retention:** archiving decisions also writes `pairHistory` (Dexie v8; the newest 10 first answers per table, bet,
-  analysis and canonical best/runner-up), so a fixed pair stays fixed. It's in backups.
+  answers on its own hands, raw history plus `pairHistory`; null when the table never deals the pair) and
+  `pairHits(paytableId, coins, canonicalHandId, pairs)` (which pairs a dealt hand belongs to, by the same rule).
+- **A pair's hands** (`packages/engine/src/pairs.ts`, the one rule for deals, hits, runs and archiving): the right hold is
+  best, and the wrong one can be held and costs EV. Never "the wrong hold is the runner-up", nor any hand with that best
+  hold: those marked mistakes fixed without testing them.
+- **Retention:** archiving decisions also writes `pairHistory` (Dexie v8; the newest 10 first answers to each missed
+  pair's own hands, `kind: "confusion"`), so a fixed pair stays fixed. It's in backups. Rows from before (`"runner_up"`)
+  count only as far as they prove the hand was the pair's.
 - **Weakness Trainer:**
   - **Targets:** the top 5 costly pairs, leaving out fixed pairs (10 right in a row on their hands), graduated cards
     and quiet-session categories. Candidates are read 15 at a time until five unfixed ones are found.

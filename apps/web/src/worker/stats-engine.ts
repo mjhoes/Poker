@@ -1,17 +1,27 @@
 import type { DealTarget } from "./engine-api";
 import {
   analyzeContext, analyzeGame, analyzeHandFast, categoryDistribution, clearSubsetCache, computeStatistics,
-  clearTrainingCache, generateHand, getCanonicalHands, getTrainingContext, registerTrainingAnalysis, scoreHeuristic, standardVariant,
+  clearTrainingCache, generateHand, getCanonicalHands, getTrainingContext, pairHands, registerTrainingAnalysis, scoreHeuristic, standardVariant,
   suggestExceptions,
 } from "@perfect-draw/engine";
-import type { ContextDecision, GameAnalysis, Hand, HandAnalysis, HoldSelector, RuleAST } from "@perfect-draw/engine";
+import type { ConfusionPair, ContextDecision, GameAnalysis, Hand, HandAnalysis, HoldSelector, RuleAST } from "@perfect-draw/engine";
 import { analysisKey } from "@perfect-draw/paytables";
 import { decisionSchema, recordSchemas, statsQuerySchema } from "@perfect-draw/shared";
-import type { StatsQuery, StatsReportView } from "@perfect-draw/shared";
+import type { Records, StatsQuery, StatsReportView } from "@perfect-draw/shared";
 import { db, live, requireRecord } from "../data/db";
+import { PAIR_HISTORY_KEEP } from "../services/retention";
 import { bestHoldDiffers } from "./strategy-difference";
 
-type PairTarget = { correct: string; confusedWith: string };
+/**
+ * A table's pair runs as last read, and the history they cover: how many answers and archive rows there were, and the
+ * newest answer. Its hands can be rare, so a run may reach back through thousands of answers: too slow to read again on
+ * every deal. The same history with newer answers added carries the runs on; anything else (a restored backup, archiving,
+ * a clock set back) is read afresh.
+ */
+type PairRuns = {
+  answers: number; archived: number; newest?: { id: string; createdAt: number };
+  runs: ReadonlyMap<string, { pair: ConfusionPair; limit: number; streak: number | null }>;
+};
 
 /** Derived short-coin analyses need no strategy induction or incompatible asset-schema changes. */
 export class StatsEngine {
@@ -149,81 +159,92 @@ export class StatsEngine {
     }
     return catalog;
   }
-  private readonly pairHandsCache = new Map<string, boolean>();
-  /**
-   * Which hands belong to a confusion pair (right hold, the hold chosen instead), by their canonical analysis: those
-   * where that hold is best and the other is the runner-up, or, where the table has no such deal, any hand where that
-   * hold is best. Labels match exactly or by their base before "|".
-   */
-  private async pairMatcher(paytableId: string, coins: number) {
+  /** The deals that belong to this table's confusion pairs (the engine's `pairHands`: the one rule everything here uses). */
+  private async pairs(paytableId: string, coins: number) {
     const { key, analysis } = await this.game(paytableId, coins);
-    const matches = (label: string, target: string) => label === target || label.split("|")[0] === target;
-    const pairHands = (pair: PairTarget) => {
-      const cacheKey = JSON.stringify([key, pair.correct, pair.confusedWith]);
-      let found = this.pairHandsCache.get(cacheKey);
-      if (found === undefined) {
-        found = false;
-        for (const row of analysis.perHand.values()) if (matches(row.bestLabel, pair.correct) && matches(row.secondLabel, pair.confusedWith)) { found = true; break; }
-        this.pairHandsCache.set(cacheKey, found);
-      }
-      return found;
-    };
-    return {
-      key, analysis,
-      /** A hand with these canonical labels is one of the pair's hands. */
-      eligible: (labels: { bestLabel: string; secondLabel: string }, pair: PairTarget) =>
-        matches(labels.bestLabel, pair.correct) && (!pairHands(pair) || matches(labels.secondLabel, pair.confusedWith)),
-    };
+    this.prepareFamily(analysis.familyId); // tied deals are re-solved
+    return { key, analysis, hands: pairHands(analysis) };
   }
+  /** By analysis (dropped with it), then by table: tables that pay the same at a bet share an analysis, never a run. */
+  private readonly pairRuns = new WeakMap<GameAnalysis, Map<string, PairRuns>>();
   /**
    * The Weakness Trainer: for each confusion pair, how many of its hands in a row you've answered right, newest first,
-   * up to `limit`. Counts every first answer on this table at this bet (any session, any reason it was dealt; never a
-   * correction), from raw history and the first answers retention archived (pairHistory). Any mistake ends the run.
+   * up to `limit`; null for a pair this table never deals at this bet (it has no run, and can't be trained or fixed).
+   * Counts every first answer on this table at this bet (any session, any reason it was dealt; never a correction),
+   * from raw history and the first answers retention archived (pairHistory). Any mistake ends the run.
    */
-  async pairStreaks(paytableId: string, coins: number, pairs: PairTarget[], limit: number) {
-    const { key, analysis, eligible } = await this.pairMatcher(paytableId, coins);
-    const streaks = pairs.map(() => 0), open = new Set(pairs.map((_, index) => index));
-    const take = (labels: { bestLabel: string; secondLabel: string }, ok: boolean) => {
-      for (const index of [...open]) {
-        if (!eligible(labels, pairs[index])) continue;
+  async pairStreaks(paytableId: string, coins: number, pairs: ConfusionPair[], limit: number): Promise<(number | null)[]> {
+    const { key, analysis, hands } = await this.pairs(paytableId, coins);
+    const nameOf = (pair: ConfusionPair) => JSON.stringify([pair.correct, pair.confusedWith, limit]);
+    const counts = (row: Records["decisions"]) => row.paytableId === paytableId && live(row) && row.coins === coins && row.analysisKey === key &&
+      !row.isCorrection && (row.attemptIndex ?? 0) === 0;
+    const decisions = db.records("decisions"), history = db.records("pairHistory");
+    const lastRead = this.pairRuns.get(analysis) ?? new Map<string, PairRuns>(), before = lastRead.get(paytableId);
+    this.pairRuns.set(analysis, lastRead);
+    const runs = await db.transaction("r", [decisions, history], async () => {
+      const [answers, archived, newest] = await Promise.all([decisions.count(), history.count(), decisions.orderBy("createdAt").last()]);
+      const runs = new Map<string, { pair: ConfusionPair; limit: number; streak: number | null }>();
+      const added = before?.newest && before.archived === archived ? await decisions.where("createdAt").above(before.newest.createdAt).toArray() : null;
+      if (before?.newest && added && before.answers + added.length === answers && await decisions.get(before.newest.id)) {
+        const fresh = added.filter(counts);
+        for (const [name, run] of before.runs) {
+          let { streak } = run;
+          if (streak !== null) for (const row of fresh) if (hands.includes(row.canonicalHandId, run.pair)) streak = row.evLoss <= 1e-9 ? Math.min(run.limit, streak + 1) : 0;
+          runs.set(name, { ...run, streak });
+        }
+      }
+      const missing = pairs.filter(pair => !runs.has(nameOf(pair)));
+      const streaks = missing.map(() => 0), open = new Set(missing.map((_, index) => index)), met = new Set<number>();
+      const take = (index: number, ok: boolean) => {
+        met.add(index);
         if (!ok || ++streaks[index] >= limit) open.delete(index);
-      }
-    };
-    // Newest first, stopping once every run is settled. Retention deletes every raw decision it archives, so raw
-    // history is all newer than pairHistory: the archive carries on where raw history ends.
-    await db.transaction("r", [db.records("decisions"), db.records("pairHistory")], async () => {
-      if (open.size) await db.records("decisions").orderBy("createdAt").reverse().until(() => !open.size, true).each(row => {
-        if (row.paytableId !== paytableId || !live(row) || row.coins !== coins || row.analysisKey !== key || row.isCorrection || (row.attemptIndex ?? 0) !== 0) return;
-        const labels = analysis.perHand.get(row.canonicalHandId);
-        if (labels) take(labels, row.evLoss <= 1e-9);
+      };
+      // Newest first, stopping once every run is settled. Retention deletes every raw decision it archives, so raw
+      // history is all newer than pairHistory: the archive carries on where raw history ends.
+      if (open.size) await decisions.orderBy("createdAt").reverse().until(() => !open.size, true).each(row => {
+        if (counts(row)) for (const index of [...open]) if (hands.includes(row.canonicalHandId, missing[index])) take(index, row.evLoss <= 1e-9);
       });
-      if (!open.size) return;
-      const archived: { at: number; ok: boolean; labels: { bestLabel: string; secondLabel: string } }[] = [];
-      for (const row of await db.records("pairHistory").where("paytableId").equals(paytableId).toArray()) {
-        if (live(row) && row.coins === coins && row.analysisKey === key) for (const entry of row.recent) archived.push({ ...entry, labels: row });
+      const archive = open.size ? (await history.where("paytableId").equals(paytableId).toArray())
+        .filter(row => live(row) && row.coins === coins && row.analysisKey === key) : [];
+      for (const index of [...open]) {
+        const pair = missing[index];
+        const answers = archive.flatMap(row => {
+          if (row.kind === "confusion") return row.bestLabel === pair.correct && row.secondLabel === pair.confusedWith ? row.recent : [];
+          // An older row names only the runner-up. Its right answers count when every deal it can stand for is the pair's
+          // hand; when only some are, a mistake may have been on one, so it still ends the run. So does the end of a full
+          // row: the older answers it dropped may hold such a mistake.
+          const share = hands.share(pair, row.bestLabel, row.secondLabel);
+          if (share !== "some") return share === "all" ? row.recent : [];
+          const mistakes = row.recent.filter(entry => !entry.ok);
+          return row.recent.length < PAIR_HISTORY_KEEP ? mistakes : [...mistakes, { at: row.recent.at(-1)!.at, ok: false }];
+        });
+        for (const answer of answers.sort((a, b) => b.at - a.at)) { if (!open.has(index)) break; take(index, answer.ok); }
       }
-      for (const answer of archived.sort((a, b) => b.at - a.at)) { if (!open.size) break; take(answer.labels, answer.ok); }
+      missing.forEach((pair, index) => runs.set(nameOf(pair), { pair, limit, streak: met.has(index) || hands.exists(pair) ? streaks[index] : null }));
+      lastRead.set(paytableId, { answers, archived, newest: newest && { id: newest.id, createdAt: newest.createdAt }, runs });
+      return runs;
     });
-    return streaks;
+    return pairs.map(pair => runs.get(nameOf(pair))!.streak);
   }
   /** Which of these confusion pairs a hand (by its canonical id) belongs to: its first answer updates each one's run. */
-  async pairHits(paytableId: string, coins: number, canonicalHandId: number, pairs: PairTarget[]) {
-    const { analysis, eligible } = await this.pairMatcher(paytableId, coins);
-    const labels = analysis.perHand.get(canonicalHandId);
-    return pairs.map(pair => !!labels && eligible(labels, pair));
+  async pairHits(paytableId: string, coins: number, canonicalHandId: number, pairs: ConfusionPair[]) {
+    const { hands } = await this.pairs(paytableId, coins);
+    return pairs.map(pair => hands.includes(canonicalHandId, pair));
   }
   /**
-   * A hand for adaptive training: the target's confused pair, else its categories, else any real hand, always within
-   * the close-call gap when one is asked for (a gap no hand meets is an error). A `strict` target (a review card) never
-   * falls back to an unrelated hand: answering one would update another card and leave the review due.
+   * A hand for adaptive training: the target's confused pair or (without one) its categories, else any real hand, always
+   * within the close-call gap when one is asked for (a gap no hand meets is an error). A pair this table never deals gets
+   * an ordinary hand, not one of its category that can't show the mistake. A `strict` target (a review card) never falls
+   * back to an unrelated hand: answering one would update another card and leave the review due.
    */
   async prepareDeal(paytableId: string, coins: number, target: DealTarget): Promise<HandAnalysis> {
     const { key, analysis } = await this.game(paytableId, coins);
     registerTrainingAnalysis(key, analysis);
+    if (target.pairs?.length) this.prepareFamily(analysis.familyId); // tied deals are re-solved
     const gap = target.closeCallMaxGap;
     const attempts: Parameters<typeof generateHand>[0][] = [
-      ...(target.pairs?.length ? [{ analysisKey: key, targetPairs: target.pairs, closeCallMaxGap: gap }] : []),
-      ...(target.labels?.length ? [{ analysisKey: key, targetLabels: target.labels, closeCallMaxGap: gap }] : []),
+      ...(target.pairs?.length ? [{ analysisKey: key, targetPairs: target.pairs, closeCallMaxGap: gap }]
+        : target.labels?.length ? [{ analysisKey: key, targetLabels: target.labels, closeCallMaxGap: gap }] : []),
       ...(target.strict ? [] : [{ analysisKey: key, closeCallMaxGap: gap }]),
     ];
     let lastError: unknown;
