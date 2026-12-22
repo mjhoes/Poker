@@ -13,6 +13,7 @@ import { feltFor } from "./components/Felt";
 import { AppHeader } from "./components/AppHeader";
 import { useActionRunner } from "./hooks/useActionRunner";
 import { useRoute } from "./hooks/useRoute";
+import { usePageScroll } from "./hooks/usePageScroll";
 import { useSessionActions } from "./hooks/useSessionActions";
 import { useBackup } from "./hooks/useBackup";
 import { useTableAnalysis } from "./hooks/useTableAnalysis";
@@ -62,6 +63,8 @@ function App() {
   const historySessions = useMemo(() => Object.values(sessions).filter(session => session.status === "closed").sort((a, b) => b.startedAt - a.startedAt), [sessions]);
   const activeSession = activeSessionId ? sessions[activeSessionId] : undefined;
   const shownSession = route === "/session" ? (sessionViewId ? sessions[sessionViewId] : undefined) ?? activeSession ?? openSessions[0] : activeSession;
+  // Open tables share one view: switching between them keeps the cards and buttons where they are.
+  usePageScroll(!ready ? null : route === "/session" && shownSession?.status === "closed" ? `/session ${shownSession.id}` : route);
   const openRoom = useCallback(() => navigate("/session"), [navigate]);
 
   const play = useSessionActions({ runner, confirm, shownSession, onShowSession: setSessionViewId, onOpenRoom: openRoom });
@@ -163,7 +166,11 @@ function App() {
         analysis={tableAnalysis.analysis} analysisError={tableAnalysis.error} analysisLoading={tableAnalysis.loading} onRetry={tableAnalysis.request}
         busy={busy} playError={play.playError} onRetryPlay={play.retryPlay}
         onPause={play.pause} onResume={play.resume} onClose={play.close}
-        onSelect={id => { if (sessions[id]?.status === "closed") setSessionViewId(id); else void play.activate(id); }}
+        onSelect={id => {
+          if (sessions[id]?.status !== "closed") { void play.activate(id); return; }
+          if (id === shownSession?.id) window.scrollTo({ top: 0 }); // Its report is already open, above the list.
+          setSessionViewId(id);
+        }}
         onHold={play.toggleHeld} onSetMask={play.setHeldMask} onDeal={play.deal} onSubmit={play.submit} onFeedback={play.setFeedback} onHighlightDealtWin={play.setHighlightDealtWin}
         onBet={play.setBet} onBetMax={play.betMax}
         onDrill={(session, label) => void run(async () => { await statsService.train({ machineId: session.machineId, label }); setSessionViewId(null); openRoom(); })}
