@@ -52,7 +52,8 @@ deploy reaches both phones.
 4. Open Perfect Draw from its icon. To move data from another device: Settings → Export backup there, then Import
    backup here.
 
-New deploys reach the installed app on its next launch (the service worker updates itself).
+A new deploy downloads in the background. "Update now" then appears at the top of the app; tap it, or fully close the app
+and open it again. Nothing reloads by itself, and a hand in play is kept.
 
 ## Notes
 

@@ -4,6 +4,8 @@
  * a photo that was already read be answered from the device for free. The photo itself is never stored.
  */
 
+import { loadPart } from "../updates";
+
 export const MAX_EDGE = 1600;
 export const JPEG_QUALITY = 0.8;
 
@@ -40,10 +42,8 @@ async function decode(file: Blob): Promise<ImageBitmap> {
   catch (native) {
     if (!await isHeif(file)) throw new Error("This browser couldn't open that image. Try a JPEG, PNG or HEIC photo.", { cause: native });
   }
-  try {
-    const { heicTo } = await import("heic-to/csp");
-    return await heicTo({ blob: file, type: "bitmap" }) as ImageBitmap;
-  }
+  const { heicTo } = await loadPart("The HEIC photo converter", () => import("heic-to/csp"));
+  try { return await heicTo({ blob: file, type: "bitmap" }) as ImageBitmap; }
   catch (reason) { throw new Error("Couldn't open this HEIC photo. Try another photo, or export it as JPEG.", { cause: reason }); }
 }
 

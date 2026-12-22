@@ -1,5 +1,10 @@
+import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
-import { readPlayState } from "./play-helpers";
+import type { Page } from "@playwright/test";
+import { chooseMask, createPlayTable, readPlayState } from "./play-helpers";
+import { serveTwoVersions } from "./two-versions";
+
+const DIST = fileURLToPath(new URL("../dist", import.meta.url));
 
 test("production app, saved sessions and cached worker analysis reopen fully offline", async ({ page, context }) => {
   const errors: string[] = [];
@@ -90,4 +95,152 @@ test("the open-source notices, license texts and source archives ship with the p
     expect(response.status()).toBe(200);
     expect((await response.body()).length).toBeGreaterThan(500_000);
   }
+});
+
+/** The running version ("V2" after the deploy in serveTwoVersions), from the footer's build stamp. */
+const version = (page: Page) => page.locator(".app-version").innerText().then(text => text.startsWith("BUILD V2") ? 2 : 1);
+const update = (page: Page) => page.getByRole("status").getByRole("button", { name: "Update now", exact: true });
+/** Marks this page's run, so a reload shows. */
+const mark = (page: Page) => page.evaluate(() => { (window as unknown as { sameRun?: boolean }).sameRun = true; });
+const sameRun = (page: Page) => page.evaluate(() => (window as unknown as { sameRun?: boolean }).sameRun === true);
+/** What a Home Screen app sees when it's brought back to the front, a while after it last looked for an update. */
+async function resume(page: Page) {
+  await page.clock.fastForward("02:00");
+  await page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); });
+}
+async function controlled(page: Page) {
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller), { timeout: 30_000 }).toBe(true);
+}
+/** Whether a page can still load one of its own files. */
+const loads = (page: Page, asset: string) => page.evaluate(path => import(path).then(() => true, () => false), asset);
+
+test("a new version waits for Update now: the old one keeps all its files, and a paid hand survives the update", async ({ page, context }) => {
+  const site = await serveTwoVersions(DIST);
+  try {
+    const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
+    await page.clock.install();
+    await page.goto(`${site.url}/`);
+    await controlled(page);
+    await page.goto(`${site.url}/#/settings`);
+    const claude = page.getByRole("group", { name: "Anthropic (Claude)" });
+    await claude.getByRole("textbox", { name: "Anthropic (Claude) API key" }).fill("sk-ant-test-key");
+    await claude.getByRole("button", { name: "Add key" }).click();
+    await page.evaluate(() => { location.hash = "#/"; });
+    await createPlayTable(page, { keepPage: true });
+    await page.getByRole("button", { name: "Table settings", exact: true }).click();
+    await page.getByRole("button", { name: "Silent report", exact: true }).click(); // no review between Draw and the result
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Deal hand", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Draw", exact: true })).toBeEnabled();
+    await chooseMask(page, 0b00101);
+    await mark(page);
+    const paid = await readPlayState(page);
+
+    // The deploy is found when the app comes back to the front. Nothing reloads, and every file this version needs is still here.
+    site.deploy();
+    await resume(page);
+    await expect(update(page)).toBeVisible({ timeout: 30_000 });
+    expect(await version(page)).toBe(1);
+    expect(await loads(page, site.asset("strategy-pdf"))).toBe(true);
+    expect(await loads(page, site.asset("engine.worker"))).toBe(true);
+
+    // The AI code isn't kept offline, so the old version can't load it any more: it says what to do.
+    await page.evaluate(() => { location.hash = "#/settings"; });
+    await claude.getByRole("button", { name: "Test connection" }).click();
+    await expect(claude.getByRole("alert")).toHaveText("This AI feature needs the new version of Perfect Draw. Press Update now at the top of the screen, then try again. You'll need to enter your API key again, because it isn't remembered on this device.");
+    expect(site.missing).toContain(site.asset("anthropic"));
+    expect(await sameRun(page)).toBe(true);
+
+    // Update now, mid-hand: the new version opens on the same screen, with the paid hand exactly as it was.
+    await page.evaluate(() => { location.hash = "#/session"; });
+    await expect(page.getByRole("button", { name: "Draw", exact: true })).toBeEnabled();
+    await update(page).click();
+    await expect.poll(() => version(page), { timeout: 30_000 }).toBe(2);
+    expect(await sameRun(page)).toBe(false);
+    await expect(page.getByRole("button", { name: "Draw", exact: true })).toBeEnabled();
+    expect(await readPlayState(page)).toEqual(paid);
+    await expect(update(page)).toHaveCount(0);
+    await mark(page);
+    await page.getByRole("button", { name: "Draw", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Deal hand", exact: true })).toBeVisible();
+    const played = await readPlayState(page);
+    expect(played.decisions).toHaveLength(1);
+    expect(played.wallets[0].balanceCents).toBe(paid.wallets[0].balanceCents + Math.round(played.sessions[0].state.outcome!.totalPayoutCoins * 25));
+
+    // One reload, not a loop; and the new version is complete offline.
+    await resume(page);
+    expect(await sameRun(page)).toBe(true);
+    await expect(update(page)).toHaveCount(0);
+    await context.setOffline(true);
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Deal hand", exact: true })).toBeVisible();
+    expect(await version(page)).toBe(2);
+    expect(errors).toEqual([]);
+  } finally { await site.close(); }
+});
+
+test("a new version left alone starts at the next full launch, and updating one tab never reloads another", async ({ page, context }) => {
+  const site = await serveTwoVersions(DIST);
+  try {
+    await page.goto(`${site.url}/`);
+    await controlled(page);
+    const second = await context.newPage();
+    await second.goto(`${site.url}/#/heuristics`);
+    await expect(second.locator(".app-version")).toBeVisible();
+    await mark(second);
+
+    // Reopening one tab finds the update for both.
+    site.deploy();
+    await page.reload();
+    await expect(update(page)).toBeVisible({ timeout: 30_000 });
+    await expect(update(second)).toBeVisible();
+    expect([await version(page), await version(second)]).toEqual([1, 1]);
+
+    // Updating the first leaves the second running. Its files are gone now, so it still offers the update, and its own tap applies it.
+    await update(page).click();
+    await expect.poll(() => version(page), { timeout: 30_000 }).toBe(2);
+    expect(await version(second)).toBe(1);
+    expect(await sameRun(second)).toBe(true);
+    expect(await loads(second, site.asset("strategy-pdf"))).toBe(false);
+    await update(second).click();
+    await expect.poll(() => version(second), { timeout: 30_000 }).toBe(2);
+    await expect(update(second)).toHaveCount(0);
+  } finally { await site.close(); }
+
+  // Nobody taps: closing the app and opening it again is enough.
+  const next = await serveTwoVersions(DIST);
+  try {
+    await page.goto(`${next.url}/`);
+    await controlled(page);
+    next.deploy();
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Update now", exact: true })).toBeVisible({ timeout: 30_000 });
+    expect(await version(page)).toBe(1);
+    for (const tab of context.pages()) await tab.close();
+    const reopened = await context.newPage();
+    await reopened.goto(`${next.url}/`);
+    expect(await version(reopened)).toBe(2);
+    await expect(reopened.getByRole("button", { name: "Update now", exact: true })).toHaveCount(0);
+  } finally { await next.close(); }
+});
+
+test("a hard-reloaded page, which runs past the service worker, is offered the update too", async ({ page, context }) => {
+  const site = await serveTwoVersions(DIST);
+  try {
+    await page.goto(`${site.url}/`);
+    await controlled(page);
+    await expect(update(page)).toHaveCount(0); // a first visit has nothing to update
+    const reloaded = page.waitForEvent("load");
+    await (await context.newCDPSession(page)).send("Page.reload", { ignoreCache: true });
+    await reloaded;
+    await page.waitForLoadState("networkidle");
+    expect(await page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(false);
+    site.deploy();
+    await (await context.newPage()).goto(`${site.url}/`); // another tab finds the new version
+    await expect(update(page)).toBeVisible({ timeout: 30_000 });
+    expect(await version(page)).toBe(1);
+    await update(page).click();
+    await expect.poll(() => version(page), { timeout: 30_000 }).toBe(2);
+    await expect(update(page)).toHaveCount(0);
+  } finally { await site.close(); }
 });
