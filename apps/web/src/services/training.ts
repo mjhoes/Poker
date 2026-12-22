@@ -118,10 +118,14 @@ export const trainingService = {
   cards: allCards,
   familyOf,
   quietLabels,
-  /** Changes when any of a game's cards is answered or a quiet session closes: what `mistakes` depends on. */
+  /**
+   * Changes when any of a game's cards is answered or a quiet session closes: what `mistakes` depends on. Every answer adds
+   * one to its card's right or wrong count; the times alone can stay the same (one millisecond, or a clock moved back).
+   */
   async version(familyId: string, hidden?: ReadonlySet<string>) {
     const mine = (await allCards()).filter(card => card.familyId === familyId);
-    return `${mine.reduce((latest, card) => Math.max(latest, card.updatedAt), 0)}:${mine.length}:${[...hidden ?? await quietLabels(familyId)].sort().join("\t")}`;
+    const total = (of: (card: Card) => number) => mine.reduce((sum, card) => sum + of(card), 0);
+    return `${total(card => card.alpha)}:${total(card => card.beta)}:${mine.reduce((latest, card) => Math.max(latest, card.updatedAt), 0)}:${mine.length}:${[...hidden ?? await quietLabels(familyId)].sort().join("\t")}`;
   },
   /** The categories that are a best hold on a table at a bet (the only cards it can review), with frequency and cost. */
   catalogOn: (paytableId: string, coins: number): Promise<LabelInfo[]> => engineClient().labelCatalog(paytableId, coins),

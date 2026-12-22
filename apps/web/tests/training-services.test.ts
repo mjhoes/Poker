@@ -583,6 +583,22 @@ describe("Mastered and open mistakes", () => {
     await db.table("decisions").put({ ...row, id: newId(), handId: newId(), sessionId: quiet.id, createdAt: clock += 1000, bestLabel: "D0_LP" });
     expect(await badges()).toEqual(["D0_3K"]);
   }, 60_000);
+  it("every answer changes what the pages watch, also in the same millisecond or after the clock moved back", async () => {
+    const { answers, badge } = await realEngine();
+    const version = () => trainingService.version(table.familyId);
+    await answers(plain, 500);
+    expect(await badge()).toBe(true);
+    const at = clock;
+    for (const [hand, chosen] of [[plain, undefined], [tempting, pair.chosenLabel]] as const) for (const now of [at, at - 3_600_000]) {
+      clock = now;
+      await answers(hand, 1, chosen);
+      const before = await version();
+      clock = now; // the next answer's card gets the time this one's did
+      await answers(hand, 1, chosen);
+      expect(await version()).not.toBe(before);
+    }
+    expect(await badge()).toBe(false);
+  }, 60_000);
   it("nothing about an open quiet session shows: its answers never bring Mastered or take it away", async () => {
     const { machine, answers, badge } = await realEngine();
     await answers(plain, 500);
