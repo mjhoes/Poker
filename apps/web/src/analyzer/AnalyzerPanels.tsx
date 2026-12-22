@@ -7,7 +7,7 @@ import { errorMessage } from "../hooks/useActionRunner";
 import { findPaytable } from "../paytables/catalog";
 import { CardFace } from "../table/CardFace";
 import { maskIndexes, shortCard } from "../table/cards";
-import { gradeLabel } from "../table/Feedback";
+import { gradeLabel, heldName } from "../table/hold-names";
 import { engineClient } from "../worker/client";
 import type { StrategyCitation } from "../worker/engine-api";
 import { compareAcross } from "./ranked-holds";
@@ -66,7 +66,7 @@ export function StrategyPanel({ cards, paytableId, coins, bestMask, bestEv, onSh
           : <p className="citation-line"><span className="citation-where">{tier} chart · line {citation.line + 1} of {citation.lineCount}</span>
             <strong>{gradeLabel(citation.lineLabel!, citation.familyId)}</strong>{citation.exception && <span className="citation-exception"> (an exception on this line)</span>}</p>}
         {differs
-          ? <p className="citation-differs">The chart keeps <button type="button" className="link-button" onClick={() => onShow(citation.mask)}>{heldText(cards, citation.mask)}</button> ({gradeLabel(citation.label, citation.familyId)}) instead of the best hold, giving up {credits(bestEv - citation.ev)} credits here. Simpler charts trade a little return for being easier to remember.</p>
+          ? <p className="citation-differs">The chart keeps <button type="button" className="link-button" onClick={() => onShow(citation.mask)}>{heldText(cards, citation.mask)}</button> ({heldName(citation.label, citation.mask, citation.familyId)}) instead of the best hold, giving up {credits(bestEv - citation.ev)} credits here. Simpler charts trade a little return for being easier to remember.</p>
           : <p className="citation-agrees">This is the best hold.</p>}
         <p className="analyzer-note">Followed on every hand, the {tier} chart returns {citation.chartReturnPct.toFixed(3)}% (perfect play: {citation.optimalReturnPct.toFixed(3)}%).</p>
       </div>}
@@ -106,7 +106,7 @@ export function AcrossPanel({ cards, bestMask, targets }: { cards: readonly numb
         <ul className="across-list">
           {rows.map(row => <li key={`${row.paytableId}:${row.coins}`} className={`across-row ${row.differs ? "is-different" : ""}`}>
             <span className="across-name"><strong>{row.name}</strong><span>{row.machine ? `${findPaytable(row.paytableId)?.name ?? ""} · ` : ""}{row.coins} coin{row.coins === 1 ? "" : "s"}</span></span>
-            <span className="across-hold"><span className="across-cards">{heldText(cards, row.bestMask)}</span><span>{gradeLabel(row.bestLabel, row.familyId)}</span></span>
+            <span className="across-hold"><span className="across-cards">{heldText(cards, row.bestMask)}</span><span>{heldName(row.bestLabel, row.bestMask, row.familyId)}</span></span>
             <span className="across-verdict">{row.differs ? <>Different<span>this hand's best hold costs {credits(row.cost)} here</span></> : "Same"}</span>
           </li>)}
         </ul>

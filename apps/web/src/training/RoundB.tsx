@@ -5,7 +5,7 @@ import { Button, Segmented } from "../components/ui";
 import { errorMessage } from "../hooks/useActionRunner";
 import { db, live } from "../data/db";
 import { findPaytable, useAllPaytables } from "../paytables/catalog";
-import { gradeLabel } from "../table/Feedback";
+import { heldName } from "../table/hold-names";
 import { maskIndexes, shortCard } from "../table/cards";
 import { trainingService } from "../services/training";
 import type { LadderTier } from "../worker/engine-api";
@@ -139,7 +139,7 @@ export function SwitcherNote({ session }: { session: Session }) {
       {switcher.tables.map(id => {
         const answer = answers.find(row => row.paytableId === id);
         return answer && <li key={id} className={answer.correct ? "is-right" : "is-wrong"}>
-          <strong>{name(id)}</strong><span>Best: {held(answer.bestMask)} · {gradeLabel(answer.bestLabel, familyId)}</span>
+          <strong>{name(id)}</strong><span>Best: {held(answer.bestMask)} · {heldName(answer.bestLabel, answer.bestMask, familyId)}</span>
           <span>{answer.correct ? "You had it" : `You held ${held(answer.chosenMask)}`}</span>
         </li>;
       })}

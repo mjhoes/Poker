@@ -3,7 +3,7 @@ import type { Machine } from "@perfect-draw/shared";
 import { Badge, Button } from "../components/ui";
 import type { Run } from "../hooks/useActionRunner";
 import { errorMessage } from "../hooks/useActionRunner";
-import { gradeLabel } from "../table/Feedback";
+import { gradeLabel, pairNames } from "../table/hold-names";
 import { findPaytable } from "../paytables/catalog";
 import { trainingService } from "../services/training";
 import { graduated, handsSeen, mastered, PAIR_FIXED_STREAK, priority, RARE_HANDS, reviewable, TARGETS_REFRESH_HANDS } from "../training/core";
@@ -152,8 +152,11 @@ export function TrainPage({ machines, busy, run, onOpenRoom }: { machines: Machi
         <p className="train-copy">Hands where the wrong hold you tend to choose looks right: 70% from these pairs, 10% due reviews, 20% ordinary hands so you don't just learn the pattern. A pair leaves the list once you get {PAIR_FIXED_STREAK} of its hands right in a row; the list is re-read every {TARGETS_REFRESH_HANDS} hands.</p>
         {!shownTargets || (!shownTargets.value && !shownTargets.error) ? <p className="status-note">Reading your statistics…</p>
           : shownTargets.error ? <p className="status-note" role="alert">Couldn't read your statistics: {shownTargets.error}</p>
-          : shownTargets.value!.length ? <ol className="weakness-list">{shownTargets.value!.map(target => <li key={`${target.bestLabel}\t${target.chosenLabel}`}>
-            <strong>{gradeLabel(target.bestLabel, familyId ?? "")}</strong><span>your hold: {gradeLabel(target.chosenLabel, familyId ?? "")} · {target.streak} of {PAIR_FIXED_STREAK} in a row</span></li>)}</ol>
+          : shownTargets.value!.length ? <ol className="weakness-list">{shownTargets.value!.map(target => {
+            const names = pairNames(target, familyId ?? "");
+            return <li key={`${target.bestLabel}\t${target.chosenLabel}`}>
+              <strong>{names.best}</strong><span>your hold: {names.chosen} · {target.streak} of {PAIR_FIXED_STREAK} in a row</span></li>;
+          })}</ol>
           : <p className="status-note">No costly mistakes on this table yet. Play some hands, or the trainer will mix reviews and ordinary hands.</p>}
         {!!review?.queue.hidden.size && <p className="status-note">Hands from your open session with quiet feedback join this list when you close it.</p>}
         <Button variant="gold" icon="play" disabled={busy} onClick={() => void start("weakness")}>Start Weakness Trainer</Button>

@@ -8,7 +8,9 @@ import { RAW_DECISION_RETENTION_DAYS } from "../services/retention";
 import { money, plural } from "../components/UiHelpers";
 import { Button, CoinAmount } from "../components/ui";
 import { encodeAnalyzerQuery } from "../analyzer/hand-input";
-import { HoldStrip, gradeLabel } from "./Feedback";
+import { extrasOf, joinExtras } from "../services/held-extras";
+import { HoldStrip } from "./Feedback";
+import { gradeLabel, heldName, pairNames } from "./hold-names";
 
 type Decision = Records["decisions"];
 /** The misses shown before "Show all". */
@@ -45,6 +47,14 @@ export function drillLabel(misses: readonly Pick<Decision, "bestLabel" | "evLoss
   return costliest ?? topMistakes[0]?.label.split(" → ")[0];
 }
 
+/** A repeated mistake's two holds, named from its hands while all of them are still kept (the summary has only labels). */
+function repeatedNames(mistake: { label: string; count: number }, missed: readonly Decision[], familyId: string) {
+  const [bestLabel, chosenLabel = ""] = mistake.label.split(" → ");
+  const hands = missed.filter(miss => miss.bestLabel === bestLabel && miss.chosenLabel === chosenLabel);
+  const extras = hands.length === mistake.count ? hands.map(extrasOf).reduce(joinExtras) : undefined;
+  return pairNames({ bestLabel, chosenLabel, extras }, familyId);
+}
+
 function MissRow({ miss, session, familyId }: { miss: Decision; session: Session; familyId: string }) {
   const tableName = miss.paytableId !== session.machineSnapshot.paytableId ? findPaytable(miss.paytableId)?.name : null;
   return <li className="report-miss">
@@ -53,8 +63,8 @@ function MissRow({ miss, session, familyId }: { miss: Decision; session: Session
       <strong>Cost <Ev value={costOf(miss)} session={session} /></strong>
     </div>
     <div className="hold-strips">
-      <HoldStrip label="Your hold" description={gradeLabel(miss.chosenLabel, familyId)} mask={miss.chosenMask} hand={miss.dealtCards} />
-      <HoldStrip label="Best hold" description={gradeLabel(miss.bestLabel, familyId)} mask={miss.bestMask} hand={miss.dealtCards} />
+      <HoldStrip label="Your hold" description={heldName(miss.chosenLabel, miss.chosenMask, familyId)} mask={miss.chosenMask} hand={miss.dealtCards} />
+      <HoldStrip label="Best hold" description={heldName(miss.bestLabel, miss.bestMask, familyId)} mask={miss.bestMask} hand={miss.dealtCards} />
     </div>
     <a className="analyzer-link" href={`#/analyze?${encodeAnalyzerQuery({ hand: miss.dealtCards, paytableId: miss.paytableId, coins: miss.coins, held: miss.chosenMask })}`}>Open in analyzer</a>
   </li>;
@@ -109,12 +119,12 @@ export function SessionReport({ session, machine, notes, busy, onDrill, onPlayAg
       {archived > 0 && <p className="settings-copy">{missCount(archived, "older miss")} {archived === 1 ? "isn't" : "aren't"} listed: hand details are kept for {RAW_DECISION_RETENTION_DAYS} days. The figures above still count {archived === 1 ? "it" : "them"}.</p>}
     </div>
 
-    {repeated.length > 0 && <div className="report-section">
+    {missed && repeated.length > 0 && <div className="report-section">
       <p className="eyebrow">MOST REPEATED MISTAKES</p>
       {repeated.map((mistake, index) => {
-        const [best, chosen] = mistake.label.split(" → ");
+        const names = repeatedNames(mistake, missed, familyId);
         return <div className="list-row" key={`${mistake.label}-${index}`}>
-          <div className="list-main"><strong>{gradeLabel(best ?? mistake.label, familyId)} → {gradeLabel(chosen ?? "", familyId)}</strong><span>{plural(mistake.count, "time")}</span></div>
+          <div className="list-main"><strong>{names.best} → {names.chosen}</strong><span>{plural(mistake.count, "time")}</span></div>
         </div>;
       })}
     </div>}

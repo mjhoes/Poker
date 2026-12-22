@@ -20,7 +20,7 @@ import { useAppStore } from "../state/app-store";
 import { shortBetNote } from "../table/BetControls";
 import { CardFace } from "../table/CardFace";
 import { cardName, maskIndexes, shortCard } from "../table/cards";
-import { gradeLabel } from "../table/Feedback";
+import { heldName } from "../table/hold-names";
 import { HoldComparisonPanel, runnerUpMask } from "../table/HoldComparison";
 import { engineClient } from "../worker/client";
 import { AcrossPanel, RecentHands, StrategyPanel } from "../analyzer/AnalyzerPanels";
@@ -244,7 +244,7 @@ export function AnalyzePage({ search, replaceSearch, machines, sessions, activeS
           <div className="analyzer-results-head">
             <div>
               <p className="eyebrow">BEST HOLD{ranked.bestCount > 1 ? `S · ${ranked.bestCount} EQUAL` : ""}</p>
-              <h2>{heldText(best.mask)} <span className="analyzer-best-label">· {gradeLabel(best.label, analysis.familyId)}</span></h2>
+              <h2>{heldText(best.mask)} <span className="analyzer-best-label">· {heldName(best.label, best.mask, analysis.familyId)}</span></h2>
               <p className="analyzer-best-value">{value(best.ev)} credits per line</p>
             </div>
             <div className="analyzer-mine">
@@ -266,7 +266,7 @@ export function AnalyzePage({ search, replaceSearch, machines, sessions, activeS
                 <span className="hold-cards" aria-label={`Hold ${heldText(row.mask)}`}>
                   {cards.map((card, index) => <span key={card} className={`mini-card ${(row.mask & (1 << index)) ? "is-held" : "is-dropped"}`}><CardFace card={card} variant="compact" /></span>)}
                 </span>
-                <span className="hold-name">{gradeLabel(row.label, analysis.familyId)}
+                <span className="hold-name">{heldName(row.label, row.mask, analysis.familyId)}
                   {row.best && <span className="hold-badge">Best</span>}{held === row.mask && <span className="hold-badge is-mine">Yours</span>}</span>
                 <span className="hold-ev">{row.ev.toFixed(3)}</span>
                 <span className="hold-behind">{row.best ? "—" : `−${row.behind.toFixed(3)}`}</span>

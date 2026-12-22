@@ -1,4 +1,4 @@
-import type { Records } from "@perfect-draw/shared";
+import type { HeldExtras, Records } from "@perfect-draw/shared";
 
 /*
  * Adaptive training's arithmetic (docs/15-ADAPTIVE-TRAINING-PLAN.md), pure and unit-tested: FSRS spaced repetition,
@@ -195,9 +195,10 @@ export function reviewAnswer(state: ReviewState, bestLabel: string, correct: boo
 /* ---------- What each deal trains ---------- */
 /**
  * A Weakness Trainer target: a confusion pair (the right hold, and the hold you chose instead), what it has cost
- * (recency-weighted EV lost), and how many of its hands in a row you've now answered right.
+ * (recency-weighted EV lost), and how many of its hands in a row you've now answered right. `extras` only names it: a
+ * pair is its two labels.
  */
-export type Target = { bestLabel: string; chosenLabel: string; weight: number; streak: number };
+export type Target = { bestLabel: string; chosenLabel: string; weight: number; streak: number; extras?: HeldExtras };
 /** What the next hand should be: a category (and optionally the hold it's confused with), a close call, or any hand. */
 export type DealPick = { labels?: string[]; pairs?: { correct: string; confusedWith: string }[]; closeCallMaxGap?: number; reason: "weakness" | "review" | "random" | "close_call"; target?: number };
 /** A pair is fixed, and leaves the Weakness Trainer, after this many of its hands in a row answered right. */

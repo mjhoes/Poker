@@ -60,6 +60,16 @@ describe("the coach report", () => {
     expect(facts.whenMistakesHappen).toBe("Not enough recent hands to check (0 of 30).");
   });
 
+  it("names a kept kicker, in words so that it allows no new number", () => {
+    const kicker = { ...report, confusion: [{ bestLabel: "HP", chosenLabel: "HP", errors: 3, evLostTotal: 2.9, extras: [[0, 1]] }, { bestLabel: "3K", chosenLabel: "3K", errors: 6, evLostTotal: 1.9, extras: [[0, 2]] }] } as unknown as StatsReportView;
+    const facts = coachFacts(kicker, { payTable: "Jacks", summary: "" });
+    expect(facts.costliestConfusions.map(row => [row.bestHold, row.youHeld])).toEqual([
+      ["High pair (Jacks or better)", "High pair (Jacks or better) + kicker"], ["Three of a kind", "Three of a kind + two cards"]]);
+    const reply = { headline: "Drop the kicker.", wins: [], focus: ["You held a high pair + kicker."], plan: ["Train."] };
+    expect(coachProblem(reply, facts)).toBeNull();
+    expect(coachProblem({ ...reply, headline: "You kept 2 cards too many." }, facts)).toContain("Numbers not in the DATA: 2.");
+  });
+
   it("gives observed mistake shares, never the ranking's estimate as a record: one right answer is 0% wrong, not 33.3%", () => {
     const stats = computeStatistics([{ bestLabel: "LP", chosenLabel: "LP", evLoss: 0, createdAt: Date.now() - 1000 }],
       { familyId: "jacks_or_better", coins: 5, optimalReturnPct: 99.5439, frequencies: { LP: 0.5, "4FL": 0.5 } }, Date.now());

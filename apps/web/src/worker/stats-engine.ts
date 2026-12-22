@@ -7,8 +7,9 @@ import {
 import type { ConfusionPair, ContextDecision, GameAnalysis, Hand, HandAnalysis, HoldSelector, RuleAST } from "@perfect-draw/engine";
 import { analysisKey } from "@perfect-draw/paytables";
 import { decisionSchema, recordSchemas, statsQuerySchema } from "@perfect-draw/shared";
-import type { Records, StatsQuery, StatsReportView } from "@perfect-draw/shared";
+import type { HeldExtras, Records, StatsQuery, StatsReportView } from "@perfect-draw/shared";
 import { db, live, requireRecord } from "../data/db";
+import { extrasOf, joinExtras } from "../services/held-extras";
 import { PAIR_HISTORY_KEEP } from "../services/retention";
 import { bestHoldDiffers } from "./strategy-difference";
 
@@ -76,6 +77,9 @@ export class StatsEngine {
     let excludedIncompatible = 0, undenominatedArchived = 0;
     const denominations = new Set<number>();
     const observations = [];
+    // The extra cards each confusion pair's mistakes held: its two labels alone can read the same (a pair, and that pair with a kicker).
+    const extras = new Map<string, HeldExtras>(), pairKey = (row: { bestLabel: string; chosenLabel: string }) => JSON.stringify([row.bestLabel, row.chosenLabel]);
+    const addExtras = (row: { bestLabel: string; chosenLabel: string }, held: HeldExtras) => extras.set(pairKey(row), extras.has(pairKey(row)) ? joinExtras(extras.get(pairKey(row)), held) : held);
     for (const raw of decisions) {
       if (!live(raw) || raw.createdAt < (query.since ?? 0) || raw.createdAt > until) continue;
       const decision = decisionSchema.parse(raw);
@@ -89,6 +93,8 @@ export class StatsEngine {
       const canonical = analysis.perHand.get(decision.canonicalHandId);
       if (!canonical) throw new Error("A saved decision is absent from the selected game analysis.");
       canonicalLabels.set(decision.id, canonical.bestLabel);
+      const mistake = { ...decision, bestLabel: canonical.bestLabel, bestMask: canonical.bestMask };
+      if (!decision.isCorrection && decision.evLoss > 1e-9) addExtras(mistake, extrasOf(mistake));
       observations.push({
         bestLabel: canonical.bestLabel, chosenLabel: decision.chosenLabel, evLoss: decision.evLoss,
         createdAt: decision.createdAt, isCorrection: decision.isCorrection,
@@ -105,6 +111,7 @@ export class StatsEngine {
       else denominations.add(row.denominationCents);
       // A denomination filter cannot include archived buckets whose denomination was never recorded.
       if (query.denominationCents !== undefined && row.denominationCents !== query.denominationCents) continue;
+      if (row.errors) addExtras(row, row.extras);
       aggregates.push(row);
     }
     const context: ContextDecision[] = [];
@@ -118,8 +125,9 @@ export class StatsEngine {
         switcherSession: session.training?.kind === "switcher", inScope: canonicalLabels.has(row.id),
       });
     }
+    const stats = computeStatistics(observations, categoryDistribution(analysis), now, { timeZone: query.timeZone, aggregates });
     return {
-      ...computeStatistics(observations, categoryDistribution(analysis), now, { timeZone: query.timeZone, aggregates }), excludedIncompatible,
+      ...stats, confusion: stats.confusion.map(row => ({ ...row, extras: extras.get(pairKey(row)) })), excludedIncompatible,
       denominations: [...denominations].sort((a, b) => a - b), undenominatedArchived, context: analyzeContext(context),
     };
   }

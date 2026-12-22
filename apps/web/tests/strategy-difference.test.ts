@@ -47,6 +47,6 @@ describe("comparing strategy between tables", () => {
     const base = analysis(vector(ddb), new Map([[id, fake(2, 1, 10, 5, 3)], [other.id, fake(3, 4, 10, 5, 1)]]));
     const result = compareStrategies(mine, base, hands);
     expect(result.differPct).toBeCloseTo(75, 10);
-    expect(result.examples).toEqual([{ hand: [...hand], best: "hold 1", baseBest: "hold 2", dealsPct: 75 }]);
+    expect(result.examples).toEqual([{ hand: [...hand], best: "hold 1", bestMask: 1, baseBest: "hold 2", baseBestMask: 2, dealsPct: 75 }]);
   });
 });

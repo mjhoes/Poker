@@ -5,7 +5,7 @@ import { cardName, maskIndexes, shortCard, suitName } from "./cards";
 import { compareHolds, comparisonSummary, oneIn } from "./hold-breakdown";
 import type { HoldComparison as Comparison } from "./hold-breakdown";
 import { EvBar, EvLegend, category, runnerUpMask } from "./HoldComparison";
-import { shortHoldName } from "./hold-names";
+import { heldName, shortHoldName } from "./hold-names";
 import { Icon } from "../components/Icons";
 import { ExplainPanel } from "../ai/ExplainPanel";
 import { familyName } from "../components/UiHelpers";
@@ -14,7 +14,6 @@ import { handPaytableId } from "../services/bet";
 import { preferencesService } from "../services/preferences";
 import { useAppStore } from "../state/app-store";
 import { encodeAnalyzerQuery } from "../analyzer/hand-input";
-import { gradeLabel } from "./Feedback";
 
 type Grade = NonNullable<Session["state"]["feedback"]>;
 type Ranked = { mask: number; label: string; ev: number; rank: number };
@@ -130,7 +129,7 @@ export function HoldOptions({ session, grade, onHide }: { session: Session; grad
       <span className="hold-option-rank">{item.rank}</span>
       <span className="hold-option-main">
         <span className="hold-option-cards"><HeldCards hand={hand} mask={item.mask} />{isMine && <small>yours</small>}</span>
-        <span className="hold-option-name">{shortHoldName(item.label, familyId)}</span>
+        <span className="hold-option-name">{heldName(item.label, item.mask, familyId, shortHoldName)}</span>
       </span>
       <span className="hold-option-ev">{item.ev.toFixed(3)}{!isBest && <span className="hold-option-gap">{gap > EPSILON ? `−${gap.toFixed(3)}` : "same"}</span>}</span>
     </>;
@@ -171,8 +170,8 @@ export function HoldOptions({ session, grade, onHide }: { session: Session; grad
       const label = who(compared);
       return <ExplainPanel paytableId={paytableId} input={{
         hand, gameName: familyName(familyId), payTableName: findPaytable(paytableId)?.name ?? "this pay table", coins,
-        best: { mask: best.mask, name: gradeLabel(best.label, familyId) },
-        other: { mask: compared, name: gradeLabel(comparison.b.label, familyId), role: label.name },
+        best: { mask: best.mask, name: heldName(best.label, best.mask, familyId) },
+        other: { mask: compared, name: heldName(comparison.b.label, compared, familyId), role: label.name },
         comparison, summary: comparisonSummary(comparison, { a: "The best hold", b: label.name }),
       }} />;
     })()}

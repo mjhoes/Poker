@@ -1,6 +1,6 @@
 import { dollarsFor } from "../components/ui";
 import { maskIndexes, shortCard } from "./cards";
-import { gradeLabel } from "./Feedback";
+import { heldName } from "./hold-names";
 import { compareHolds, comparisonSummary, oneIn } from "./hold-breakdown";
 import type { HandAnalysis } from "./hold-breakdown";
 import type { HoldComparison as Comparison } from "./hold-breakdown";
@@ -80,7 +80,7 @@ export function HoldComparisonPanel({ analysis, bestMask, other, mine, denominat
       <table className="why-table">
         <caption className="visually-hidden">Final hands each hold can make, their chances and their share of expected value</caption>
         <thead>
-          <tr><th scope="col" rowSpan={2}>Final hand</th><th scope="colgroup" colSpan={2}>Best hold · {heldShort(bestMask)}<span className="why-hold-label">{gradeLabel(comparison.a.label, familyId)}</span></th><th scope="colgroup" colSpan={2}>{bShort} · {heldShort(other)}<span className="why-hold-label">{gradeLabel(comparison.b.label, familyId)}</span></th><th scope="col" rowSpan={2}>Difference</th></tr>
+          <tr><th scope="col" rowSpan={2}>Final hand</th><th scope="colgroup" colSpan={2}>Best hold · {heldShort(bestMask)}<span className="why-hold-label">{heldName(comparison.a.label, bestMask, familyId)}</span></th><th scope="colgroup" colSpan={2}>{bShort} · {heldShort(other)}<span className="why-hold-label">{heldName(comparison.b.label, other, familyId)}</span></th><th scope="col" rowSpan={2}>Difference</th></tr>
           <tr><th scope="col">Chance</th><th scope="col">Value</th><th scope="col">Chance</th><th scope="col">Value</th></tr>
         </thead>
         <tbody>{comparison.rows.map(row => <tr key={row.rank} className={comparison.decisive.includes(row.rank) ? "is-decisive" : ""}>
@@ -99,8 +99,8 @@ export function HoldComparisonPanel({ analysis, bestMask, other, mine, denominat
     <p className="why-note">Value = chance × pay, in credits per line at this bet. {comparison.a.drawCount.toLocaleString("en-US")} possible draws for the best hold; {comparison.b.drawCount.toLocaleString("en-US")} for {otherName.toLowerCase().replace(/^the /, "the ")}.</p>
     {context && <ExplainPanel paytableId={context.paytableId} input={{
       hand: analysis.hand, gameName: familyName(familyId), payTableName: findPaytable(context.paytableId)?.name ?? "this pay table", coins: context.coins,
-      best: { mask: bestMask, name: gradeLabel(comparison.a.label, familyId) },
-      other: { mask: other, name: gradeLabel(comparison.b.label, familyId), role: otherName === "Your hold" ? "Your hold" : otherName === "The runner-up" ? "The runner-up" : "This hold" },
+      best: { mask: bestMask, name: heldName(comparison.a.label, bestMask, familyId) },
+      other: { mask: other, name: heldName(comparison.b.label, other, familyId), role: otherName === "Your hold" ? "Your hold" : otherName === "The runner-up" ? "The runner-up" : "This hold" },
       comparison, summary: comparisonSummary(comparison, { a: "The best hold", b: otherName }),
     }} />}
 

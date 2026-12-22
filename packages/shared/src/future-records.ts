@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { entity, timestamp, nameSchema, uuid, hash, cents, positiveCents, familyIdSchema } from "./records";
+import { entity, timestamp, nameSchema, uuid, hash, cents, positiveCents, familyIdSchema, heldExtrasSchema } from "./records";
 import { sessionSchema } from "./records";
 import { localDay } from "@perfect-draw/engine";
 
@@ -94,7 +94,8 @@ export const dailyAggregateSchema = z.object({
   n: z.number().int().nonnegative(), errors: z.number().int().nonnegative(), evLostTotal: z.number().finite().nonnegative(),
   weightedN: z.number().finite().nonnegative(), weightedErrors: z.number().finite().nonnegative(),
   weightedEvLost: z.number().finite().nonnegative(), excludedCorrections: z.number().int().nonnegative(),
-  firstAt: timestamp, lastAt: timestamp,
+  /** Archiving deletes the hands, so their mistakes' extra cards are kept here. */
+  extras: heldExtrasSchema, firstAt: timestamp, lastAt: timestamp,
 }).superRefine((row, ctx) => {
   const issue = (message: string) => ctx.addIssue({ code: "custom", message });
   try {

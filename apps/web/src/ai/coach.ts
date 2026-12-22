@@ -3,6 +3,7 @@ import { coachReportSchema, newId } from "@perfect-draw/shared";
 import type { AiProvider, AiTier, Records, StatsQuery, StatsReportView } from "@perfect-draw/shared";
 import { describeLabel } from "@perfect-draw/engine";
 import { db, live } from "../data/db";
+import { pairNames } from "../table/hold-names";
 import { familyName } from "../components/UiHelpers";
 import { findingText } from "../components/StatsContext";
 import { checkNumbers, factNumbers } from "./explain-facts";
@@ -36,9 +37,10 @@ export function coachFacts(report: StatsReportView, scope: { payTable: string; s
       hand: name(category.label), decisions: category.n, mistakes: category.errors,
       mistakesPctOfDecisions: fixed(category.errors / category.n * 100, 1), avgLossPerMistake: fixed(category.avgEvLoss, 3),
     })),
-    costliestConfusions: report.confusion.filter(row => row.errors > 0).sort((a, b) => b.evLostTotal - a.evLostTotal).slice(0, 3).map(row => ({
-      bestHold: name(row.bestLabel), youHeld: name(row.chosenLabel), times: row.errors, evLostTotal: fixed(row.evLostTotal, 2),
-    })),
+    costliestConfusions: report.confusion.filter(row => row.errors > 0).sort((a, b) => b.evLostTotal - a.evLostTotal).slice(0, 3).map(row => {
+      const names = pairNames(row, report.familyId);
+      return { bestHold: names.best, youHeld: names.chosen, times: row.errors, evLostTotal: fixed(row.evLostTotal, 2) };
+    }),
     recentDays: report.trend.slice(-7).map(day => ({ day: new Date(day.at).toISOString().slice(0, 10), decisions: day.n, accuracyPct: fixed(day.accuracyPct, 1) })),
     whenMistakesHappen: report.context.n < report.context.minHands
       ? `Not enough recent hands to check (${report.context.n} of ${report.context.minHands}).`

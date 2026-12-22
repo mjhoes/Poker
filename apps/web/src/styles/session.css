@@ -355,6 +355,8 @@ button.hold-option-head:focus-visible { outline: 2px solid var(--felt); outline-
 .report-headline .coin-amount-dollars { font-weight: 500; }
 .session-report .focused-drill-note { margin: 0; }
 .report-section > .eyebrow { margin-bottom: 8px; }
+/* What tells two holds apart ("+ kicker") is at the end of the line: wrap it, never cut it off. */
+.report-section .list-main strong { overflow: visible; white-space: normal; }
 .report-misses { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin: 0 0 8px; padding: 0; list-style: none; }
 .report-miss { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-md); }
 .report-miss-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; color: var(--muted); font-size: var(--text-xs); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }

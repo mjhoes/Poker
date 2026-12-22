@@ -228,6 +228,94 @@ test("Mastered waits for a hand type's open mistake: on Train, on its heuristic 
   expect(errors).toEqual([]);
 });
 
+test("a kicker kept with a low pair is named wherever the mistake is: at the table, in the report, Statistics and the Weakness Trainer", async ({ page }) => {
+  const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
+  await createPlayTable(page, { mode: "drill" });
+  // A drill of low pairs only.
+  await page.evaluate(async () => {
+    const { db } = await import("/src/data/db.ts" as string) as typeof import("../src/data/db");
+    const { sessionService } = await import("/src/services/sessions.ts" as string) as typeof import("../src/services/sessions");
+    const { statsService } = await import("/src/services/statistics.ts" as string) as typeof import("../src/services/statistics");
+    const [session] = await db.table("sessions").toArray();
+    await sessionService.close(session.id);
+    await statsService.train({ machineId: session.machineId, label: "LP" });
+  });
+  await expect(page.getByRole("region", { name: "Focused Rapid Drill" })).toBeVisible({ timeout: 60_000 });
+  const fits = async () => {
+    for (const width of [390, 375, 320, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    }
+  };
+  /** The best hold is the bare pair; `extra` more cards are kept with it. */
+  const answer = async (extra: number) => {
+    await page.getByRole("button", { name: "Deal hand", exact: true }).click();
+    const check = page.getByRole("button", { name: "Check answer", exact: true });
+    await expect(check).toBeEnabled({ timeout: 60_000 });
+    const pair = (await openSession(page)).state.analysis!.best.mask;
+    await chooseMask(page, [0, 1, 2, 3, 4].filter(index => !(pair & (1 << index))).slice(0, extra).reduce((mask, index) => mask | (1 << index), pair));
+    await check.click();
+    await expect(page.getByRole("button", { name: "Deal hand", exact: true })).toBeEnabled();
+  };
+  await answer(1);
+  const holds = page.getByRole("list", { name: "Top holds, best first" });
+  await expect(holds.locator(".is-best .hold-option-name")).toHaveText("Low pair");
+  await expect(holds.locator(".is-mine .hold-option-name")).toHaveText("Low pair + kicker");
+  await fits();
+  await answer(0);
+  await answer(1);
+
+  await page.getByRole("button", { name: "Close session", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Close session", exact: true }).click();
+  const report = page.getByRole("region", { name: "Session report" });
+  const strips = report.locator(".report-miss").first().locator(".hold-strip-text strong");
+  await expect(strips).toHaveText(["Low pair (Tens or lower) + kicker", "Low pair (Tens or lower)"]);
+  const repeated = report.locator(".report-section").filter({ hasText: "MOST REPEATED MISTAKES" }).locator(".list-main strong");
+  await expect(repeated).toHaveText("Low pair (Tens or lower) → Low pair (Tens or lower) + kicker");
+  await fits();
+  // The end of the name is what tells the holds apart: it wraps on a phone, and isn't cut off.
+  await page.setViewportSize({ width: 320, height: 844 });
+  expect(await repeated.evaluate(node => node.scrollWidth <= node.clientWidth && getComputedStyle(node).whiteSpace === "normal")).toBe(true);
+  await page.setViewportSize({ width: 1280, height: 844 });
+  // Labels are what's saved, as before: cards, targets and Statistics are keyed by them.
+  const closed = (await readPlayState(page)).sessions.find(row => row.summary.errors === 2)!;
+  expect(closed.summary.mistakeCounts).toEqual({ "LP → LP": 2 });
+
+  // Statistics keeps one row for the two labels, right answer included, and says which hold the mistakes were.
+  await page.getByRole("link", { name: "Statistics", exact: true }).click();
+  const row = page.locator(".confusion-table tbody tr");
+  await expect(row).toHaveCount(1, { timeout: 60_000 });
+  await expect(row.getByRole("rowheader")).toHaveText("Low pair (Tens or lower)");
+  await expect(row.getByRole("cell").first()).toHaveText("Low pair (Tens or lower) + kicker · when wrong");
+  await expect(row.getByRole("cell").nth(1)).toHaveText("3");
+  await expect(row.getByRole("cell").nth(2)).toHaveText("2");
+  await fits();
+
+  await page.getByRole("link", { name: "Train", exact: true }).click();
+  const weakness = page.getByRole("region", { name: "Your costliest mistakes" });
+  await expect(weakness.getByRole("listitem")).toHaveText("Low pair (Tens or lower)your hold: Low pair (Tens or lower) + kicker · 0 of 10 in a row", { timeout: 60_000 });
+  await fits();
+  await page.getByRole("button", { name: "Start Weakness Trainer" }).click();
+  await page.getByRole("button", { name: "Your costliest mistakes", exact: true }).click();
+  const strip = page.locator(".weakness-row-names");
+  await expect(strip).toHaveText("Low pair not Low pair + kicker");
+  await fits();
+  // Saved with the session: still named after a reload, and in its closed report.
+  await page.reload();
+  await page.getByRole("button", { name: "Your costliest mistakes", exact: true }).click();
+  await expect(strip).toHaveText("Low pair not Low pair + kicker");
+  await page.getByRole("button", { name: "Close session", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Close session", exact: true }).click();
+  await expect(page.locator(".weakness-pairs li > div")).toHaveText("Low pair (Tens or lower)your hold: Low pair (Tens or lower) + kicker");
+  await fits();
+  // A rule can't say "the pair, not the pair with a kicker", so no heuristic card pretends to.
+  await page.getByRole("link", { name: "Heuristics", exact: true }).click();
+  await page.getByRole("button", { name: "Make cards from my mistakes" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "which cards to keep" })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole("article")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test("Strategy Ladder: choose a chart, climb its first line at max bet, and carry on later", async ({ page }) => {
   const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
   await createPlayTable(page);

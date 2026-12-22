@@ -24,7 +24,7 @@ export type AcrossAnalysis = { paytableId: string; coins: number; familyId: Game
 export type StrategyDifference = {
   baseId: string; differPct: number;
   /** The most common deals where the best hold changes (the hand as dealt, and each table's best hold). */
-  examples: { hand: number[]; best: string; baseBest: string; dealsPct: number }[];
+  examples: { hand: number[]; best: string; bestMask: number; baseBest: string; baseBestMask: number; dealsPct: number }[];
 };
 /**
  * What an adaptive-training deal asks for: a confused pair (`labels` are then ignored) or categories, and/or a

@@ -105,7 +105,7 @@ async function readMistakes(paytableId: string, coins: number, forMastered: bool
     await read(batch.filter(pair => !streaks.has(pair)));
     for (const pair of batch) {
       const streak = streaks.get(pair)!;
-      if (streak !== null && streak < PAIR_FIXED_STREAK) targets.push({ bestLabel: pair.bestLabel, chosenLabel: pair.chosenLabel, weight: pair.weightedEvLost, streak });
+      if (streak !== null && streak < PAIR_FIXED_STREAK) targets.push({ bestLabel: pair.bestLabel, chosenLabel: pair.chosenLabel, weight: pair.weightedEvLost, streak, extras: pair.extras });
     }
   }
   for (const [pair, streak] of streaks) if (types.has(pair.bestLabel) && streak !== null && streak < PAIR_FIXED_STREAK) open.add(pair.bestLabel);

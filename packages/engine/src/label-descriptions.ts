@@ -11,7 +11,7 @@ const NAMES: Record<string, string> = {
   "3K_234_wA234": "Three 2s, 3s, or 4s with a held Ace, 2, 3, or 4 kicker",
   "2P_A": "Two pair including Aces",
   "4D": "Four deuces", WRF: "Wild Royal Flush", "5K": "Five of a kind",
-  DRAW5: "Discard all five cards", HIGH_CARD: "High-card hand",
+  DRAW5: "Discard all five cards", HIGH_CARD: "All five cards",
   "4RF": "4 to a Royal Flush", "4FL": "4 to a Flush",
   "4K_A": "Four Aces", "4K_234": "Four 2s, 3s, or 4s", "4K_5K": "Four 5s through Kings",
   "4K_A_w234": "Four Aces with a 2, 3, or 4 kicker",
@@ -67,6 +67,7 @@ export function describeLabel(label: string, familyId: GameFamilyId): string {
   } else if ((match = base.match(/^OTHER_([1-4])$/))) {
     name = `Hold ${match[1]} card${match[1] === "1" ? "" : "s"}`; details.push("other pattern");
   }
+  if (base === "HIGH_CARD") details.push("no paying hand");
   if (!name) throw new Error(`Unknown hold label: ${label}`);
   if (base === "RF" && familyId === "deuces_wild") name = "Natural Royal Flush";
   if (count !== undefined && base !== "ONLY" && base !== "4D") {
@@ -90,4 +91,25 @@ export function describeLabel(label: string, familyId: GameFamilyId): string {
     } else throw new Error("Unknown label modifier.");
   }
   return name + (details.length ? ` (${details.join("; ")})` : "");
+}
+
+/** The cards a label itself names, for the categories that keep their name whatever else is held; 0 for any other. */
+function namedCards(label: string): number {
+  const match = label.split("|")[0].replace(/^D[0-4]_/, "").match(/^(HP|LP|3K|2P|4K|4D)(?:_|$)(.*)/);
+  if (!match) return 0;
+  return ({ HP: 2, LP: 2, "3K": 3 }[match[1]] ?? 4) + (match[2].includes("w") ? 1 : 0);
+}
+/**
+ * How many cards a hold keeps besides its category's own (a pair's kicker, two pair's fifth card): the label is the same
+ * with and without them. Worked out from the label and the hold, so it names old records too.
+ */
+export function extraCards(label: string, mask: number): number {
+  const named = namedCards(label);
+  let held = 0;
+  for (let rest = mask; rest; rest &= rest - 1) held++;
+  return named ? Math.max(0, held - named) : 0;
+}
+/** Those cards in words, to follow the category's name: "Low pair" + " + kicker". Number words, never digits: AI text may only use the digits it's given. */
+export function describeExtraCards(label: string, extra: number): string {
+  return extra <= 0 ? "" : extra > 1 ? ` + ${extra === 2 ? "two" : "three"} cards` : namedCards(label) === 4 ? " + fifth card" : " + kicker";
 }

@@ -144,6 +144,13 @@ hold masks must be remapped to the user's original card order before use.
 - Corrections remain reviewable but never inflate primary decision counts.
   Canonical optimal categories partition real-play frequencies with suit
   multiplicities; the original logged categories are not rewritten.
+- **Names of holds.** A label is the same with and without extra cards (`LP` is a low pair, and a low pair with a
+  kicker), and everything saved is keyed by labels, so labels stay as they are and the *name* says it: `heldName`
+  (`table/hold-names.ts`) where the hold is known, "Low pair + kicker", "+ two cards", "Two pair + fifth card".
+  The count comes from the label and the mask (`extraCards` in the engine), so old hands are named too; decisions
+  save nothing new. Pairs of labels use `pairNames` with `extras`, the counts their mistakes held: "+ extra cards"
+  when they varied, "(different cards)" when only labels are left and both sides would read the same. `extras` is
+  optional on `dailyAggregates` (archiving deletes the hands) and on Weakness targets; absent means unknown.
 - Returns never mix coin counts or tables. The original full-coverage return
   remains unknown until complete category coverage. A separate labeled ESTIMATE
   appears at the named 99%-frequency threshold, imputing unseen frequencies with
@@ -624,7 +631,7 @@ R3 — why one hold beats another:
   (exceptions mean "hold B"), the cost without exceptions, how often it decides, how often it's right, and varied
   examples/counterexamples. `evaluateRule` keeps its original skip-the-exception meaning.
 - Make cards from my mistakes: the Weakness Trainer's targets become "hold <best> over <what you held>" (same-category
-  pairs skipped); `suggestExceptions` greedily adds up to two conditions (penalty or rank, on either hold) that save at
+  pairs, such as a kept kicker, are skipped: a rule names holds by label, so it can't tell the two apart); `suggestExceptions` greedily adds up to two conditions (penalty or rank, on either hold) that save at
   least 0.0005 pp and 10% of the remaining cost. Cards live in `heuristicCards` (schema in `future-records.ts`); making
   them again updates the engine's card for the pair (never a Rule Lab card) and keeps an archived card archived. A
   card shows as mastered when its best-hold review cards (round A) in its own game are, by Train's rule on the card's

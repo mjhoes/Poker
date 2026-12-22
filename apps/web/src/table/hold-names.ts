@@ -1,7 +1,13 @@
-import { describeLabel } from "@perfect-draw/engine";
+import { describeExtraCards, describeLabel, extraCards } from "@perfect-draw/engine";
+import type { HeldExtras } from "@perfect-draw/shared";
 
 type FamilyId = Parameters<typeof describeLabel>[1];
 const rankText = (rank: string) => rank === "T" ? "10" : rank;
+
+export const gradeLabel = (label: string, familyId: string) => {
+  try { return describeLabel(label, familyId as FamilyId); }
+  catch { return label; }
+};
 
 /**
  * A hold's name short enough for one line on a phone: "2 to a Royal (K–J)", "Unsuited KQJ", "4 to an Inside Straight".
@@ -20,4 +26,27 @@ export function shortHoldName(label: string, familyId: string): string {
   catch { return label; }
   for (let previous = ""; previous !== name;) { previous = name; name = name.replace(/ \([^()]*\)$/, ""); }
   return name;
+}
+
+/**
+ * A hold's name from the cards it keeps. A label alone is the same with and without extra cards ("Low pair" for a pair
+ * and for a pair with a kicker), so wherever the hold is known, name it with this: "Low pair + kicker".
+ */
+export const heldName = (label: string, mask: number, familyId: string, name = gradeLabel) =>
+  name(label, familyId) + describeExtraCards(label, extraCards(label, mask));
+
+/** A confusion pair: labels, and the extra cards its mistakes held where that's known. */
+export type NamedPair = { bestLabel: string; chosenLabel: string; extras?: HeldExtras };
+/**
+ * A pair's two holds, told apart by their extra cards: "Low pair" and "Low pair + kicker", or "+ extra cards" when its
+ * mistakes kept different numbers of them. Two holds that would still read the same end in "(different cards)": an
+ * older record that kept only labels, or mistakes that went both ways.
+ */
+export function pairNames(pair: NamedPair, familyId: string, name = gradeLabel): { best: string; chosen: string } {
+  const side = (label: string, at: 0 | 1) => {
+    const counts = new Set(pair.extras?.map(row => row[at]));
+    return name(label, familyId) + (counts.size === 1 ? describeExtraCards(label, [...counts][0]) : counts.size && !counts.has(0) ? " + extra cards" : "");
+  };
+  const best = side(pair.bestLabel, 0), chosen = side(pair.chosenLabel, 1);
+  return { best, chosen: pair.bestLabel === pair.chosenLabel && best === chosen ? `${chosen} (different cards)` : chosen };
 }

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { hash, timestamp, uuid } from "./records";
-import type { Session } from "./records";
-import type { ContextReport, StatsReport } from "@perfect-draw/engine";
+import type { HeldExtras, Session } from "./records";
+import type { ConfusionStats, ContextReport, StatsReport } from "@perfect-draw/engine";
 export type { StatsReport, CategoryStats, ConfusionStats, TrendStats, ContextReport, ContextFactor, ContextBucket, ContextFinding } from "@perfect-draw/engine";
 
 export const statsQuerySchema = z.object({
@@ -15,9 +15,13 @@ export const statsQuerySchema = z.object({
 export type StatsQuery = z.input<typeof statsQuerySchema>;
 /**
  * The engine report plus what the app needs to show dollars (denominations present in scope, and archived decisions
- * with none recorded), and when mistakes happen (`context`: from decisions not yet archived, which keep their context).
+ * with none recorded), when mistakes happen (`context`: from decisions not yet archived, which keep their context), and
+ * the extra cards held in each confusion pair's mistakes.
  */
-export type StatsReportView = StatsReport & { denominations: number[]; undenominatedArchived: number; context: ContextReport };
+export type StatsReportView = Omit<StatsReport, "confusion"> & {
+  confusion: (ConfusionStats & { extras?: HeldExtras })[];
+  denominations: number[]; undenominatedArchived: number; context: ContextReport;
+};
 export const trainingFocusSchema = z.object({ label: z.string().min(1).max(250), analysisKey: hash });
 export const statsTrainingSchema = z.object({ machineId: uuid, label: z.string().min(1).max(250) });
 export interface StatsService {

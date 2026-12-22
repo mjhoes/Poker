@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GAME_FAMILIES, describeHold, describeLabel, labelHold, parseHand } from "../src";
+import { GAME_FAMILIES, describeExtraCards, describeHold, describeLabel, extraCards, labelHold, parseHand } from "../src";
 import type { GameFamilyId } from "../src";
 import { seededHands } from "./reference";
 
@@ -52,6 +52,8 @@ describe("deterministic hold vocabulary", () => {
     ["D0_4RF_w1_d0", "deuces_wild", "4 to a Royal Flush (1 straight pattern; no low-end pattern; no deuces held)"],
     ["D1_3RF_h0_w1_d0", "deuces_wild", "3 to a Royal Flush (0 high cards; 1 straight pattern; no low-end pattern; one deuce held)"],
     ["4ST_g0_h1_w1", "jacks_or_better", "4 to a Straight (no flush) (0 gaps; 1 high card; 1 straight pattern)"],
+    ["HIGH_CARD", "jacks_or_better", "All five cards (no paying hand)"],
+    ["D1_HIGH_CARD", "deuces_wild", "All five cards (no paying hand; one deuce held)"],
     ["D0_4RF_w2_d0", "deuces_wild", "4 to a Royal Flush (2 straight patterns; no low-end pattern; no deuces held)"],
   ] as const)("describes %s without exposing its label syntax", (label, family, expected) => {
     expect(describeLabel(label, family)).toBe(expected);
@@ -102,6 +104,36 @@ describe("deterministic hold vocabulary", () => {
       }
     }, 30_000,
   );
+
+  it.each([
+    ["7h 7c Ks 4d 2h", "jacks_or_better", "LP", [[3, 0, ""], [7, 1, " + kicker"], [15, 2, " + two cards"]]],
+    ["Kh Kc 9s 4d 2h", "jacks_or_better", "HP", [[3, 0, ""], [7, 1, " + kicker"], [15, 2, " + two cards"], [31, 3, " + three cards"]]],
+    ["7h 7c 7s 4d 2h", "jacks_or_better", "3K", [[7, 0, ""], [15, 1, " + kicker"], [31, 2, " + two cards"]]],
+    ["7h 7c 4s 4d 2h", "jacks_or_better", "2P", [[15, 0, ""], [31, 1, " + fifth card"]]],
+    ["7h 7c 7s 7d 2h", "jacks_or_better", "4K", [[15, 0, ""], [31, 1, " + fifth card"]]],
+    // The rank-aware names, and the holds whose name already says there is a kicker.
+    ["Ah Ac 9s 4d 2h", "double_double_bonus", "HP_A", [[3, 0, ""], [7, 1, " + kicker"], [31, 3, " + three cards"]]],
+    ["3h 3c 9s 7d Kh", "bonus_poker", "LP_234", [[3, 0, ""], [7, 1, " + kicker"]]],
+    ["Ah Ac As 9d 2h", "double_double_bonus", "3K_A", [[7, 0, ""], [15, 1, " + kicker"], [31, 2, " + two cards"]]],
+    ["Ah Ac As 2d 9h", "double_double_bonus", "3K_A_w234", [[15, 0, ""]]],
+    ["Ah Ac As Ad 9h", "double_double_bonus", "4K_A", [[15, 0, ""], [31, 1, " + fifth card"]]],
+    ["Ah Ac As Ad 2h", "double_double_bonus", "4K_A_w234", [[31, 0, ""]]],
+    // Wild cards count toward the category: a deuce with a pair is three of a kind, whole.
+    ["2c 7h 7c Ks 4d", "deuces_wild", "D1_3K", [[7, 0, ""], [15, 1, " + kicker"], [31, 2, " + two cards"]]],
+    ["2c 2h 7h Ks 4d", "deuces_wild", "D2_3K", [[15, 1, " + kicker"], [31, 2, " + two cards"]]],
+    ["2c 2h 7h 7s 4d", "deuces_wild", "D2_4K", [[15, 0, ""], [31, 1, " + fifth card"]]],
+    ["2c 2h 2d 2s 4d", "deuces_wild", "D4_4D", [[15, 0, ""], [31, 1, " + fifth card"]]],
+    ["7h 7c Ks 4d 3h", "deuces_wild", "D0_LP", [[3, 0, ""], [7, 1, " + kicker"], [15, 2, " + two cards"]]],
+    // Every card is part of these, so there is nothing extra to name.
+    ["9h Th Jh Qh 2c", "jacks_or_better", "4SF_open", [[15, 0, ""]]],
+    ["7h 7c 4s 4d 4h", "jacks_or_better", "FH", [[31, 0, ""]]],
+    ["2c 7h Ks 4d 3h", "deuces_wild", "D1_ONLY", [[1, 0, ""]]],
+  ] as const)("%s (%s): tells how many cards a %s hold keeps besides the category's own", (hand, family, label, holds) => {
+    for (const [mask, extra, words] of holds) {
+      expect(labelHold(parseHand(hand), mask, family).split("|")[0]).toBe(label); // the stored name never says so
+      expect([mask, extraCards(label, mask), describeExtraCards(label, extraCards(label, mask))]).toEqual([mask, extra, words]);
+    }
+  });
 
   it("validates masks, duplicate cards, unsupported families, and penalty counts", () => {
     expect(() => labelHold([0, 1, 2, 3, 4], 32)).toThrow();
