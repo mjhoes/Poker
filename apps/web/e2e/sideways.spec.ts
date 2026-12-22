@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { createPlayTable } from "./play-helpers";
 
 /*
  * No page slides sideways, at any size a player holds: phones upright and on their side, iPads and desktops. Saved
@@ -143,4 +144,22 @@ test("the header keeps one row on a phone on its side, with the current page's l
   await nav.evaluate(box => new Promise<void>(resolve => { box.addEventListener("scroll", () => requestAnimationFrame(() => resolve()), { once: true }); box.scrollLeft = 0; }));
   await resize("$123,456,789.01");
   expect(await nav.evaluate(box => box.scrollLeft)).toBe(0);
+});
+
+test("on an iPhone on its side, the header's color reaches both edges of the screen and its content stays clear of the notch", async ({ page }) => {
+  await createPlayTable(page, { mode: "free_play" });
+  const box = (selector: string) => page.locator(selector).evaluate(node => { const { left, right } = node.getBoundingClientRect(); return { left, right }; });
+  // Like an iPhone Pro's safe areas on its side, but uneven, so a mixed-up side shows; Safari reports them, Chromium has to be told.
+  await page.setViewportSize({ width: 874, height: 402 });
+  const inset = { left: 62, right: 30 }, cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { ...inset, bottom: 21 } });
+  for (const link of ["Machines", "Session room"]) { // the page's color, and the table's felt
+    await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: link, exact: true }).click();
+    for (const bar of [".topline", ".app-header"]) await expect.poll(() => box(bar), `${bar} on ${link}`).toEqual({ left: 0, right: 874 });
+    for (const content of [".header-inner", ".main-content"]) expect(await box(content), `${content} on ${link}`).toEqual({ left: inset.left + 32, right: 874 - inset.right - 32 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(874);
+  }
+  await page.evaluate(() => window.scrollTo(0, 300));
+  await expect.poll(() => page.locator(".app-header").evaluate(node => node.getBoundingClientRect().top)).toBe(0);
+  await expect(page.getByRole("link", { name: /^Bankroll/ })).toBeInViewport({ ratio: 1 });
 });
