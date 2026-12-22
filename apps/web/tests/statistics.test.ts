@@ -190,6 +190,12 @@ describe("statistics worker and local service", () => {
     expect(await engine.pairStreaks(table.id, 5, [pair], 10)).toEqual([10]);
     await archive("OTHER_3", [false, ...right(9)], 1955); // five of the pair's ten came after this mistake
     expect(await engine.pairStreaks(table.id, 5, [pair], 10)).toEqual([5]);
+    // A full row has dropped its older answers, and one may have been a mistake on the pair's hand: the run can't reach past it.
+    await archive("OTHER_3", right(10), 2045); // its oldest is at 1955
+    expect(await engine.pairStreaks(table.id, 5, [pair], 10)).toEqual([5]);
+    await archive("OTHER_3", right(9), 2045); // not full: that's all there was
+    expect(await engine.pairStreaks(table.id, 5, [pair], 10)).toEqual([10]);
+    await archive("OTHER_3", [false, ...right(9)], 1955);
     // A backup from then (its rows have no kind) restores and reads the same.
     const envelope = JSON.parse(await backupService.export());
     for (const row of envelope.tables.pairHistory) delete row.kind;

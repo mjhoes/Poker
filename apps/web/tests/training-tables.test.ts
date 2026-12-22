@@ -134,6 +134,24 @@ describe("a confusion pair's hands", () => {
     expect((await run()).streak).toBe((await fresh())[0]);
     cursor.mockRestore();
   }, 60_000);
+  it("keep each table's own run, even when two tables pay the same at a bet and so share an analysis", async () => {
+    // Say a progressive: 9/6 with a bigger royal, which only 5 coins win. Played for 1 coin, the two are the same game.
+    const twin = { ...(await db.table("paytables").get(jacks.id)), id: [...jacks.id].reverse().join("") };
+    await db.table("paytables").put(twin);
+    const { key, analysis } = await engine.game(jacks.id, 1);
+    expect((await engine.game(twin.id, 1)).analysis).toBe(analysis);
+    const put = (paytableId: string, createdAt: number, mistake: boolean) => db.table("decisions").put({
+      id: crypto.randomUUID(), updatedAt: 0, deletedAt: null, paytableId, coins: 1, analysisKey: key, canonicalHandId: tempting,
+      evLoss: mistake ? 0.5 : 0, isCorrection: false, attemptIndex: 0, createdAt,
+    });
+    for (let i = 0; i < 11; i++) await put(jacks.id, 1000 + i, false);
+    await put(twin.id, 2000, false); await put(twin.id, 2001, true);
+    const runs = async (id: string) => (await engine.pairStreaks(id, 1, [pair], 10))[0];
+    expect([await runs(jacks.id), await runs(twin.id), await runs(jacks.id)]).toEqual([10, 0, 10]);
+    await put(twin.id, 2002, false); // carried on from the last read, on its own table only
+    expect([await runs(twin.id), await runs(jacks.id)]).toEqual([1, 10]);
+    await db.table("decisions").where("paytableId").equals(twin.id).delete(); await db.table("paytables").delete(twin.id);
+  }, 60_000);
   it("no deal shows: the pair has no run (never fixed) and nothing is dealt in its name", async () => {
     const never = [{ correct: "LP", confusedWith: "NOT_A_HOLD" }, { correct: "NOT_A_HOLD", confusedWith: "LP" }, { correct: "DRAW5", confusedWith: "LP" }];
     expect(await engine.pairStreaks(jacks.id, 5, [...never, pair], 10)).toEqual([null, null, null, 10]);

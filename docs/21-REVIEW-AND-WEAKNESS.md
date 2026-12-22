@@ -107,7 +107,8 @@ so a long session still keeps them moving.
   IndexedDB schema is version 8.
   - **Older rows** (`kind: "runner_up"`, the default) name only the best hold and the runner-up. They're read
     conservatively: a right answer counts only when every deal with those two labels is one of the pair's hands; a mistake
-    also ends the run when only some are. So a pair fixed long ago under the old rule can come back until it's shown again.
+    also ends the run when only some are, and so does the end of a full row (10 answers), because the older ones it
+    dropped may hold a mistake. So a pair fixed long ago under the old rule can come back until it's shown again.
 - **In a session:**
   - Each deal records every target the hand belongs to (`training.pendingPairs`, from the worker's `pairHits`: the same
     canonical rule as `pairStreaks`), whether it was dealt for a target, as a due card or as an ordinary hand. Its first

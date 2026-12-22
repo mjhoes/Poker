@@ -9,6 +9,7 @@ import { analysisKey } from "@perfect-draw/paytables";
 import { decisionSchema, recordSchemas, statsQuerySchema } from "@perfect-draw/shared";
 import type { Records, StatsQuery, StatsReportView } from "@perfect-draw/shared";
 import { db, live, requireRecord } from "../data/db";
+import { PAIR_HISTORY_KEEP } from "../services/retention";
 import { bestHoldDiffers } from "./strategy-difference";
 
 /**
@@ -164,7 +165,8 @@ export class StatsEngine {
     this.prepareFamily(analysis.familyId); // tied deals are re-solved
     return { key, analysis, hands: pairHands(analysis) };
   }
-  private readonly pairRuns = new WeakMap<GameAnalysis, PairRuns>();
+  /** By analysis (dropped with it), then by table: tables that pay the same at a bet share an analysis, never a run. */
+  private readonly pairRuns = new WeakMap<GameAnalysis, Map<string, PairRuns>>();
   /**
    * The Weakness Trainer: for each confusion pair, how many of its hands in a row you've answered right, newest first,
    * up to `limit`; null for a pair this table never deals at this bet (it has no run, and can't be trained or fixed).
@@ -176,7 +178,9 @@ export class StatsEngine {
     const nameOf = (pair: ConfusionPair) => JSON.stringify([pair.correct, pair.confusedWith, limit]);
     const counts = (row: Records["decisions"]) => row.paytableId === paytableId && live(row) && row.coins === coins && row.analysisKey === key &&
       !row.isCorrection && (row.attemptIndex ?? 0) === 0;
-    const decisions = db.records("decisions"), history = db.records("pairHistory"), before = this.pairRuns.get(analysis);
+    const decisions = db.records("decisions"), history = db.records("pairHistory");
+    const lastRead = this.pairRuns.get(analysis) ?? new Map<string, PairRuns>(), before = lastRead.get(paytableId);
+    this.pairRuns.set(analysis, lastRead);
     const runs = await db.transaction("r", [decisions, history], async () => {
       const [answers, archived, newest] = await Promise.all([decisions.count(), history.count(), decisions.orderBy("createdAt").last()]);
       const runs = new Map<string, { pair: ConfusionPair; limit: number; streak: number | null }>();
@@ -207,14 +211,17 @@ export class StatsEngine {
         const answers = archive.flatMap(row => {
           if (row.kind === "confusion") return row.bestLabel === pair.correct && row.secondLabel === pair.confusedWith ? row.recent : [];
           // An older row names only the runner-up. Its right answers count when every deal it can stand for is the pair's
-          // hand; when only some are, a mistake may have been on one, so it still ends the run.
+          // hand; when only some are, a mistake may have been on one, so it still ends the run. So does the end of a full
+          // row: the older answers it dropped may hold such a mistake.
           const share = hands.share(pair, row.bestLabel, row.secondLabel);
-          return share === "all" ? row.recent : share === "some" ? row.recent.filter(entry => !entry.ok) : [];
+          if (share !== "some") return share === "all" ? row.recent : [];
+          const mistakes = row.recent.filter(entry => !entry.ok);
+          return row.recent.length < PAIR_HISTORY_KEEP ? mistakes : [...mistakes, { at: row.recent.at(-1)!.at, ok: false }];
         });
         for (const answer of answers.sort((a, b) => b.at - a.at)) { if (!open.has(index)) break; take(index, answer.ok); }
       }
       missing.forEach((pair, index) => runs.set(nameOf(pair), { pair, limit, streak: met.has(index) || hands.exists(pair) ? streaks[index] : null }));
-      this.pairRuns.set(analysis, { answers, archived, newest: newest && { id: newest.id, createdAt: newest.createdAt }, runs });
+      lastRead.set(paytableId, { answers, archived, newest: newest && { id: newest.id, createdAt: newest.createdAt }, runs });
       return runs;
     });
     return pairs.map(pair => runs.get(nameOf(pair))!.streak);
