@@ -31,7 +31,8 @@ Training lowers the cost of a point; pace decides the time. The app shows both f
   Pause reasons: drink, break, hand pay (with the amount; W-2G hand pays ≥ $1,200), machine fault, other.
 - Quick actions: **Add cash**, **Points now** (latest reading), pause/resume, **Cash out**.
 - **Cash out:** final points, cash out, free play used, hands played (optional), notes. Shows coin-in, points earned,
-  net result, cost per point and hands per hour.
+  net result, cost per point and hands per hour. Saved in one step, exactly as shown; a cleared points field means
+  "not read".
 
 ## C3 — The numbers (pure functions, unit-tested)
 - Session coin-in: points source = Δpoints × $/point; hands = hands × bet − free play (when free play earns nothing);

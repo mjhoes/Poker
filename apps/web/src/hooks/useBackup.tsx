@@ -14,15 +14,27 @@ export function useBackup({ run, confirm }: { run: Run; confirm: (options: Confi
 
   async function exportBackup() {
     const name = `perfect-draw-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    let prepared: { file: File; snapshotCount: number } | null = null;
+    let prepared: { file: File; snapshotCount: number } | null = null, refused: { problem: string; save: () => void | Promise<boolean> } | null = null;
     const ok = await run(async () => {
-      const { text, snapshotCount } = await backupService.prepare();
+      const { text, snapshotCount, problem } = await backupService.prepare();
       const file = shareableFile(text, name, "application/json");
+      if (problem !== null) { refused = { problem, save: () => file ? shareFile(file) : downloadFile(text, name, "application/json") }; return; }
       if (file) { prepared = { file, snapshotCount }; return; }
       downloadFile(text, name, "application/json");
       await backupService.markExported(snapshotCount);
     });
     if (!ok) return;
+    // A file that couldn't be restored is still worth keeping, but it never counts as a backup.
+    const unsafe = refused as { problem: string; save: () => void | Promise<boolean> } | null;
+    if (unsafe) {
+      toast.error(`Don't rely on this backup: it couldn't be restored. Keep the data on this device. ${unsafe.problem}`, {
+        label: "Save the file anyway", onClick: async () => {
+          try { return await unsafe.save(); }
+          catch (reason) { toast.error(`Couldn't share the file: ${errorMessage(reason)}`); return false; }
+        },
+      });
+      return;
+    }
     const ready = prepared as { file: File; snapshotCount: number } | null;
     if (!ready) { toast.success("Backup downloaded. Keep a copy somewhere other than this device."); return; }
     // On a phone the share sheet needs its own tap. The backup counts as exported (with the decisions it holds) only once
@@ -55,7 +67,7 @@ export function useBackup({ run, confirm }: { run: Run; confirm: (options: Confi
       toast.success(`Backup restored: ${result.records} records replaced. Reloading…`);
       // Reload so the engine worker drops caches that belonged to the replaced data.
       window.setTimeout(() => window.location.reload(), 900);
-    } catch (reason) { toast.error(errorMessage(reason)); }
+    } catch (reason) { toast.error(`Backup not restored. Nothing on this device was changed. ${errorMessage(reason)}`); }
     finally { setImporting(false); }
   }
 

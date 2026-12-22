@@ -3,6 +3,14 @@ import { v7 } from "uuid";
 import { drawDecksSchema, feedbackModeSchema, gradeSchema, handAnalysisSchema, outcomeSchema } from "./play-state";
 
 export const newId = () => v7();
+/**
+ * A new id that sorts after `previous` even when the device clock has moved back since. Its time part then runs just
+ * ahead of the clock; a record's own timestamps still say what the clock said.
+ */
+export const newIdAfter = (previous: string | undefined) => {
+  const id = v7();
+  return previous === undefined || id > previous ? id : v7({ msecs: parseInt(previous.slice(0, 8) + previous.slice(9, 13), 16) + 1 });
+};
 export const uuid = z.string().uuid().refine(id => id[14] === "7", "Expected a UUIDv7");
 export const timestamp = z.number().int().nonnegative().safe();
 export const cents = z.number().int().safe();
