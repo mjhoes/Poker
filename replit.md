@@ -104,6 +104,11 @@ hold masks must be remapped to the user's original card order before use.
 - The play service atomically commits bets, payouts, decisions and session
   state through Dexie. Round identity guards repeat/stale actions. A paid
   unfinished hand may be paused but must be completed before session close.
+- Hold taps and keys 1–5 show at once and save in the background as toggles of
+  the saved hold (`hooks/useHoldTaps.ts`, action `toggleHold`), so a slow save
+  can't drop or undo one. They don't set the shared `busy` flag. Draw waits for
+  them and passes the hold on screen to `playService.submit`, which refuses to
+  play any other. A tap that can't be saved goes back, with the usual retry.
 - All decision-table fields are recorded, including original-order masks,
   engine EVs/categories, configured-bet analysis key, timing and prior outcome.
   Extra round/attempt metadata identifies corrections. Decision queries default

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { canonicalizeHand, evaluateHand } from "@perfect-draw/engine";
 import { decisionSchema } from "@perfect-draw/shared";
 import { chooseMask, createPlayTable, preparePlaySession, readPlayState } from "./play-helpers";
@@ -350,4 +351,98 @@ test("a dealt hand that already pays lights its pay table row, holds nothing, an
   await page.getByRole("button", { name: "More actions for Play test table" }).click();
   await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
   await expect(page.getByRole("checkbox", { name: /Light up a winning deal on the pay table/ })).not.toBeChecked();
+});
+
+/** Leaves a write open on the sessions, so every save after it waits until `release`: a slow phone, without the clock. */
+async function blockSaves(page: Page) {
+  await page.evaluate(() => new Promise<void>((resolve, reject) => {
+    const open = indexedDB.open("perfect-draw");
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const store = open.result.transaction("sessions", "readwrite").objectStore("sessions");
+      let released = false;
+      Object.assign(window, { releaseSaves: () => { released = true; } });
+      const spin = () => { if (released) open.result.close(); else store.count().onsuccess = () => { resolve(); spin(); }; };
+      spin();
+    };
+  }));
+  return () => page.evaluate(() => (window as unknown as { releaseSaves: () => void }).releaseSaves());
+}
+
+test("fast taps and keys all count while a save is slow, and Draw waits for them and plays what is shown, once", async ({ page }) => {
+  await createPlayTable(page);
+  const deal = page.getByRole("button", { name: "Deal hand", exact: true });
+  const cards = page.getByRole("group", { name: "Current poker hand. Select cards to hold." }).getByRole("button");
+  const pressed = () => cards.evaluateAll(list => list.map(card => card.getAttribute("aria-pressed") === "true" ? 1 : 0).join(""));
+  await page.getByRole("button", { name: "Table settings", exact: true }).click();
+  await page.getByRole("button", { name: "Show after draw", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Show after draw", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Escape");
+  await deal.click();
+  await expect(page.getByRole("button", { name: "Draw", exact: true })).toBeEnabled();
+  const handId = (await readPlayState(page)).sessions[0].state.handId!;
+
+  const release = await blockSaves(page);
+  await cards.nth(0).click();
+  expect(await pressed()).toBe("10000");
+  await cards.nth(1).click();
+  await expect(cards.nth(1)).toBeFocused();
+  await page.keyboard.press("5");
+  await page.keyboard.press("3");
+  await page.keyboard.press("2"); // changed their mind about the second card
+  expect(await pressed()).toBe("10101");
+  await expect(cards.nth(1)).toBeFocused();
+  await expect(cards.nth(1)).toBeEnabled();
+  await page.keyboard.press("Space");
+  await page.keyboard.press("Space");
+  await page.keyboard.press("4"); // too late: the hand is on its way
+  expect(await pressed()).toBe("10101");
+  await release();
+
+  await expect(deal).toBeVisible();
+  await expect(page.locator(".play-error")).toHaveCount(0);
+  const played = await readPlayState(page);
+  expect(played.decisions.map(row => [row.handId, row.chosenMask])).toEqual([[handId, 0b10101]]);
+  expect(played.ledger.filter(row => row.type === "bet")).toHaveLength(1);
+  expect(played.sessions[0].summary.hands).toBe(1);
+  await page.reload();
+  await expect(deal).toBeVisible();
+  expect((await readPlayState(page)).sessions[0].state).toEqual(played.sessions[0].state);
+});
+
+test("a hold that can't be saved goes back, stops the draw, and can be retried", async ({ page }) => {
+  await createPlayTable(page);
+  const cards = page.getByRole("group", { name: "Current poker hand. Select cards to hold." }).getByRole("button");
+  const pressed = () => cards.evaluateAll(list => list.map(card => card.getAttribute("aria-pressed") === "true" ? 1 : 0).join(""));
+  await page.getByRole("button", { name: "Deal hand", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Draw", exact: true })).toBeEnabled();
+
+  const release = await blockSaves(page);
+  await page.keyboard.press("1");
+  await page.keyboard.press("2");
+  await page.keyboard.press("4");
+  await page.keyboard.press("Space");
+  expect(await pressed()).toBe("11010");
+  // The first two saves fail, as on a full disk.
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    let failures = 2;
+    IDBObjectStore.prototype.put = function (this: IDBObjectStore, ...args: Parameters<typeof put>) {
+      if (this.name === "sessions" && failures-- > 0) throw new DOMException("The disk is full.", "QuotaExceededError");
+      return put.apply(this, args);
+    };
+  });
+  await release();
+  await expect(page.locator(".play-error")).toContainText("The disk is full.");
+  await expect.poll(pressed).toBe("00010");
+  const failed = await readPlayState(page);
+  expect(failed.sessions[0].state).toMatchObject({ phase: "holding", heldMask: 0b01000 });
+  expect(failed.decisions).toHaveLength(0); // the hold on screen when Draw was pressed was never saved, so nothing was played
+
+  const releaseRetry = await blockSaves(page);
+  await page.getByRole("button", { name: "Retry this action", exact: true }).click();
+  expect(await pressed()).toBe("11010");
+  await releaseRetry();
+  await expect(page.locator(".play-error")).toHaveCount(0);
+  await expect.poll(async () => (await readPlayState(page)).sessions[0].state.heldMask).toBe(0b01011);
 });
