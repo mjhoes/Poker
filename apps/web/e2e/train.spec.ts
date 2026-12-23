@@ -599,10 +599,11 @@ test("Strategy Ladder: one saved before lessons, in the middle of a line, goes o
   // It can still be opened. A long line shows its first holds; the rest are a tap away. It fits the narrowest phone.
   await page.setViewportSize({ width: 320, height: 568 });
   await note.getByRole("button", { name: "Show the lesson again" }).click();
-  await expect(nine).toContainText("2 to a Royal Flush (Queen–Jack), else ", { timeout: 60_000 });
-  await expect(nine).not.toContainText("Ace–Queen");
+  const rule = nine.locator(".lesson-rule"); // the closed list of what each hold is worth names them all
+  await expect(rule).toContainText("2 to a Royal Flush (Queen–Jack), else ", { timeout: 60_000 });
+  await expect(rule).not.toContainText("Ace–Queen");
   await nine.getByRole("button", { name: "Show all 6 holds" }).click();
-  await expect(nine).toContainText("Ace–Queen");
+  await expect(rule).toContainText("Ace–Queen");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   await nine.getByRole("button", { name: "Got it" }).click();
   await drillHand(page, true);
@@ -641,6 +642,80 @@ test("Strategy Ladder: a lesson that can't load isn't counted as read, and one o
   await expect(other.getByRole("button", { name: "Deal hand", exact: true })).toBeEnabled();
   await expect(lessonFor(other, 1)).toHaveCount(0);
   await other.close();
+});
+
+test("Strategy Ladder: what each hold is worth, and the full ladder from a lesson and between hands, never during one", async ({ page }) => {
+  const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
+  await createPlayTable(page);
+  await page.getByRole("link", { name: "Train", exact: true }).click();
+  const panel = page.getByRole("region", { name: "Climb a strategy chart" });
+  // The Train page's chart has the same figures.
+  await panel.getByText("The Beginner chart, line by line").click({ timeout: 60_000 }); // the first visit builds the table's training data in the engine
+  await expect(panel.getByRole("listitem").nth(4)).toContainText("4 to a Flush 122% 115–128%");
+  await panel.getByRole("button", { name: "Start ladder" }).click();
+  await expect(lessonFor(page, 1)).toBeVisible({ timeout: 60_000 });
+  const id = (await openSession(page)).id;
+  const save = (change: object) => page.evaluate(async ([id, change]) => {
+    const { db } = await import("/src/data/db.ts" as string), session = await db.records("sessions").get(id);
+    await db.records("sessions").put({ ...session, training: { ...session.training, ladder: { ...session.training.ladder, ...change } } });
+  }, [id, change] as const);
+  await save({ step: 2, taught: 1 });
+  const two = lessonFor(page, 2), five = lessonFor(page, 5), dialog = page.getByRole("dialog", { name: "Beginner ladder" });
+  await expect(two).toContainText("These holds are typically worth 2.4 to 25 times your bet.", { timeout: 60_000 });
+  await expect(two.getByText("Full House", { exact: true })).toBeHidden();
+  await two.getByText("What each hold is worth").click();
+  await expect(two.getByRole("listitem")).toHaveCount(8);
+  await expect(two.getByRole("listitem").nth(5)).toHaveText("4 to an Open-Ended Straight Flush 356% 353–366%");
+  await save({ step: 5, taught: 4 });
+  await expect(five).toContainText("Typically worth 122% of your bet. Usual range: 115% to 128%.", { timeout: 60_000 });
+
+  // From the lesson: every line, open at this one, with its title and Close in view on every phone.
+  const open = page.getByRole("button", { name: "See the full ladder" }), line = dialog.getByRole("listitem"), current = dialog.locator("[aria-current='step']");
+  for (const [width, height] of [[390, 664], [375, 667], [320, 568], [844, 390], [1280, 800]]) {
+    await page.setViewportSize({ width, height });
+    await open.click();
+    await expect(dialog).toContainText("15 lines, read from the top · 4 of 15 learned");
+    await expect(line).toHaveCount(15);
+    await expect(current).toHaveText("54 to a Flush 122% 115–128%Learning");
+    await expect(current).toBeInViewport({ ratio: 1 });
+    await expect(dialog.getByRole("button", { name: "Close dialog" })).toBeInViewport({ ratio: 1 });
+    expect(await dialog.evaluate(box => {
+      const at = (selector: string) => box.querySelector(selector)!.getBoundingClientRect();
+      return at("[aria-current]").top >= at(".modal-head").bottom && box.scrollWidth === box.clientWidth && document.documentElement.scrollWidth === innerWidth;
+    })).toBe(true);
+    await page.keyboard.press("Enter"); // in the dialog, not the table
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(open).toBeFocused();
+  }
+  await expect(line.nth(0)).toHaveCount(0);
+  await five.getByRole("button", { name: "Got it" }).click();
+  const deal = page.getByRole("button", { name: "Deal hand", exact: true }), check = page.getByRole("button", { name: "Check answer", exact: true });
+
+  // Not while a hand waits for its answer, paused or not. After it, the ladder also shows that hand's line.
+  await expect(open).toBeEnabled();
+  await deal.click();
+  await expect(check).toBeEnabled();
+  await expect(open).toBeDisabled();
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await expect(page.getByText("Resume the session to continue this hand.")).toBeVisible();
+  await expect(open).toBeDisabled();
+  await page.getByRole("button", { name: "Resume", exact: true }).click();
+  await check.click();
+  await expect(open).toBeEnabled();
+  const answered = await openSession(page);
+  await open.click();
+  await expect(current).toContainText("Learning · This hand");
+  await expect(line.nth(2)).toHaveText("3High pair (Jacks or better) 154%Learned");
+  // A hand dealt in another tab closes it. Looking changed nothing.
+  expect(await openSession(page)).toEqual(answered);
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  await other.getByRole("button", { name: "Deal hand", exact: true }).click({ timeout: 60_000 });
+  await expect(dialog).toHaveCount(0);
+  await expect(open).toBeDisabled();
+  await other.close();
+  expect(errors).toEqual([]);
 });
 
 test("Strategy Ladder: what the chart's terms mean, closed until asked for, on every phone width", async ({ page }) => {

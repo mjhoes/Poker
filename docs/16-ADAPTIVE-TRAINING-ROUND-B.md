@@ -35,8 +35,18 @@ Learn a strategy chart top-down, one line at a time, then mixed review.
   terms mean" is under the button. A lesson that can't be loaded can be passed over, and isn't counted as read.
 - **The example** comes from the engine, never from AI: a deal the ladder can deal for the line, with the closest lower
   line any of its deals has, then the most common such pair of holds. The ladder never deals the example itself.
+- **What a hold is worth.** A lesson says "Typically worth 122% of your bet. Usual range: 115% to 128%." under its example. Typical
+  is the average over the deals the ladder can deal for the hold (its line picks it and it's a best play); the usual range is
+  the middle 80% of them. A hold that never varies is "Always worth 154% of your bet." A line with several holds gives the span
+  of their typical values ("48% to 52%"), and "What each hold is worth" has each one's own, because one figure for four of a kind
+  and 4 to a Straight Flush would mean nothing. Whole percentages, to be easy to remember; from 1,000% it's bets ("18.7×").
+- **The full ladder.** "See the full ladder" opens every line with its values in a dialog, at the newest line, with the learned
+  lines marked and, after an answer, that hand's line. It's in the lesson and in the session's note, but not while a hand waits
+  for its answer: the chart would answer it, and four in a row would mean less. The Train page's "line by line" chart is the same
+  list. Its note says that ranges can overlap between lines: the order says what to hold when a hand has both.
 - **What the hand is for** is under its cards: "This hand is for line 3, your new line." while that's certain (step 1, and
-  the two hands after a lesson), else "Mixed practice: lines 1 to 3." It never names the hold.
+  the two hands after a lesson), else "Mixed practice: lines 1 to 3." (a
+  line no deal practices is left out: "lines 1 to 45, except 44"). It never names the hold.
 - **After "Got it"** the page scrolls only as far as it takes to have all five cards in view, also with a phone held sideways.
 - **In mixed practice the hand's line stays hidden** until its first answer ("This hand: line 3 (review)"). The newest line is also only
   numbered, not named, while there's a hand on the table: 60% of hands are that line, so its name would answer most of
@@ -69,7 +79,9 @@ The same hand on two or three pay tables of the same game, one after another: le
   deals from such a list.
   `chartLineExample(list, index, line)` picks a lesson's example with the same pick, and `ladderHand` deals a line's
   hand, leaving that example out.
-- Worker: `ladderChart(paytableId, tier)`; `ladderExample(paytableId, tier, line)`; `switcherDiffer(paytableId, others, coins)`; `prepareRound` targets
+  `chartLineValues(list, index)` gives each hold's typical value, usual range and whether it never varies, in credits at the
+  chart's bet.
+- Worker: `ladderChart(paytableId, tier)` (with those values); `ladderExample(paytableId, tier, line)`; `switcherDiffer(paytableId, others, coins)`; `prepareRound` targets
   `ladder: { tier, line }`, `switcher: { others, differ }` and `hand` (the same cards on another table, `paytableId`).
 - Sessions: `training.ladder = { tier, lines, step, streak, pending, answered, taught, fresh }` (`answered`: the last answered
   hand's line, and whether it was new; `taught`: the highest step whose lesson was read; `fresh`: hands still sure to be the newest line's) and `training.switcher = { tables, round }`;

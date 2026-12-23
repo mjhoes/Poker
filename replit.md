@@ -674,6 +674,10 @@ R3 — why one hold beats another:
   What the player opened or passed over is kept with the hand on the table, so a hand dealt in another tab ends it.
 - In mixed practice, a ladder hand's line shows only after its first answer, from `answered` (`ladderAnswer` clears `pending`, and a climb makes
   another line the newest). The note names the newest line only before the first hand is dealt; after that, just its number.
+- What a ladder's holds are worth: the engine's `chartLineValues` (over the same deals the ladder deals, so a line never dealt has
+  none), carried by `ladderChart` as `lines[].values`, one for each hold in the order printed, in credits at `coins`. All wording is in
+  `training/hold-values.ts`. `training/LadderLines.tsx` has the list (Train page, and `FullLadder`'s dialog, a portal, since the
+  lesson is inside the table's felt). `FullLadder` is disabled while a hand waits for its answer (`playing`), and closes if one is dealt.
 - What the terms mean: `chartTerms(labels, familyId)` (engine, `chart-terms.ts`) explains the words those labels' names
   use ("type 1", "inside", "straight penalty"; in Deuces Wild "gaps", "straight patterns", "low-end draw"), each with an
   example. `components/ChartTerms.tsx` shows them closed until asked for, under the ladder's chart, in its lessons and

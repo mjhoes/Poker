@@ -2,7 +2,7 @@ import { rollupDecisions } from "../services/retention";
 import { getCanonicalHands } from "@perfect-draw/engine";
 import { expose } from "comlink";
 import {
-  analyzeGame, analyzeHand, analyzeHandFast, chartLineExample, chartLineIndex, clearSubsetCache, clearTrainingCache, dealRound, ENGINE_VERSION, generateHand, generateStrategyList, ladderHand, registerTrainingAnalysis, resolveRound, standardVariant, STRATEGY_TIERS, strategyChoice,
+  analyzeGame, analyzeHand, analyzeHandFast, chartLineExample, chartLineIndex, chartLineValues, clearSubsetCache, clearTrainingCache, dealRound, ENGINE_VERSION, generateHand, generateStrategyList, ladderHand, registerTrainingAnalysis, resolveRound, standardVariant, STRATEGY_TIERS, strategyChoice,
 } from "@perfect-draw/engine";
 import { analysisKey, getLibraryPayTable, PAY_TABLE_LIBRARY } from "@perfect-draw/paytables";
 import { deserializeAnalysis, loadPrecomputedAnalysis, loadPrecomputedManifest, serializeAnalysis } from "@perfect-draw/precomputed";
@@ -94,7 +94,7 @@ async function tableFigures(paytableId: string, coins: number, withDistribution:
 }
 
 /** A table's chart for the Strategy Ladder, with which deals each line can practice (kept for the last few charts). */
-const ladders = new Map<string, { list: StrategyList; index: ChartLineIndex }>();
+const ladders = new Map<string, { list: StrategyList; index: ChartLineIndex; values: ReturnType<typeof chartLineValues> }>();
 async function ladderFor(paytableId: string, tier: LadderTier) {
   const value = await api.loadAnalysis(paytableId);
   const analysis = loaded.get(value.key);
@@ -106,7 +106,8 @@ async function ladderFor(paytableId: string, tier: LadderTier) {
   let entry = ladders.get(cacheKey);
   if (!entry) {
     prepareSolver(analysis.familyId);
-    entry = { list, index: chartLineIndex(list) };
+    const index = chartLineIndex(list);
+    entry = { list, index, values: chartLineValues(list, index) };
     ladders.set(cacheKey, entry);
     while (ladders.size > 3) ladders.delete(ladders.keys().next().value!);
   }
@@ -185,10 +186,10 @@ const api: EngineAPI = {
   async pairHits(paytableId, coins, canonicalHandId, pairs) { return statsEngine.pairHits(paytableId, coins, canonicalHandId, pairs); },
   async canonicalLabels(paytableId, coins, canonicalHandIds) { return statsEngine.canonicalLabels(paytableId, coins, canonicalHandIds); },
   async ladderChart(paytableId, tier) {
-    const { value, list, index } = await ladderFor(paytableId, tier);
+    const { value, analysis, list, index, values } = await ladderFor(paytableId, tier);
     return {
-      familyId: list.familyId, tier, returnPct: list.returnPct, optimalReturnPct: value.returnPct,
-      lines: list.lines.map((line, i) => ({ label: line.label, ...(line.alternatives ? { alternatives: [...line.alternatives] } : {}), freq: line.freq, dealable: index.dealable[i].length > 0 })),
+      familyId: list.familyId, tier, returnPct: list.returnPct, optimalReturnPct: value.returnPct, coins: analysis.betCoins,
+      lines: list.lines.map((line, i) => ({ label: line.label, ...(line.alternatives ? { alternatives: [...line.alternatives] } : {}), freq: line.freq, dealable: index.dealable[i].length > 0, values: values[i] })),
       ...(list.sections ? { sections: list.sections.map(section => ({ title: section.title, startRank: section.startRank, endRank: section.endRank })) } : {}),
       tieBreakRule: list.tieBreakRule,
     };

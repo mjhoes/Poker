@@ -13,8 +13,9 @@ import { useStrategyChart } from "../state/strategy-chart";
 import type { LadderChart, LadderTier } from "../worker/engine-api";
 import { LADDER_STREAK, ladderNewest, ladderSure, switcherRoundDealt } from "./plans";
 import type { LadderState } from "./plans";
-import { ALTERNATIVES_NOTE, chartFiguresText, chartLineText } from "./chart-text";
+import { chartFiguresText, chartLineText } from "./chart-text";
 import type { LessonControl } from "./LadderLesson";
+import { FullLadder, LadderLines, LadderValuesNote } from "./LadderLines";
 import { useLadderChart, useLadderProgress } from "./useTraining";
 
 /*
@@ -72,11 +73,8 @@ export function LadderPanel({ machine, busy, onStart }: { machine: Machine; busy
           <progress max={lines.length} value={Math.min(lines.length, state.step - 1)} aria-label="Lines learned" />
         </div>
         <details className="ladder-chart"><summary>The {tier} chart, line by line</summary>
-          {chart.lines.some(line => line.alternatives?.length) && <p className="muted">{ALTERNATIVES_NOTE}</p>}
-          <ol>{chart.lines.map((line, index) => <li key={index} className={index === newest ? "is-current" : learned(index) ? "is-learned" : ""}>
-            <span>{lineText(line, chart.familyId)}</span>
-            <small>{!line.dealable ? "No deal to practice" : index === newest ? "Learning" : learned(index) ? "Learned" : ""}</small>
-          </li>)}</ol>
+          <LadderValuesNote chart={chart} />
+          <LadderLines chart={chart} newest={newest} learned={learned} />
         </details>
         <ChartTerms labels={chart.lines.map(line => line.label)} familyId={chart.familyId} />
         <div className="train-actions">
@@ -141,15 +139,22 @@ export function LadderNote({ session, lesson }: { session: Session; lesson?: Les
     <span>{newest === null ? "You've learned every line of this chart." : `${ladder.streak} of ${LADDER_STREAK} right in a row on this line · ${ladder.step - 1} of ${ladder.lines.length} learned.`}</span>
     {hand && <span className="ladder-hand">{holding ? ladderSure(ladder) ? "This hand is for your new line." : "This hand's line shows after your answer."
       : ladder.answered ? `This hand: line ${ladder.answered.line + 1} (${ladder.answered.isNew ? "new" : "review"}).` : ""}</span>}
-    {lesson && newest !== null && <button type="button" className="link-button" disabled={!lesson.show} onClick={lesson.show ?? undefined}>{lesson.due ? "Show the lesson" : "Show the lesson again"}</button>}
+    <div className="ladder-links">
+      {lesson && newest !== null && <button type="button" className="link-button" disabled={!lesson.show} onClick={lesson.show ?? undefined}>{lesson.due ? "Show the lesson" : "Show the lesson again"}</button>}
+      <FullLadder chart={chart} ladder={ladder} playing={holding} hand={hand && !holding ? ladder.answered?.line : null} />
+    </div>
   </>;
 }
 
 /** Under a ladder hand's cards: whether it's sure to practice the new line, or may be any line so far. */
 export function ladderHandText(ladder: LadderState) {
-  const newest = ladderNewest(ladder), last = ladder.lines[Math.min(ladder.step, ladder.lines.length) - 1] + 1;
+  const newest = ladderNewest(ladder);
   if (newest !== null && ladderSure(ladder)) return `This hand is for line ${newest + 1}, your new line.`;
-  return `Mixed practice: ${newest === null ? "all lines" : `lines 1 ${last === 2 ? "and" : "to"} ${last}`}.`;
+  if (newest === null) return "Mixed practice: every line you've learned.";
+  // A line no deal practices is never dealt, so it isn't promised either.
+  const first = ladder.lines[0] + 1, last = newest + 1, never: number[] = [];
+  for (let line = first; line < last; line++) if (!ladder.lines.includes(line - 1)) never.push(line);
+  return `Mixed practice: lines ${first} ${last === first + 1 ? "and" : "to"} ${last}${never.length ? `, except ${never.join(never.length === 2 ? " and " : ", ")}` : ""}.`;
 }
 
 /** The session room's note for a Pay Table Switcher round: which table this hand is on, then how the tables compare. */

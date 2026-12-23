@@ -15,6 +15,8 @@ import type { Hand } from "./types";
 export interface ChartLineIndex {
   /** Per canonical hand (getCanonicalHands() order): the line that picks the hold. */
   readonly line: Int16Array;
+  /** Per canonical hand: which of that line's holds it is (index into its alternatives; 0 on a line with one hold). */
+  readonly at: Uint16Array;
   /** Per canonical hand: 1 when the chart's hold is a best hold. */
   readonly optimal: Uint8Array;
   /** Per line: canonical hand IDs where the line picks a best hold (the hands a ladder can deal for it). */
@@ -51,16 +53,42 @@ function chartPicker(list: StrategyList) {
 
 export function chartLineIndex(list: StrategyList): ChartLineIndex {
   const { context, data, hands, pick } = chartPicker(list);
-  const line = new Int16Array(hands.length).fill(-1), optimal = new Uint8Array(hands.length);
+  const line = new Int16Array(hands.length).fill(-1), at = new Uint16Array(hands.length), optimal = new Uint8Array(hands.length);
   const dealable: number[][] = list.lines.map(() => []);
   for (let h = 0; h < hands.length; h++) {
     const chosen = pick(h);
     if (!chosen) throw new Error("A strategy chart must end with drawing five.");
     line[h] = chosen.line;
+    at[h] = Math.max(0, list.lines[chosen.line].alternatives?.indexOf(chosen.label) ?? 0);
     const best = context.analysis.perHand.get(hands[h].id)!.ev;
     if (Math.abs(best - data.evs[h * 32 + chosen.mask]) < 1e-10) { optimal[h] = 1; dealable[chosen.line].push(hands[h].id); }
   }
-  return { line, optimal, dealable };
+  return { line, at, optimal, dealable };
+}
+
+/** What a hold on a chart is worth, in credits at the chart's bet, over the deals where the chart picks it and it's a best play. */
+export interface ChartHoldValue {
+  /** The average deal's. */
+  readonly typical: number;
+  /** The middle 80% of deals: at most one in ten is worth less than `low`, and at most one in ten more than `high`. */
+  readonly low: number;
+  readonly high: number;
+  /** Every deal is worth the same. */
+  readonly always: boolean;
+}
+/** Per line, for each of its holds in the order printed: what it's worth, or null when no deal practices it. */
+export function chartLineValues(list: StrategyList, index: ChartLineIndex): (ChartHoldValue | null)[][] {
+  const { analysis } = getTrainingContext(list.analysisKey), hands = getCanonicalHands();
+  const deals = list.lines.map(line => (line.alternatives ?? [line.label]).map((): { ev: number; weight: number }[] => []));
+  hands.forEach((hand, h) => { if (index.optimal[h]) deals[index.line[h]][index.at[h]].push({ ev: analysis.perHand.get(hand.id)!.ev, weight: hand.weight }); });
+  return deals.map(line => line.map(rows => {
+    if (!rows.length) return null;
+    rows.sort((a, b) => a.ev - b.ev);
+    const total = rows.reduce((sum, row) => sum + row.weight, 0), least = rows[0].ev, always = rows[rows.length - 1].ev - least < 1e-9;
+    if (always) return { typical: least, low: least, high: least, always };
+    const below = (share: number) => { let sum = 0; return rows.find(row => (sum += row.weight) >= share * total)!.ev; };
+    return { typical: rows.reduce((sum, row) => sum + row.ev * row.weight, 0) / total, low: below(.1), high: below(.9), always };
+  }));
 }
 
 /** A hold in an example hand: the chart line it stands on, and the name that line gives it (one of its alternatives). */

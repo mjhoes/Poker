@@ -305,8 +305,8 @@ describe("round B", () => {
     const wallet = await walletService.create({ name: "Ladder", initialCents: 10_000 });
     const machine = await machineService.save({ name: "One coin", paytableId: table.id, coins: 1, defaultWalletId: wallet.id, denominationCents: 25 });
     vi.spyOn(trainingService, "ladderChart").mockResolvedValue({
-      familyId: "jacks_or_better", tier: "Expert", returnPct: 99.5, optimalReturnPct: 99.54,
-      lines: [{ label: "RF4", freq: 0.01, dealable: true }, { label: "rare", freq: 0, dealable: false }, { label: "2P", freq: 0.02, dealable: true }], tieBreakRule: "Fewest penalty cards.",
+      familyId: "jacks_or_better", tier: "Expert", returnPct: 99.5, optimalReturnPct: 99.54, coins: 5,
+      lines: [{ label: "RF4", freq: 0.01, dealable: true, values: [null] }, { label: "rare", freq: 0, dealable: false, values: [null] }, { label: "2P", freq: 0.02, dealable: true, values: [null] }], tieBreakRule: "Fewest penalty cards.",
     });
     const ladder = await trainingService.start({ machineId: machine.id, kind: "ladder", tier: "Expert" });
     expect(ladder.training?.ladder).toEqual({ tier: "Expert", lines: [0, 2], step: 1, streak: 0, pending: null, answered: null, taught: 0, fresh: 0, progressAt: clock });
@@ -342,8 +342,8 @@ describe("round B", () => {
   it("a ladder's lesson is read once: only that is saved, and it carries on in the next session; starting over teaches again", async () => {
     const { play, machine } = await setup();
     vi.spyOn(trainingService, "ladderChart").mockResolvedValue({
-      familyId: "jacks_or_better", tier: "Beginner", returnPct: 99.5, optimalReturnPct: 99.54,
-      lines: [{ label: "RF4", freq: 0.01, dealable: true }, { label: "2P", freq: 0.02, dealable: true }], tieBreakRule: "Fewest penalty cards.",
+      familyId: "jacks_or_better", tier: "Beginner", returnPct: 99.5, optimalReturnPct: 99.54, coins: 5,
+      lines: [{ label: "RF4", freq: 0.01, dealable: true, values: [null] }, { label: "2P", freq: 0.02, dealable: true, values: [null] }], tieBreakRule: "Fewest penalty cards.",
     });
     const stored = async (id: string) => (await sessionService.list()).find(row => row.id === id)!;
     const start = (restart = false) => trainingService.start({ machineId: machine.id, kind: "ladder", tier: "Beginner", restart });

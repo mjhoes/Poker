@@ -3,7 +3,7 @@ import type { CSSProperties } from "react";
 import type { ChartLineExample } from "@perfect-draw/engine";
 import type { Session } from "@perfect-draw/shared";
 import { ChartTerms } from "../components/ChartTerms";
-import { Button } from "../components/ui";
+import { Button, Disclosure } from "../components/ui";
 import type { Run } from "../hooks/useActionRunner";
 import { CardFace } from "../table/CardFace";
 import { cardName, maskIndexes, shortCard } from "../table/cards";
@@ -11,6 +11,8 @@ import { gradeLabel } from "../table/hold-names";
 import { trainingService } from "../services/training";
 import type { LadderChart } from "../worker/engine-api";
 import { chartLineStart, chartLineText } from "./chart-text";
+import { holdValueText, lineValueText } from "./hold-values";
+import { FullLadder } from "./LadderLines";
 import { ladderNewest, lessonDue } from "./plans";
 import { useLessonContent } from "./useTraining";
 
@@ -107,6 +109,22 @@ function whenText(line: LadderChart["lines"][number], index: number) {
     : several ? `When ${nothingAbove}, hold the first of these it has.` : `Hold it when ${nothingAbove}.`;
 }
 
+/** What the line is worth when it's the right play, and each hold's own figures where it has several. */
+function Worth({ line, coins, familyId }: { line: LadderChart["lines"][number]; coins: number; familyId: string }) {
+  const text = lineValueText(line, coins);
+  return text && <div className="lesson-worth">
+    <p><strong>{text}</strong></p>
+    {line.alternatives && <Disclosure summary="What each hold is worth">
+      <ul>{line.alternatives.map((label, at) => {
+        const value = line.values[at], shown = value && holdValueText(value, coins);
+        return shown && <li key={label} className="ladder-hold"><span>{gradeLabel(label, familyId)}</span>{" "}
+          <span className="ladder-value"><strong>{shown.typical}</strong>{shown.range && <>{" "}<small>{shown.range}</small></>}</span></li>;
+      })}</ul>
+      <p>Typical value, then the usual range (the middle 80% of hands).</p>
+    </Disclosure>}
+  </div>;
+}
+
 function Example({ example, index, familyId }: { example: ChartLineExample; index: number; familyId: string }) {
   const { hand, hold, beats } = example;
   const cards = (mask: number) => maskIndexes(mask).map(at => shortCard(hand[at])).join(" ");
@@ -142,9 +160,11 @@ export function LadderLesson({ session, control, busy }: { session: Session; con
         <Rule key={index} line={chart.lines[index]} familyId={chart.familyId} example={example?.hold.label} />
         <p className="lesson-when">{whenText(chart.lines[index], index)}</p>
         {example && <Example example={example} index={index} familyId={chart.familyId} />}
+        <Worth key={`worth ${index}`} line={chart.lines[index]} coins={chart.coins} familyId={chart.familyId} />
       </>}
     <Button variant="gold" icon="check" disabled={busy || control.settling || (!chart && !error)} onClick={() => control.done(!error)}>{error ? "Go on without it" : "Got it"}</Button>
     <p className="keyboard-hint">Tab to {error ? "Go on" : "Got it"}, then Enter</p>
+    <FullLadder chart={chart} ladder={ladder} />
     {chart && <ChartTerms labels={[chart.lines[index].label]} familyId={chart.familyId} />}
   </section>;
 }

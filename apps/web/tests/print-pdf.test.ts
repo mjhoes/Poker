@@ -34,8 +34,8 @@ async function chartFor(paytableId: string, tier: LadderTier): Promise<LadderCha
   const value = await analysis(paytableId);
   const list = value.strategyLists.find(item => item.tier === tier)!;
   return {
-    familyId: list.familyId, tier, returnPct: list.returnPct, optimalReturnPct: value.returnPct,
-    lines: list.lines.map(line => ({ label: line.label, ...(line.alternatives ? { alternatives: [...line.alternatives] } : {}), freq: line.freq, dealable: true })),
+    familyId: list.familyId, tier, returnPct: list.returnPct, optimalReturnPct: value.returnPct, coins: value.betCoins,
+    lines: list.lines.map(line => ({ label: line.label, ...(line.alternatives ? { alternatives: [...line.alternatives] } : {}), freq: line.freq, dealable: true, values: [] })),
     ...(list.sections ? { sections: list.sections.map(section => ({ title: section.title, startRank: section.startRank, endRank: section.endRank })) } : {}),
     tieBreakRule: list.tieBreakRule,
   };
@@ -255,14 +255,14 @@ describe("the chart's terms", () => {
   });
   it("a chart whose lines use no terms explains only the tie-break's penalty cards", async () => {
     const font = await fonts(), chart = await chartFor(jacks.id, "Beginner");
-    const content = printContent({ title: jacks.name, chart: { ...chart, lines: ["RF", "4RF", "HP", "LP", "DRAW5"].map(label => ({ label, freq: 0.2, dealable: true })) }, coins: 5, cards: [card()], date: new Date() });
+    const content = printContent({ title: jacks.name, chart: { ...chart, lines: ["RF", "4RF", "HP", "LP", "DRAW5"].map(label => ({ label, freq: 0.2, dealable: true, values: [] })) }, coins: 5, cards: [card()], date: new Date() });
     expect(content.terms.map(({ term }) => term)).toEqual(["Penalty cards"]);
     expect(textOn(layout(font, printableContent(font.regular, { ...content, terms: [] }), "letter"), () => true)).not.toContain("What the terms mean");
   });
   it("a line the engine can't name prints as it is, and the rest are still explained", async () => {
     const chart = await chartFor(jacks.id, "Beginner");
     const labels = ["RF", "MAGIC_9", "3SF_t1 / FUTURE", "4ST_open_h1"];
-    const content = printContent({ title: jacks.name, chart: { ...chart, lines: labels.map(label => ({ label, ...(label.includes(" / ") ? { alternatives: label.split(" / ") } : {}), freq: 0.2, dealable: true })) }, coins: 5, cards: [], date: new Date() });
+    const content = printContent({ title: jacks.name, chart: { ...chart, lines: labels.map(label => ({ label, ...(label.includes(" / ") ? { alternatives: label.split(" / ") } : {}), freq: 0.2, dealable: true, values: [] })) }, coins: 5, cards: [], date: new Date() });
     expect(content.sections[0].lines).toEqual(["Royal Flush", "MAGIC_9", "3 to a Straight Flush (type 1), else FUTURE", "4 to an Open-Ended Straight (1 high card)"]);
     expect(content.terms.map(({ term }) => term)).toEqual(["Type 1", "Open-Ended", "High cards", "Penalty cards"]);
   });
