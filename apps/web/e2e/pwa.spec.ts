@@ -32,6 +32,11 @@ test("production app, saved sessions and cached worker analysis reopen fully off
   // Opening the table keeps its full analysis file for offline statistics, without loading it.
   await expect.poll(() => page.evaluate(async () => (await (await caches.open("perfect-draw-analyses-v4")).keys()).length), { timeout: 30_000 }).toBe(1);
   await context.setOffline(true);
+  // Every built-in table's strategy charts are here from the start, opened or not, for the rule after a miss.
+  expect(await page.evaluate(async () => {
+    const files = (await Promise.all((await caches.keys()).map(async name => (await caches.open(name)).keys()))).flat().map(request => new URL(request.url).pathname);
+    return Promise.all(files.filter(path => path.endsWith(".charts.json")).map(async path => (await (await fetch(path)).json() as unknown[]).length));
+  })).toEqual(Array.from({ length: 8 }, () => 3));
   await page.reload();
   await expect(page.getByRole("heading", { name: "Offline Jacks", exact: true })).toBeVisible();
   await page.getByText("Optional table analysis", { exact: true }).click();

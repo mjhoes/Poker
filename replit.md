@@ -295,6 +295,12 @@ Phase 3 (done) — the session table:
     cost (all lines on a multi-line machine), open;
   - optimal: a brief "Optimal" stamp and one line, closed behind "Compare holds";
   - warn-before-draw: the best hold outlined on the table, "Use best hold" / "Draw anyway" on top, open.
+  After a miss, `ChartRule` adds the player's chart's rule (`readChart` in the engine, worded by `table/chart-rule.ts`; 5-coin
+  hands only; docs/22, section 3). Its charts are read on the page while the hand is played (`table/ready-charts.ts`), never
+  through the engine worker: a built-in table's from its own `<key>.charts.json` (written by `pnpm precompute` with the full
+  analysis, compared with it by `pnpm precompute:check`, and precached), a custom table's from its saved `analyses` row. Nothing is
+  computed or saved for it, and it shows in the same frame as the verdict. In a review it stays below the two buttons, so it
+  can't move them.
   Open, it shows the dealt hand marked against the best hold (raised gold = best hold keeps it; red =
   your hold differed on it; faded = neither keeps it) and the top five holds ranked, with your own hold
   below "⋯" when lower. One row is open at a time (yours after a miss, the runner-up after an optimal
@@ -660,7 +666,8 @@ R3 — why one hold beats another:
   its first hand, and the lesson takes the table's place, so there's nothing to deal or hold until "Got it"
   (`trainingService.lessonRead` saves only `taught`). `taught` defaults to 0, so a ladder from before lessons shows one only
   with no run in progress. Example and "comes before" line: the engine's `chartLineExample` (the closest lower line in any of
-  the line's deals), built on the same `chartPicker` as `chartLineIndex`; `ladderHand` never deals the example. A button that
+  the line's deals), built on the same `chartPicker` as `chartLineIndex`, which takes a line's holds from `chartNames` (`chart-compare.ts`),
+  as the analyzer and the rule after a miss do, so all of them agree on a hand's line; `ladderHand` never deals the example. A button that
   takes another's place waits 400 ms (double taps), and an opened lesson puts the focus on its heading, so Enter can't skip it.
   Closing one hands the focus to Deal hand, so the table ignores Enter and Space repeating on a `data-play-action` button.
   What the player opened or passed over is kept with the hand on the table, so a hand dealt in another tab ends it.

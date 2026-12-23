@@ -190,7 +190,7 @@
 .play-error { padding: 11px 13px; border-left: 3px solid var(--coral); border-radius: var(--radius-sm); background: #f8e9e1; color: #773e31; font-size: var(--text-sm); line-height: 1.5; }
 
 /* Grades */
-.grade { display: grid; gap: 8px; }
+.grade { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .grade h3 { margin: 0; font-size: 14px; font-weight: 750; }
 .grade-mark { display: inline-grid; flex: 0 0 auto; width: 26px; height: 26px; place-items: center; border-radius: 50%; }
 .grade-cost { display: grid; flex: 0 0 auto; justify-items: end; gap: 1px; color: var(--danger); font-size: var(--text-md); font-weight: 750; white-space: nowrap; }
@@ -222,6 +222,10 @@
 .verdict h3 { font-size: 15px; line-height: 1.25; }
 .verdict p { margin: 2px 0 0; color: #5a6459; font-size: var(--text-sm); line-height: 1.4; }
 .verdict-rank { display: block; color: var(--ink); font-weight: 650; }
+/* The chart's rule after a miss. While a built-in table's charts load, once per table, its usual two lines stay reserved. */
+.chart-rule { margin: 0; color: var(--ink); font-size: var(--text-sm); line-height: 1.4; }
+.chart-rule.is-coming { min-height: 2.8em; }
+.chart-rule:empty:not(.is-coming) { position: absolute; }
 .grade-optimal .grade-mark { background: #2f7a45; color: #fff; }
 .grade-mistake .grade-mark { background: #f6ded4; color: var(--danger); }
 .grade-review .grade-mark { background: #f7dcb8; color: #8a4b12; }

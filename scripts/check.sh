@@ -12,11 +12,12 @@ step() {
   if ! "$@"; then failed+=("$name"); fi
 }
 
-# Dependencies and the generated analysis assets, only when they're missing (a fresh clone).
+# Dependencies and the generated analysis assets, only when they're missing (a fresh clone, or assets from before the
+# charts had files of their own).
 if [ ! -d node_modules ]; then
   pnpm install --frozen-lockfile || { echo "check.sh: pnpm install failed"; exit 1; }
 fi
-if [ ! -d packages/precomputed/assets ] || [ ! -d apps/web/public/analyses ]; then
+if ! ls packages/precomputed/assets/*.charts.json apps/web/public/analyses/*.charts.json >/dev/null 2>&1; then
   step "precompute" pnpm -s precompute
 fi
 

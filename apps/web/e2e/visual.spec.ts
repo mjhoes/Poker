@@ -96,6 +96,7 @@ test("desktop tour: setup, machines, Free Play, review, settlement and report", 
   await shot(page, "07-dealt-hand");
   await page.getByRole("button", { name: "Draw", exact: true }).click();
   await expect(page.getByRole("heading", { name: "A different hold was stronger" })).toBeVisible();
+  await expect(page.locator(".chart-rule")).toHaveText(/chart/); // the first one loads the table's charts
   await shot(page, "08-hold-review");
   await page.getByRole("button", { name: "Full breakdown: chances for every hand" }).click();
   await expect(page.locator(".hold-table")).toBeVisible();

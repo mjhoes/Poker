@@ -8,9 +8,11 @@ category labels, the three measured memorization tiers, the internal Reference
 policy, and the Perfect engine baseline.
 
 The eight gzip payloads and manifest are written to `assets/` and copied to
-`apps/web/public/analyses/`; `pnpm build` regenerates and includes them in the
+`apps/web/public/analyses/`, each with a `<key>.charts.json` holding only its three
+charts to memorize (`loadPrecomputedCharts`; small enough to read on the page); `pnpm build` regenerates and includes them in the
 static build. Generated files are not committed. `pnpm precompute:check`
-verifies payload hashes, schemas, weights, and golden-return tolerances.
+verifies payload hashes, schemas, weights, and golden-return tolerances, and that
+each charts file equals the charts in its full analysis.
 
 ```ts
 import { loadPrecomputedManifest, loadPrecomputedAnalysis } from "@perfect-draw/precomputed";

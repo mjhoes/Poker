@@ -1,10 +1,12 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
-import { getLibraryPayTable, PAY_TABLE_LIBRARY } from "@perfect-draw/paytables";
-import { deserializeAnalysis, manifestSchema } from "./format";
+import { standardVariant } from "@perfect-draw/engine";
+import type { StrategyList } from "@perfect-draw/engine";
+import { analysisKey, getLibraryPayTable, PAY_TABLE_LIBRARY } from "@perfect-draw/paytables";
+import { chartsFile, deserializeAnalysis, manifestSchema, memoryChartsSchema } from "./format";
 import type { PrecomputedManifest, PrecomputedGameAnalysis } from "./format";
 
-export { serializeAnalysis, deserializeAnalysis, manifestSchema } from "./format";
+export { chartsFile, serializeAnalysis, deserializeAnalysis, manifestSchema, memoryCharts } from "./format";
 export type { ManifestEntry, PrecomputedManifest, SerializedAnalysis, PrecomputedGameAnalysis } from "./format";
 
 export interface LoadOptions {
@@ -28,6 +30,17 @@ export async function loadPrecomputedManifest(options: LoadOptions = {}): Promis
     }
   }
   return manifest;
+}
+
+/** One table's three charts to memorize, without its analysis: small enough to read on the page. */
+export async function loadPrecomputedCharts(idOrSlug: string, options: LoadOptions = {}): Promise<readonly StrategyList[]> {
+  const table = getLibraryPayTable(idOrSlug), key = analysisKey(table.familyId, standardVariant.valueVector(table, 5, {}), 5);
+  const request = options.fetch ?? globalThis.fetch;
+  const response = await request(`${options.basePath ?? "/analyses"}/${chartsFile(key)}`);
+  if (!response.ok) throw new Error(`Unable to load the ${table.name} charts: HTTP ${response.status}`);
+  const charts = memoryChartsSchema.parse(await response.json());
+  if (charts.some(list => list.analysisKey !== key || list.familyId !== table.familyId)) throw new Error(`These aren't the ${table.name} charts.`);
+  return charts;
 }
 
 /** Lazy-load one compressed training index; never eagerly bundle all indices. */

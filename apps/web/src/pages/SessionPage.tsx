@@ -20,6 +20,7 @@ import { CreditMeter } from "../table/CreditMeter";
 import { TableSettings } from "../table/TableSettings";
 import { HoldReview, MistakeFeedback, OptimalFeedback, gradeLabel } from "../table/Feedback";
 import { winningMask } from "../table/cards";
+import { readyCharts } from "../table/ready-charts";
 import { BetControls, currentBet } from "../table/BetControls";
 import { fixedBet, handPaytableId } from "../services/bet";
 import { SessionReport } from "../table/SessionReport";
@@ -73,6 +74,9 @@ export function SessionPage({ session, felt, sessions, analysis, analysisError, 
   const gradeKey = `${session?.id}-${state?.handId}-${state?.phase}-${warning ? "review" : "final"}`;
   const [detailsChoice, setDetailsChoice] = useState<{ key: string; open: boolean } | null>(null);
   // Hooks stay above the early return below.
+  // The hand's charts are read while it's being played, so the rule after a miss can show with the verdict.
+  const chartsFor = session && session.status !== "closed" ? handPaytableId(session) : null;
+  useEffect(() => { if (chartsFor) void readyCharts(chartsFor); }, [chartsFor, state?.handId]);
   const review = useReviewProgress(session);
   // A Strategy Ladder teaches each new line before its first hand; the lesson takes the table's place until it's read.
   const lesson = useLadderLesson(session, run, busy);

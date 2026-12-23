@@ -39,6 +39,20 @@ export function shortHoldName(label: string, familyId: string): string {
 export const heldName = (label: string, mask: number, familyId: string, name = gradeLabel) =>
   name(label, familyId) + describeExtraCards(label, extraCards(label, mask));
 
+/**
+ * Two holds' short names, or, where those would read the same, the details that tell them apart too: "4 to an Inside
+ * Straight (4 high cards)" and "(3 high cards)".
+ */
+export function namesApart(a: string, b: string, familyId: string): [string, string] {
+  const short = [shortHoldName(a, familyId), shortHoldName(b, familyId)] as [string, string];
+  if (short[0] !== short[1] || a === b) return short;
+  const details = [a, b].map(label => gradeLabel(label, familyId).match(/ \(([^()]*)\)$/)?.[1].split("; ") ?? []);
+  return [0, 1].map(at => {
+    const own = details[at].filter(detail => !details[1 - at].includes(detail));
+    return short[at] + (own.length ? ` (${own.join("; ")})` : "");
+  }) as [string, string];
+}
+
 /** A confusion pair: labels, and the extra cards its mistakes held where that's known. */
 export type NamedPair = { bestLabel: string; chosenLabel: string; extras?: HeldExtras };
 /**

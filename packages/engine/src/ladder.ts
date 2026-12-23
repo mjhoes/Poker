@@ -1,6 +1,8 @@
 import { getCanonicalHands } from "./canonical";
+import { chartNames } from "./chart-compare";
 import { generateHand } from "./drills";
 import { getTrainingContext } from "./training";
+import type { ChartPlace } from "./chart-compare";
 import type { DrillHand } from "./drills";
 import type { StrategyList } from "./strategies";
 import type { Hand } from "./types";
@@ -19,54 +21,44 @@ export interface ChartLineIndex {
   readonly dealable: readonly (readonly number[])[];
 }
 
+type ChartPick = ChartPlace & { readonly mask: number };
 /**
  * The chart's pick on a deal, as in strategies.ts: the highest line with a hold in the hand, ties to the preferred hold.
- * Every hold the chart names has a rank (its place among all the chart's holds, line by line); `rankOf` is by label code.
+ * Where the chart prints a hold is `chartNames`' to say; here for every category of the game at once, by label code.
  */
 function chartPicker(list: StrategyList) {
   if (!list.forMemorization || list.tier === "Perfect") throw new Error("The ladder uses the Beginner, Intermediate or Expert chart.");
   if (list.lines.some(line => line.exceptions.length)) throw new Error("The ladder needs a chart without exceptions.");
   const context = getTrainingContext(list.analysisKey), data = context.getData(), hands = getCanonicalHands();
-  const names = data.names[list.refinement], labels = data.labels[list.refinement];
-  const codes = new Map(names.map((name, code) => [name, code]));
-  const ranks = list.lines.flatMap((line, index) => (line.alternatives ?? [line.label]).map(label => ({ line: index, label })));
-  const priority = new Int32Array(names.length).fill(-1);
-  ranks.forEach(({ label }, rank) => {
-    const code = codes.get(label);
-    if (code === undefined) throw new Error(`Chart line "${label}" is not a category of this game.`);
-    priority[code] = rank;
-  });
-  // A penalty chart's hold can match its own line and its generic one: the higher of the two counts.
-  const rankOf = list.refinement < 2 ? priority : priority.map((own, code) => {
-    const generic = priority[codes.get(names[code].split("|")[0]) ?? code];
-    return own < 0 ? generic : generic < 0 ? own : Math.min(own, generic);
-  });
+  const names = data.names[list.refinement], labels = data.labels[list.refinement], known = new Set(names);
+  const missing = list.lines.flatMap(line => line.alternatives ?? [line.label]).find(label => !known.has(label));
+  if (missing !== undefined) throw new Error(`Chart line "${missing}" is not a category of this game.`);
+  const places = names.map(chartNames(list)), rankOf = Int32Array.from(places, place => place?.rank ?? -1);
   return {
-    context, data, hands, ranks,
-    /** The pick on canonical hand `h` among the holds ranked after `after` (-1: the whole chart). Null: none in the hand. */
-    pick(h: number, after = -1): { rank: number; mask: number } | null {
+    context, data, hands,
+    /** The pick on canonical hand `h` among the lines after `line` (-1: the whole chart). Null: none in the hand. */
+    pick(h: number, line = -1): ChartPick | null {
       let chosen = Infinity, chosenMask = -1;
       for (let mask = 0; mask < 32; mask++) {
         const index = h * 32 + mask, rank = rankOf[labels[index]];
-        if (rank < 0 || rank <= after) continue;
+        if (rank < 0 || line >= 0 && places[labels[index]]!.line <= line) continue;
         if (rank < chosen || rank === chosen && data.preferences[index] > data.preferences[h * 32 + chosenMask]) { chosen = rank; chosenMask = mask; }
       }
-      return chosenMask < 0 ? null : { rank: chosen, mask: chosenMask };
+      return chosenMask < 0 ? null : { ...places[labels[h * 32 + chosenMask]]!, mask: chosenMask };
     },
   };
 }
 
 export function chartLineIndex(list: StrategyList): ChartLineIndex {
-  const { context, data, hands, ranks, pick } = chartPicker(list);
+  const { context, data, hands, pick } = chartPicker(list);
   const line = new Int16Array(hands.length).fill(-1), optimal = new Uint8Array(hands.length);
   const dealable: number[][] = list.lines.map(() => []);
   for (let h = 0; h < hands.length; h++) {
     const chosen = pick(h);
     if (!chosen) throw new Error("A strategy chart must end with drawing five.");
-    const group = ranks[chosen.rank].line;
-    line[h] = group;
+    line[h] = chosen.line;
     const best = context.analysis.perHand.get(hands[h].id)!.ev;
-    if (Math.abs(best - data.evs[h * 32 + chosen.mask]) < 1e-10) { optimal[h] = 1; dealable[group].push(hands[h].id); }
+    if (Math.abs(best - data.evs[h * 32 + chosen.mask]) < 1e-10) { optimal[h] = 1; dealable[chosen.line].push(hands[h].id); }
   }
   return { line, optimal, dealable };
 }
@@ -89,17 +81,15 @@ export interface ChartLineExample {
  * line has no deal to practice.
  */
 export function chartLineExample(list: StrategyList, index: ChartLineIndex, line: number): ChartLineExample | null {
-  const { data, hands, ranks, pick } = chartPicker(list);
-  let last = -1;
-  ranks.forEach((item, rank) => { if (item.line === line) last = rank; });
-  type Deal = { h: number; hold: { rank: number; mask: number }; beats: { rank: number; mask: number } | null };
+  const { data, hands, pick } = chartPicker(list);
+  type Deal = { h: number; hold: ChartPick; beats: ChartPick | null };
   let closest = Infinity, deals: Deal[] = [];
   for (let h = 0; h < hands.length; h++) {
     if (index.line[h] !== line || !index.optimal[h]) continue;
-    const hold = pick(h)!, beats = pick(h, last);
+    const hold = pick(h)!, beats = pick(h, line);
     // A tie says nothing about which hold is better, so it comes after every line the hold really beats.
     const tied = !!beats && data.evs[h * 32 + hold.mask] - data.evs[h * 32 + beats.mask] < 1e-10;
-    const distance = beats ? ranks[beats.rank].line + (tied ? list.lines.length : 0) : 2 * list.lines.length;
+    const distance = beats ? beats.line + (tied ? list.lines.length : 0) : 2 * list.lines.length;
     if (distance < closest) { closest = distance; deals = []; }
     if (distance === closest) deals.push({ h, hold, beats });
   }
@@ -110,7 +100,7 @@ export function chartLineExample(list: StrategyList, index: ChartLineIndex, line
   const paired = deals.filter(deal => pairOf(deal) === pair), weight = Math.max(...paired.map(deal => hands[deal.h].weight));
   const ordinary = paired.filter(deal => hands[deal.h].weight === weight);
   const { h, hold, beats } = ordinary[ordinary.length >> 1];
-  const named = (item: { rank: number; mask: number }) => ({ ...ranks[item.rank], mask: item.mask });
+  const named = ({ line, label, mask }: ChartPick) => ({ line, label, mask });
   return { canonicalHandId: hands[h].id, hand: hands[h].hand, hold: named(hold), beats: beats && named(beats) };
 }
 

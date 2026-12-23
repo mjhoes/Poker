@@ -5,11 +5,17 @@ import { resolve } from "node:path";
 import { analyzeGame, clearEvaluatorCache, clearSubsetCache, clearTrainingCache, describeLabel, ENGINE_VERSION, generateStrategyList, registerTrainingAnalysis, standardVariant, STRATEGY_TIERS, strategyExceptionCount } from "../packages/engine/src/index";
 import type { StrategyList } from "../packages/engine/src/index";
 import { analysisKey, PAY_TABLE_LIBRARY } from "../packages/paytables/src/index";
-import { deserializeAnalysis, manifestSchema, serializeAnalysis } from "../packages/precomputed/src/format";
+import { chartsFile, deserializeAnalysis, manifestSchema, memoryCharts, memoryChartsSchema, serializeAnalysis } from "../packages/precomputed/src/format";
 import type { PrecomputedManifest } from "../packages/precomputed/src/format";
 
 const output = resolve("packages/precomputed/assets");
 const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+
+/** Atomic replacement: a failed write must not leave a partially valid asset. */
+async function save(name: string, data: string | Uint8Array): Promise<void> {
+  await writeFile(resolve(output, `${name}.tmp`), data);
+  await rename(resolve(output, `${name}.tmp`), resolve(output, name));
+}
 
 function assertLibraryTargets(slug: string, lists: readonly StrategyList[]): void {
   for (const list of lists) {
@@ -27,6 +33,11 @@ async function verify(): Promise<void> {
     if (compressed.byteLength !== entry.bytes || digest(compressed) !== entry.sha256) throw new Error(`Corrupt asset: ${table.slug}`);
     const result = deserializeAnalysis(JSON.parse(gunzipSync(compressed).toString("utf8")), entry);
     assertLibraryTargets(table.slug, result.strategyLists);
+    // The app shows these beside the full analysis: they have to be the same charts, number for number.
+    const charts = await readFile(resolve(output, chartsFile(entry.key)), "utf8").then(text => memoryChartsSchema.parse(JSON.parse(text)), () => null);
+    if (JSON.stringify(charts) !== JSON.stringify(memoryCharts(result.strategyLists))) {
+      throw new Error(`${table.slug}: ${chartsFile(entry.key)} is missing or isn't its analysis's charts. Run pnpm precompute.`);
+    }
     if (Math.abs(result.returnPct - table.referenceReturnPct) > 0.005) throw new Error(`Return mismatch: ${table.slug}`);
     console.log(`${table.name}: verified ${result.perHand.size} hands, ${result.returnPct.toFixed(8)}%`);
   }
@@ -53,9 +64,8 @@ async function generate(): Promise<void> {
     const serialized = serializeAnalysis(analysis, table.id, strategyLists);
     const compressed = gzipSync(JSON.stringify(serialized), { level: 9 });
     const file = `${serialized.key}.bin`;
-    // Atomic replacement: a failed write must not leave a partially valid asset.
-    await writeFile(resolve(output, `${file}.tmp`), compressed);
-    await rename(resolve(output, `${file}.tmp`), resolve(output, file));
+    await save(file, compressed);
+    await save(chartsFile(serialized.key), JSON.stringify(memoryCharts(strategyLists)));
     manifest.entries.push({
       slug: table.slug, name: table.name, paytableId: table.id, key: serialized.key,
       file, sha256: digest(compressed), bytes: compressed.byteLength, familyId: analysis.familyId,
@@ -72,8 +82,7 @@ async function generate(): Promise<void> {
     const next = PAY_TABLE_LIBRARY[manifest.entries.length];
     if (!next || next.familyId !== table.familyId) { clearSubsetCache(); clearEvaluatorCache(); }
   }
-  await writeFile(resolve(output, "manifest.json.tmp"), JSON.stringify(manifestSchema.parse(manifest), null, 2) + "\n");
-  await rename(resolve(output, "manifest.json.tmp"), resolve(output, "manifest.json"));
+  await save("manifest.json", JSON.stringify(manifestSchema.parse(manifest), null, 2) + "\n");
 }
 
 (process.argv.includes("--check") ? verify() : generate()).catch(error => {
