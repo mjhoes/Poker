@@ -154,7 +154,9 @@ test("on an iPhone on its side, the header's color reaches both edges of the scr
   const inset = { left: 62, right: 30 }, cdp = await page.context().newCDPSession(page);
   await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { ...inset, bottom: 21 } });
   for (const link of ["Machines", "Session room"]) { // the page's color, and the table's felt
-    await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: link, exact: true }).click();
+    const to = page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: link, exact: true });
+    await to.click();
+    await expect(to).toHaveClass(/\bactive\b/); // A page opens at its top, which would undo the scroll below.
     for (const bar of [".topline", ".app-header"]) await expect.poll(() => box(bar), `${bar} on ${link}`).toEqual({ left: 0, right: 874 });
     for (const content of [".header-inner", ".main-content"]) expect(await box(content), `${content} on ${link}`).toEqual({ left: inset.left + 32, right: 874 - inset.right - 32 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(874);
