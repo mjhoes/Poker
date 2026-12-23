@@ -79,6 +79,18 @@ describe("the unit check", () => {
       expect(checkUnits(`Worth ${wrong}.`, facts).length, wrong).toBe(1);
     expect(checkUnits("Worth seventy-four dollars.", facts)).toEqual(["74 dollars"]);
   });
+  it("takes a pay or the bet only as that, never as what a hold is worth or a mistake costs", () => {
+    // Jacks or Better pays 5 credits and the bet is 5 coins: both figures are in the facts.
+    for (const wrong of ["The best hold is worth 5 credits.", "The best hold is worth 5 credits more.", "Holding the pair costs 5 credits.", "Holding the pair costs you five coins.", "You give up 5 coins with the pair.",
+      "The advantage is 5 credits.", "It wins 5 credits more.", "The pair is 5 coins worse.", "It returns 5 credits on average.", "The best hold has a value of 30 credits."])
+      expect(checkUnits(wrong, facts), wrong).toHaveLength(1);
+    for (const right of ["Jacks or Better pays 5 credits.", "A high pair pays back your 5 coins.", "A royal is worth 4,000 credits.", "The 4,000-credit royal decides it.", "The royal (4,000 credits) decides it.", "You give up a 4,000-credit royal for a pair.", "You bet 5 coins.",
+      "It costs 56.3% of your bet to chase a flush that pays 30 credits.", "At 5 coins a flush pays 30 credits.", "The big 4,000-credit payoff comes 1 in 1,081 draws."])
+      expect(checkUnits(right, facts), right).toEqual([]);
+    const winsOn = facts.bestHold.winsOn.replace(" of draws", "");
+    expect(checkUnits(`The pair costs ${winsOn} of your bet.`, facts)).toEqual([winsOn]);
+    expect(checkUnits(`The best hold wins on ${winsOn} of draws, and the pair costs 56.3% of your bet.`, facts)).toEqual([]);
+  });
   it("knows a worth of many bets isn't credits either", () => {
     const large = analyzeHandFast(parseHand("Kh Qh Jh Th 9c"), standardVariant.valueVector(table, 5, {}), table.familyId);
     const versus = compareHolds(large, 0b01111, 0b11111);
