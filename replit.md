@@ -663,15 +663,19 @@ R3 — why one hold beats another:
   on from the one with the newest `progressAt` (set at start and on each answer, so closing an old session can't undo
   a Start over), or starts over. Always 5 coins: `fixedBet` in `services/bet.ts`.
 - Ladder lessons (`training/LadderLesson.tsx`): `lessonDue` (`training/plans.ts`) says when a new line's lesson comes before
-  its first hand, and the lesson takes the table's place, so there's nothing to deal or hold until "Got it"
+  its first hand, and the lesson takes the table's place, so there's nothing to deal or hold until "Practice line 9"
   (`trainingService.lessonRead` saves only `taught` and `fresh`: the next 2 hands, `LADDER_FRESH`, are all for that line, and
   `ladderSure` lets the table say so; then it says "Mixed practice: lines 1 to 3."). Closing it, `showTable` scrolls the cards into view. `taught` defaults to 0, so a ladder from before lessons shows one only
   with no run in progress. Example and "comes before" line: the engine's `chartLineExample` (the closest lower line in any of
   the line's deals), built on the same `chartPicker` as `chartLineIndex`, which takes a line's holds from `chartNames` (`chart-compare.ts`),
   as the analyzer and the rule after a miss do, so all of them agree on a hand's line; `ladderHand` never deals the example. A button that
   takes another's place waits 400 ms (double taps), and an opened lesson puts the focus on its heading, so Enter can't skip it.
-  Closing one hands the focus to Deal hand, so the table ignores Enter and Space repeating on a `data-play-action` button.
-  What the player opened or passed over is kept with the hand on the table, so a hand dealt in another tab ends it.
+  Leaving one hands the focus to the table's own button, so the table ignores Enter and Space repeating on a `data-play-action` button.
+  What the player opened is kept with the hand on the table, so a hand dealt in another tab ends it.
+- "Practice line 9" (`practice` in `useSessionActions`) saves the lesson as read and deals, in one action. The lesson stays up
+  (`dealing`) until the new hand is there, so the finished hand and its "Deal hand" don't flash by; if the deal fails, the table or
+  the unread lesson shows what went wrong, with a retry. The new hand's cards and Check answer wait the same 400 ms (`settling`), or
+  the second tap of a double tap would answer it. A lesson opened again ("Got it") only closes.
 - In mixed practice, a ladder hand's line shows only after its first answer, from `answered` (`ladderAnswer` clears `pending`, and a climb makes
   another line the newest). The note names the newest line only before the first hand is dealt; after that, just its number.
 - What a ladder's holds are worth: the engine's `chartLineValues` (over the same deals the ladder deals, so a line never dealt has

@@ -32,28 +32,31 @@ const CHECK_BELOW_DEAL = 80;
  */
 function showTable() {
   const box = (selector: string) => document.querySelector(selector)?.getBoundingClientRect();
-  const cards = box(".hand-zone .hand-cards"), deal = box("[data-play-action='deal']");
+  const cards = box(".hand-zone .hand-cards"), deal = box("[data-play-action='deal']"), button = box("[data-play-action]");
   if (!cards) return;
-  const above = cards.top - (box(".app-header")?.bottom ?? 0) - 12, below = Math.max(cards.bottom, deal ? deal.bottom + CHECK_BELOW_DEAL : 0) + 12 - window.innerHeight;
+  const above = cards.top - (box(".app-header")?.bottom ?? 0) - 12, below = Math.max(cards.bottom, button ? button.bottom + (deal ? CHECK_BELOW_DEAL : 0) : 0) + 12 - window.innerHeight;
   const by = above < 0 ? above : Math.min(above, Math.max(0, below));
   if (by) window.scrollBy({ top: by, behavior: "instant" });
 }
 
 /**
  * The lesson on the table: whether it shows, and what opens and closes it. It opens by itself while there's no hand on the
- * table; after the hand that unlocked a line, that hand's result stays until the player goes on (`next`).
+ * table; after the hand that unlocked a line, that hand's result stays until the player goes on (`next`). A new line's lesson
+ * leads straight to its first hand (`practice`); one opened again leads back to what was on the table.
  */
-export function useLadderLesson(session: Session | undefined, run: Run, busy: boolean) {
+export function useLadderLesson(session: Session | undefined, run: Run, busy: boolean, practice: (session: Session, seen: boolean) => Promise<boolean>) {
   const ladder = session?.training?.ladder;
   const newest = ladder ? ladderNewest(ladder) : null;
   const between = !!session && session.status === "active" && !(session.state.phase === "holding" && session.state.handId);
   const due = between && !!ladder && lessonDue(ladder) !== null;
   // What the player chose lasts until another hand is dealt, also in another tab: then it no longer fits what's on the table.
   const key = `${session?.id}:${ladder?.step}:${session?.state.handId}`;
-  const [choice, setChoice] = useState<{ key: string; to: "learn" | "again" | "skip" } | null>(null);
+  const [choice, setChoice] = useState<{ key: string; to: "learn" | "again" | "deal" } | null>(null);
   const chosen = choice?.key === key ? choice.to : null;
-  const open = between && newest !== null && (due ? chosen === "learn" || !session.state.handId && chosen !== "skip" : chosen === "again");
-  const view = open ? "lesson" : due && chosen !== "skip" ? "next" : "table";
+  // While its hand is on the way the lesson stays, although it's saved as read by then: the finished hand under it isn't shown again.
+  const dealing = between && chosen === "deal";
+  const open = dealing || between && newest !== null && (due ? chosen === "learn" || !session.state.handId : chosen === "again");
+  const view = open ? "lesson" : due ? "next" : "table";
   const [settledView, setSettledView] = useState("table");
   const settling = view !== settledView;
   useEffect(() => {
@@ -63,27 +66,34 @@ export function useLadderLesson(session: Session | undefined, run: Run, busy: bo
   }, [view, settling]);
   const read = useRef(false);
   useLayoutEffect(() => { if (!open && read.current) { read.current = false; showTable(); } }, [open]);
-  // The lesson's button goes away with it, so the keyboard moves on to Deal hand, once that can be pressed.
+  // The lesson's button goes away with it, so the keyboard moves on to the table's, once that can be pressed.
   const wasOpen = useRef(false);
   useEffect(() => {
     if (open) wasOpen.current = true;
     else if (wasOpen.current && !settling && !busy) {
       wasOpen.current = false;
-      if (document.activeElement === document.body) document.querySelector<HTMLElement>("[data-play-action='deal']")?.focus({ preventScroll: true });
+      if (document.activeElement === document.body) document.querySelector<HTMLElement>("[data-play-action]")?.focus({ preventScroll: true });
     }
   }, [open, settling, busy]);
   return {
-    line: newest, open, settling, due,
+    line: newest, open, settling, dealing,
+    /** The newest line's lesson hasn't been read yet: its button deals the first hand. */
+    due: due || dealing,
     /** The next tap opens the lesson of a line just unlocked, instead of dealing. */
     next: view === "next",
     /** Opens the newest line's lesson, first or again; null while a hand is in play (it would help answer it). */
     show: between && newest !== null ? () => { if (!settling) setChoice({ key, to: due ? "learn" : "again" }); } : null,
-    /** Closes the lesson, as read; `seen` false (it couldn't be loaded) goes on to the hands without saving that. */
+    /** Goes on from the lesson, as read; `seen` false (it couldn't be loaded) goes on without saving that. */
     done: (seen: boolean) => {
       if (settling) return;
       read.current = true;
-      if (!due) setChoice(null);
-      else if (!seen) setChoice({ key, to: "skip" });
+      if (due) {
+        setChoice({ key, to: "deal" });
+        // Without a hand: the lesson again if it still has to be read, else the table, with what went wrong.
+        void practice(session!, seen).then(dealt => { if (!dealt) setChoice({ key, to: "learn" }); });
+        return;
+      }
+      setChoice(null);
       if (seen) void run(() => trainingService.lessonRead(session!.id, ladder!.step));
     },
   };
@@ -145,8 +155,9 @@ function Example({ example, index, familyId }: { example: ChartLineExample; inde
 export function LadderLesson({ session, control, busy }: { session: Session; control: LessonControl; busy: boolean }) {
   const ladder = session.training!.ladder!, index = control.line!;
   const { chart, example, error, retry } = useLessonContent(session.machineSnapshot.paytableId, ladder.tier, index);
+  const goOn = error ? "Go on without it" : control.due ? `Practice line ${index + 1}` : "Got it";
   const root = useRef<HTMLElement>(null), title = useRef<HTMLHeadingElement>(null);
-  // The heading takes the focus of the button that opened the lesson, not "Got it": another Enter then can't skip a
+  // The heading takes the focus of the button that opened the lesson, not the lesson's own button: another Enter then can't skip a
   // lesson not seen yet. After a hand, the page may be further down: start at the lesson's top.
   useEffect(() => {
     if (session.state.handId) root.current?.scrollIntoView({ block: "start", behavior: "instant" });
@@ -162,8 +173,9 @@ export function LadderLesson({ session, control, busy }: { session: Session; con
         {example && <Example example={example} index={index} familyId={chart.familyId} />}
         <Worth key={`worth ${index}`} line={chart.lines[index]} coins={chart.coins} familyId={chart.familyId} />
       </>}
-    <Button variant="gold" icon="check" disabled={busy || control.settling || (!chart && !error)} onClick={() => control.done(!error)}>{error ? "Go on without it" : "Got it"}</Button>
-    <p className="keyboard-hint">Tab to {error ? "Go on" : "Got it"}, then Enter</p>
+    <Button variant="gold" icon={control.due ? "cards" : "check"} disabled={busy || control.settling || (!chart && !error)} loading={control.dealing} loadingLabel="Dealing…"
+      onClick={() => control.done(!error)}>{goOn}</Button>
+    <p className="keyboard-hint">Tab to {goOn}, then Enter</p>
     <FullLadder chart={chart} ladder={ladder} />
     {chart && <ChartTerms labels={[chart.lines[index].label]} familyId={chart.familyId} />}
   </section>;

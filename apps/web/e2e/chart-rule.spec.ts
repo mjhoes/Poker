@@ -34,12 +34,11 @@ async function open(page: Page, { slug = "jacks-or-better-8-5" as string | null,
       : (await paytableService.saveCustom({ name: "7/5 by hand", draft: setPerCoin(draftFromLibrary("jacks_or_better", "jacks-or-better-8-5"), "FULL_HOUSE", 7) })).id;
     const wallet = await walletService.create({ name: "Dollars", initialCents: 100_000 });
     const machine = await machineService.save({ name: "Rule table", paytableId, defaultWalletId: wallet.id, denominationCents: 100, coins: 5, lines: 1 });
-    if (ladder) await trainingService.start({ machineId: machine.id, kind: "ladder", tier: ladder });
+    // A ladder teaches its first line before the first hand: read already here.
+    if (ladder) await trainingService.lessonRead((await trainingService.start({ machineId: machine.id, kind: "ladder", tier: ladder })).id, 1);
     else await sessionService.start({ machineId: machine.id, mode, feedbackMode: feedback });
   }, { ...PACKAGES, slug, mode, feedback, ladder });
   await expect(page.getByRole("heading", { name: "Rule table" })).toBeVisible({ timeout: 60_000 });
-  // A ladder teaches its first line before the first hand.
-  if (ladder) await page.getByRole("button", { name: "Got it" }).click({ timeout: 60_000 });
 }
 /** Deals, then puts these cards in the saved hand (a real deal is random), on `table` when it isn't the machine's. */
 async function dealHand(page: Page, cards: string, { coins = 5, table = null as string | null } = {}) {
