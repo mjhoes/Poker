@@ -11,7 +11,7 @@ import {
 import type { Answer, Card, LabelInfo, ReviewPick, ReviewState, Target } from "../training/core";
 import { engineClient } from "../worker/client";
 import type { DealTarget, LadderTier } from "../worker/engine-api";
-import { ladderPick, switcherNext } from "../training/plans";
+import { LADDER_FRESH, ladderPick, switcherNext } from "../training/plans";
 import { sessionService } from "./sessions";
 import { statsService } from "./statistics";
 
@@ -181,16 +181,16 @@ export const trainingService = {
   /** The example a line's lesson shows, from the engine (null: the line has no deal to practice). */
   ladderExample: (paytableId: string, tier: LadderTier, line: number) => engineClient().ladderExample(paytableId, tier, line),
   /**
-   * The lesson for a ladder's step was read, so its hands can be dealt. Not an answer: nothing else changes, not even which
-   * ladder is the latest (`progressAt`).
+   * The lesson for a ladder's step was read, the first time or again: its hands can be dealt, and the next ones all practice
+   * its line. Not an answer: nothing else changes, not even which ladder is the latest (`progressAt`).
    */
   async lessonRead(sessionId: string, step: number) {
     uuid.parse(sessionId);
     return db.transaction("rw", db.records("sessions"), async () => {
       const session = await requireRecord("sessions", sessionId), ladder = session.training?.ladder;
       if (!ladder) throw new Error("Only a Strategy Ladder has lessons.");
-      if (session.status === "closed" || ladder.step !== step || ladder.taught >= step) return session; // A second tap, or another tab.
-      const next = sessionSchema.parse({ ...session, updatedAt: Date.now(), training: { ...session.training, ladder: { ...ladder, taught: step } } });
+      if (session.status === "closed" || ladder.step !== step || ladder.taught >= step && ladder.fresh === LADDER_FRESH) return session; // A second tap, or another tab.
+      const next = sessionSchema.parse({ ...session, updatedAt: Date.now(), training: { ...session.training, ladder: { ...ladder, taught: Math.max(ladder.taught, step), fresh: LADDER_FRESH } } });
       await db.records("sessions").put(next);
       return next;
     });
@@ -220,7 +220,7 @@ export const trainingService = {
       const resume = previous && previous.lines.join(",") === lines.join(",") ? previous : null;
       return sessionService.start({
         machineId: machine.id, mode: "drill",
-        training: { kind: "ladder", keepGoing: false, ladder: { tier: input.tier, lines, step: resume?.step ?? 1, streak: resume?.streak ?? 0, taught: resume?.taught ?? 0, pending: null, answered: null, progressAt: Date.now() } },
+        training: { kind: "ladder", keepGoing: false, ladder: { tier: input.tier, lines, step: resume?.step ?? 1, streak: resume?.streak ?? 0, taught: resume?.taught ?? 0, fresh: resume?.fresh ?? 0, pending: null, answered: null, progressAt: Date.now() } },
       });
     }
     if (input.kind === "switcher") {

@@ -11,7 +11,8 @@ import { maskIndexes, shortCard } from "../table/cards";
 import { trainingService } from "../services/training";
 import { useStrategyChart } from "../state/strategy-chart";
 import type { LadderChart, LadderTier } from "../worker/engine-api";
-import { LADDER_STREAK, ladderNewest, switcherRoundDealt } from "./plans";
+import { LADDER_STREAK, ladderNewest, ladderSure, switcherRoundDealt } from "./plans";
+import type { LadderState } from "./plans";
 import { ALTERNATIVES_NOTE, chartFiguresText, chartLineText } from "./chart-text";
 import type { LessonControl } from "./LadderLesson";
 import { useLadderChart, useLadderProgress } from "./useTraining";
@@ -138,10 +139,17 @@ export function LadderNote({ session, lesson }: { session: Session; lesson?: Les
     <p className="eyebrow">STRATEGY LADDER · {ladder.tier.toUpperCase()} CHART</p>
     <h2>{newest === null ? `Mixed review of all ${ladder.lines.length} lines` : `Line ${newest + 1}${chart ? ` of ${chart.lines.length}` : ""}${named ? `: ${lineText(chart.lines[newest], chart.familyId)}` : ""}`}</h2>
     <span>{newest === null ? "You've learned every line of this chart." : `${ladder.streak} of ${LADDER_STREAK} right in a row on this line · ${ladder.step - 1} of ${ladder.lines.length} learned.`}</span>
-    {hand && <span className="ladder-hand">{holding ? "This hand's line shows after your answer."
+    {hand && <span className="ladder-hand">{holding ? ladderSure(ladder) ? "This hand is for your new line." : "This hand's line shows after your answer."
       : ladder.answered ? `This hand: line ${ladder.answered.line + 1} (${ladder.answered.isNew ? "new" : "review"}).` : ""}</span>}
     {lesson && newest !== null && <button type="button" className="link-button" disabled={!lesson.show} onClick={lesson.show ?? undefined}>{lesson.due ? "Show the lesson" : "Show the lesson again"}</button>}
   </>;
+}
+
+/** Under a ladder hand's cards: whether it's sure to practice the new line, or may be any line so far. */
+export function ladderHandText(ladder: LadderState) {
+  const newest = ladderNewest(ladder), last = ladder.lines[Math.min(ladder.step, ladder.lines.length) - 1] + 1;
+  if (newest !== null && ladderSure(ladder)) return `This hand is for line ${newest + 1}, your new line.`;
+  return `Mixed practice: ${newest === null ? "all lines" : `lines 1 ${last === 2 ? "and" : "to"} ${last}`}.`;
 }
 
 /** The session room's note for a Pay Table Switcher round: which table this hand is on, then how the tables compare. */

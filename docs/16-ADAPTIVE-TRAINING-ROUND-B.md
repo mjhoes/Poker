@@ -21,7 +21,9 @@ Learn a strategy chart top-down, one line at a time, then mixed review.
   grade then agrees with the chart, so the ladder never marks a chart-correct hold wrong. A line with no such deal
   can't be practiced and is skipped (shown as "no deal to practice").
 - **Climbing.** Step *n* unlocks lines 1…n of the practicable lines. At step 1 every hand is line 1; after that, 60% of
-  hands are the newest line and 40% review an earlier line (each equally often, so rare lines get practice). Four
+  hands are the newest line and 40% review an earlier line (each equally often, so rare lines get practice), except that
+  the first two hands after a lesson, read the first time or again, are always the newest line. Otherwise 4 lessons in 10
+  were followed by a hand their rule doesn't fit, which reads as a hand that can't be played. Four
   right in a row on the newest line climbs a step; a mistake there resets the run. Past the last line the ladder is
   mixed review of every line.
 - **Lessons.** Each new line is taught before its first hand, on the table: the line in the chart's words, when to play it,
@@ -33,7 +35,10 @@ Learn a strategy chart top-down, one line at a time, then mixed review.
   terms mean" is under the button. A lesson that can't be loaded can be passed over, and isn't counted as read.
 - **The example** comes from the engine, never from AI: a deal the ladder can deal for the line, with the closest lower
   line any of its deals has, then the most common such pair of holds. The ladder never deals the example itself.
-- **The hand's line stays hidden** until its first answer ("This hand: line 3 (review)"). The newest line is also only
+- **What the hand is for** is under its cards: "This hand is for line 3, your new line." while that's certain (step 1, and
+  the two hands after a lesson), else "Mixed practice: lines 1 to 3." It never names the hold.
+- **After "Got it"** the page scrolls only as far as it takes to have all five cards in view, also with a phone held sideways.
+- **In mixed practice the hand's line stays hidden** until its first answer ("This hand: line 3 (review)"). The newest line is also only
   numbered, not named, while there's a hand on the table: 60% of hands are that line, so its name would answer most of
   them. The number stays, since it's only your place on the chart.
 - **Progress** is kept per pay table and chart, in the ladder sessions themselves: a new ladder session continues
@@ -66,8 +71,8 @@ The same hand on two or three pay tables of the same game, one after another: le
   hand, leaving that example out.
 - Worker: `ladderChart(paytableId, tier)`; `ladderExample(paytableId, tier, line)`; `switcherDiffer(paytableId, others, coins)`; `prepareRound` targets
   `ladder: { tier, line }`, `switcher: { others, differ }` and `hand` (the same cards on another table, `paytableId`).
-- Sessions: `training.ladder = { tier, lines, step, streak, pending, answered, taught }` (`answered`: the last answered
-  hand's line, and whether it was new; `taught`: the highest step whose lesson was read) and `training.switcher = { tables, round }`;
+- Sessions: `training.ladder = { tier, lines, step, streak, pending, answered, taught, fresh }` (`answered`: the last answered
+  hand's line, and whether it was new; `taught`: the highest step whose lesson was read; `fresh`: hands still sure to be the newest line's) and `training.switcher = { tables, round }`;
   `state.handPaytableId` is the table of a Switcher round's later hands (decisions record it). The ladder's bet is
   fixed at 5 coins (`fixedBet`). Pure rules in `apps/web/src/training/plans.ts`.
 

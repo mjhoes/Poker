@@ -1,15 +1,38 @@
 import { describe, expect, it } from "vitest";
-import { LADDER_STREAK, ladderAnswer, ladderNewest, ladderPick, lessonDue, switcherDealt, switcherNext, switcherRoundDealt } from "../src/training/plans";
+import { LADDER_FRESH, LADDER_STREAK, ladderAnswer, ladderNewest, ladderPick, ladderSure, lessonDue, switcherDealt, switcherNext, switcherRoundDealt } from "../src/training/plans";
 import type { LadderState, SwitcherState } from "../src/training/plans";
 
-const ladder = (over: Partial<LadderState> = {}): LadderState => ({ tier: "Expert", lines: [0, 1, 3, 4], step: 1, streak: 0, pending: null, answered: null, taught: 0, progressAt: 0, ...over });
+const ladder = (over: Partial<LadderState> = {}): LadderState => ({ tier: "Expert", lines: [0, 1, 3, 4], step: 1, streak: 0, pending: null, answered: null, taught: 0, fresh: 0, progressAt: 0, ...over });
 const seeded = (seed = 1) => () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
 
 describe("Strategy Ladder", () => {
+  it("after a lesson deals the new line's hands first, then mixes earlier lines in", () => {
+    const review = () => 0.99; // would pick an earlier line
+    let state = ladder({ step: 3, taught: 3, fresh: LADDER_FRESH });
+    for (let hand = 0; hand < LADDER_FRESH; hand++) {
+      expect(ladderPick(state, review)).toEqual({ line: 3, isNew: true });
+      expect(ladderSure(state)).toBe(true);
+      const dealt = { ...state, pending: 3 };
+      expect(ladderSure(dealt)).toBe(true);
+      state = ladderAnswer(dealt, hand % 2 === 0, 1); // right or wrong
+    }
+    expect([state.fresh, ladderSure(state), ladderPick(state, review).isNew]).toEqual([0, false, false]);
+    // A lesson passed over because it couldn't load counts the same.
+    const skipped = ladder({ step: 3, taught: 2 });
+    expect(ladderPick(skipped, review).isNew).toBe(true);
+    expect(ladderAnswer({ ...skipped, pending: 3 }, false, 1)).toMatchObject({ taught: 3, fresh: LADDER_FRESH - 1 });
+    // Climbing leaves nothing over for the next line, whose own lesson comes first; mixed review has no new line.
+    const climbed = ladderAnswer(ladder({ step: 3, taught: 3, fresh: 2, streak: LADDER_STREAK - 1, pending: 3 }), true, 1);
+    expect(climbed).toMatchObject({ step: 4, fresh: 0 });
+    expect(ladderSure(ladder({ step: 5, fresh: 2 }))).toBe(false);
+    // An earlier line's hand, dealt before this version, is never said to be the new one's; step 1 has only its own line.
+    expect(ladderSure(ladder({ step: 3, taught: 3, fresh: 2, pending: 1 }))).toBe(false);
+    expect(ladderSure(ladder({ taught: 1 }))).toBe(true);
+  });
   it("starts on the first line only, then mixes 60% newest with even review of the lines before", () => {
     expect(ladderPick(ladder(), () => 0.99)).toEqual({ line: 0, isNew: true });
     const random = seeded(), counts = new Map<number, number>();
-    for (let i = 0; i < 20_000; i++) { const pick = ladderPick(ladder({ step: 3 }), random); counts.set(pick.line, (counts.get(pick.line) ?? 0) + 1); }
+    for (let i = 0; i < 20_000; i++) { const pick = ladderPick(ladder({ step: 3, taught: 3 }), random); counts.set(pick.line, (counts.get(pick.line) ?? 0) + 1); }
     expect(counts.get(3)! / 20_000).toBeCloseTo(0.6, 1); // the newest of the practicable lines (chart line 3; line 2 is skipped)
     expect(counts.get(0)! / 20_000).toBeCloseTo(0.2, 1);
     expect(counts.get(1)! / 20_000).toBeCloseTo(0.2, 1);

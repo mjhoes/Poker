@@ -664,14 +664,15 @@ R3 — why one hold beats another:
   a Start over), or starts over. Always 5 coins: `fixedBet` in `services/bet.ts`.
 - Ladder lessons (`training/LadderLesson.tsx`): `lessonDue` (`training/plans.ts`) says when a new line's lesson comes before
   its first hand, and the lesson takes the table's place, so there's nothing to deal or hold until "Got it"
-  (`trainingService.lessonRead` saves only `taught`). `taught` defaults to 0, so a ladder from before lessons shows one only
+  (`trainingService.lessonRead` saves only `taught` and `fresh`: the next 2 hands, `LADDER_FRESH`, are all for that line, and
+  `ladderSure` lets the table say so; then it says "Mixed practice: lines 1 to 3."). Closing it, `showTable` scrolls the cards into view. `taught` defaults to 0, so a ladder from before lessons shows one only
   with no run in progress. Example and "comes before" line: the engine's `chartLineExample` (the closest lower line in any of
   the line's deals), built on the same `chartPicker` as `chartLineIndex`, which takes a line's holds from `chartNames` (`chart-compare.ts`),
   as the analyzer and the rule after a miss do, so all of them agree on a hand's line; `ladderHand` never deals the example. A button that
   takes another's place waits 400 ms (double taps), and an opened lesson puts the focus on its heading, so Enter can't skip it.
   Closing one hands the focus to Deal hand, so the table ignores Enter and Space repeating on a `data-play-action` button.
   What the player opened or passed over is kept with the hand on the table, so a hand dealt in another tab ends it.
-- A ladder hand's line shows only after its first answer, from `answered` (`ladderAnswer` clears `pending`, and a climb makes
+- In mixed practice, a ladder hand's line shows only after its first answer, from `answered` (`ladderAnswer` clears `pending`, and a climb makes
   another line the newest). The note names the newest line only before the first hand is dealt; after that, just its number.
 - What the terms mean: `chartTerms(labels, familyId)` (engine, `chart-terms.ts`) explains the words those labels' names
   use ("type 1", "inside", "straight penalty"; in Deuces Wild "gaps", "straight patterns", "low-end draw"), each with an

@@ -333,7 +333,7 @@ test("in a Strategy Ladder the lesson, the note and the rule name the same line,
   const { newest } = await page.evaluate(async () => {
     const { db } = await import("/src/data/db.ts" as string) as typeof import("../src/data/db");
     const session = (await db.records("sessions").toArray()).find(row => row.status !== "closed")!, ladder = session.training!.ladder!, step = 25;
-    await db.records("sessions").put({ ...session, training: { ...session.training!, ladder: { ...ladder, step, taught: step } } });
+    await db.records("sessions").put({ ...session, training: { ...session.training!, ladder: { ...ladder, step, taught: step, fresh: 0 } } });
     return { newest: ladder.lines[step - 1] + 1 };
   });
   const note = page.getByRole("region", { name: "Training plan" }), lines = new Set<number>();
@@ -344,6 +344,7 @@ test("in a Strategy Ladder the lesson, the note and the rule name the same line,
     // Not on the table, not in the note, not to a screen reader. The note's heading is only the place on the chart.
     await expect(rule(page)).toHaveCount(0);
     await expect(note).toContainText("This hand's line shows after your answer.");
+    await expect(page.locator(".play-instruction")).toContainText(`Mixed practice: lines 1 to ${newest}.`);
     expect(await page.locator(".session-workspace").evaluate(node => [node.textContent!, ...[...node.querySelectorAll("[aria-label]")].map(item => item.getAttribute("aria-label")!)].join("\n").replace(/Line \d+ of \d+/, "")))
       .not.toMatch(/\bline \d/i);
     await draw(page).click(); // holding nothing: a miss
