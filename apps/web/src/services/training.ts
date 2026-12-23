@@ -178,6 +178,23 @@ export const trainingService = {
   mistakes: (paytableId: string, coins: number) => readMistakes(paytableId, coins, true),
   /** A table's chart for the Strategy Ladder (built the first time for a custom table). */
   ladderChart: (paytableId: string, tier: LadderTier) => engineClient().ladderChart(paytableId, tier),
+  /** The example a line's lesson shows, from the engine (null: the line has no deal to practice). */
+  ladderExample: (paytableId: string, tier: LadderTier, line: number) => engineClient().ladderExample(paytableId, tier, line),
+  /**
+   * The lesson for a ladder's step was read, so its hands can be dealt. Not an answer: nothing else changes, not even which
+   * ladder is the latest (`progressAt`).
+   */
+  async lessonRead(sessionId: string, step: number) {
+    uuid.parse(sessionId);
+    return db.transaction("rw", db.records("sessions"), async () => {
+      const session = await requireRecord("sessions", sessionId), ladder = session.training?.ladder;
+      if (!ladder) throw new Error("Only a Strategy Ladder has lessons.");
+      if (session.status === "closed" || ladder.step !== step || ladder.taught >= step) return session; // A second tap, or another tab.
+      const next = sessionSchema.parse({ ...session, updatedAt: Date.now(), training: { ...session.training, ladder: { ...ladder, taught: step } } });
+      await db.records("sessions").put(next);
+      return next;
+    });
+  },
   /** How often the best hold differs between a table and each other table, at a bet (for the Pay Table Switcher). */
   switcherDiffer: (paytableId: string, others: string[], coins: number) => engineClient().switcherDiffer(paytableId, others, coins),
   /** Strategy Ladder progress on a pay table's chart: the ladder with the newest progress, or null before the first. */
@@ -203,7 +220,7 @@ export const trainingService = {
       const resume = previous && previous.lines.join(",") === lines.join(",") ? previous : null;
       return sessionService.start({
         machineId: machine.id, mode: "drill",
-        training: { kind: "ladder", keepGoing: false, ladder: { tier: input.tier, lines, step: resume?.step ?? 1, streak: resume?.streak ?? 0, pending: null, progressAt: Date.now() } },
+        training: { kind: "ladder", keepGoing: false, ladder: { tier: input.tier, lines, step: resume?.step ?? 1, streak: resume?.streak ?? 0, taught: resume?.taught ?? 0, pending: null, answered: null, progressAt: Date.now() } },
       });
     }
     if (input.kind === "switcher") {

@@ -6,13 +6,14 @@ import { analyzeHandFast, canonicalizeHand, clearSubsetCache, parseHand, resolve
 import { loadPrecomputedAnalysis, loadPrecomputedManifest } from "@perfect-draw/precomputed";
 import type { Hand } from "@perfect-draw/engine";
 import { getLibraryPayTable } from "@perfect-draw/paytables";
-import { newId } from "@perfect-draw/shared";
+import { newId, trainingSchema } from "@perfect-draw/shared";
 import { db, initializeDatabase } from "../src/data/db";
 import { machineService } from "../src/services/machines";
 import { walletService } from "../src/services/wallets";
 import { sessionService } from "../src/services/sessions";
 import { createPlayService } from "../src/services/play";
 import { trainingService } from "../src/services/training";
+import { lessonDue } from "../src/training/plans";
 import { fixedPairs, graduated, mastered } from "../src/training/core";
 import { statsService } from "../src/services/statistics";
 import { paytableService } from "../src/services/paytables";
@@ -308,7 +309,7 @@ describe("round B", () => {
       lines: [{ label: "RF4", freq: 0.01, dealable: true }, { label: "rare", freq: 0, dealable: false }, { label: "2P", freq: 0.02, dealable: true }], tieBreakRule: "Fewest penalty cards.",
     });
     const ladder = await trainingService.start({ machineId: machine.id, kind: "ladder", tier: "Expert" });
-    expect(ladder.training?.ladder).toEqual({ tier: "Expert", lines: [0, 2], step: 1, streak: 0, pending: null, progressAt: clock });
+    expect(ladder.training?.ladder).toEqual({ tier: "Expert", lines: [0, 2], step: 1, streak: 0, pending: null, answered: null, taught: 0, progressAt: clock });
     // Max bet whatever the machine's default; the table can't change it.
     await expect(sessionService.applyAction(ladder.id, { type: "bet", coins: 2 })).rejects.toThrow("5 coins");
     for (let hand = 0; hand < 4; hand++) {
@@ -337,6 +338,52 @@ describe("round B", () => {
     expect(await trainingService.ladderProgress(table.id, "Expert")).toMatchObject({ step: 1, streak: 0 });
     expect((await trainingService.start({ machineId: machine.id, kind: "ladder", tier: "Expert" })).training?.ladder).toMatchObject({ step: 1 });
     expect((await trainingService.start({ machineId: machine.id, kind: "ladder", tier: "Beginner" })).training?.ladder).toMatchObject({ tier: "Beginner", step: 1 });
+  });
+  it("a ladder's lesson is read once: only that is saved, and it carries on in the next session; starting over teaches again", async () => {
+    const { play, machine } = await setup();
+    vi.spyOn(trainingService, "ladderChart").mockResolvedValue({
+      familyId: "jacks_or_better", tier: "Beginner", returnPct: 99.5, optimalReturnPct: 99.54,
+      lines: [{ label: "RF4", freq: 0.01, dealable: true }, { label: "2P", freq: 0.02, dealable: true }], tieBreakRule: "Fewest penalty cards.",
+    });
+    const stored = async (id: string) => (await sessionService.list()).find(row => row.id === id)!;
+    const start = (restart = false) => trainingService.start({ machineId: machine.id, kind: "ladder", tier: "Beginner", restart });
+    const first = await start();
+    expect(lessonDue(first.training!.ladder!)).toBe(0);
+    clock += 1000;
+    await trainingService.lessonRead(first.id, 1);
+    // Not a hand: no decision, card, wallet or progress changes, only that the lesson was read.
+    let session = await stored(first.id);
+    expect(session).toEqual({ ...first, updatedAt: clock, training: { ...first.training, ladder: { ...first.training!.ladder!, taught: 1 } } });
+    expect(await db.records("decisions").count()).toBe(0);
+    expect(await db.records("categoryMastery").count()).toBe(0);
+    // A second tap changes nothing, nor does one for another step.
+    clock += 1000;
+    await trainingService.lessonRead(first.id, 1); await trainingService.lessonRead(first.id, 2);
+    expect(await stored(first.id)).toEqual(session);
+    // The hand in play hides its line in `answered` until its first answer.
+    session = await play.deal(first.id, session.state.handId);
+    expect(session.training!.ladder).toMatchObject({ pending: 0, answered: null });
+    session = await play.submit(first.id, session.state.handId!);
+    expect(session.training!.ladder).toMatchObject({ pending: null, answered: { line: 0, isNew: true } });
+    // Read stays read in the next session, which hasn't answered a hand yet.
+    await sessionService.close(first.id);
+    clock += 1000;
+    const resumed = await start();
+    expect(resumed.training!.ladder).toMatchObject({ step: 1, taught: 1, answered: null });
+    expect(lessonDue(resumed.training!.ladder!)).toBeNull();
+    clock += 1000;
+    const over = await start(true);
+    expect(lessonDue(over.training!.ladder!)).toBe(0);
+    // Reading an older ladder's lesson doesn't make it the latest again.
+    await trainingService.lessonRead(resumed.id, 1);
+    expect((await trainingService.ladderProgress(table.id, "Beginner"))!.sessionId).toBe(over.id);
+    await expect(trainingService.lessonRead((await trainingService.start({ machineId: machine.id, kind: "close_calls" })).id, 1)).rejects.toThrow("Only a Strategy Ladder");
+  });
+  it("a ladder saved before lessons still loads, with no lesson read and no answered line", () => {
+    const old = { kind: "ladder", ladder: { tier: "Expert", lines: [0, 2], step: 2, streak: 3, pending: 2, progressAt: 5 } };
+    const ladder = trainingSchema.parse(old).ladder!;
+    expect(ladder).toEqual({ ...old.ladder, taught: 0, answered: null });
+    expect(lessonDue(ladder)).toBeNull(); // in the middle of its line
   });
   it("the Pay Table Switcher deals one hand on each table in turn, and records each answer on its own table", async () => {
     const { play, api, machine } = await setup();

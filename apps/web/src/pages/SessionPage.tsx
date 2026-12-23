@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { evaluateHand } from "@perfect-draw/engine";
 import { PaceChip, PaceMeter } from "../cruise/PaceMeter";
 import { ReviewTag, TrainingNote, WeaknessButton, WeaknessStrip, WeaknessTag, WhyButton, WhyThisHand, useReviewProgress } from "../training/TrainingNote";
+import { LadderLesson, useLadderLesson } from "../training/LadderLesson";
 import type { Run } from "../hooks/useActionRunner";
 import { findPaytable } from "../paytables/catalog";
 import type { FeedbackMode, Session } from "@perfect-draw/shared";
@@ -73,6 +74,9 @@ export function SessionPage({ session, felt, sessions, analysis, analysisError, 
   const [detailsChoice, setDetailsChoice] = useState<{ key: string; open: boolean } | null>(null);
   // Hooks stay above the early return below.
   const review = useReviewProgress(session);
+  // A Strategy Ladder teaches each new line before its first hand; the lesson takes the table's place until it's read.
+  const lesson = useLadderLesson(session, run, busy);
+  const goOn = () => { if (!session || lesson.open || lesson.settling) return; if (lesson.next) lesson.show?.(); else onDeal(session); };
   // "Why this hand?" stays open for the hand it was asked on only.
   const [whyFor, setWhyFor] = useState<string | null>(null);
   const whyOpen = !!review?.reason && !!state?.handId && whyFor === state.handId;
@@ -84,9 +88,11 @@ export function SessionPage({ session, felt, sessions, analysis, analysisError, 
   useEffect(() => {
     if (!session || session.status !== "active") return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
       const target = event.target;
       if (!(target instanceof HTMLElement)) return;
+      // A key still held from an earlier press must not press a play button that has just taken the focus.
+      if (event.repeat && (event.key === "Enter" || event.key === " ") && target.closest("[data-play-action]")) event.preventDefault();
+      if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
       if ((event.key === " " || event.key === "Enter") && warning) { event.preventDefault(); return; }
       if (target.isContentEditable || target.closest("[role='dialog']") || target.closest("input, textarea, select")) return;
       const cardButton = target.closest<HTMLElement>("[data-play-card]");
@@ -114,13 +120,13 @@ export function SessionPage({ session, felt, sessions, analysis, analysisError, 
         if (busy) return;
         if (state?.phase === "holding") {
           if (state.handId) onSubmit(session);
-          else if (canDeal) onDeal(session);
-        } else if (canDeal) onDeal(session);
+          else if (canDeal) goOn();
+        } else if (canDeal) goOn();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [session, state?.phase, state?.handId, canToggle, canDeal, busy, cardSet.length, onHold, onDeal, onSubmit, onBet, onBetMax, warning]);
+  }, [session, state?.phase, state?.handId, canToggle, canDeal, busy, cardSet.length, onHold, onDeal, onSubmit, onBet, onBetMax, warning, lesson.open, lesson.next, lesson.settling]);
 
   if (!session) return <>
     <div className="page-heading"><div><p className="eyebrow">Session room</p><h1>No table open</h1></div><p className="heading-note">Pick a machine to play, or open a past session's report.</p></div>
@@ -157,7 +163,7 @@ export function SessionPage({ session, felt, sessions, analysis, analysisError, 
   const weakness = session.training?.kind === "weakness" && !closed;
   // The training plan's note sits above the table while playing; once closed, inside the report.
   const notes = <>
-    {session.training && <TrainingNote session={session} review={review} busy={busy} run={run} />}
+    {session.training && <TrainingNote session={session} review={review} lesson={lesson} busy={busy} run={run} />}
     {session.trainingFocus && <section className="focused-drill-note" aria-label="Focused Rapid Drill">
       <p className="eyebrow">FOCUSED RAPID DRILL</p>
       <h2>{closed ? "Practiced this decision" : "Practice this decision"}</h2>
@@ -211,6 +217,7 @@ export function SessionPage({ session, felt, sessions, analysis, analysisError, 
 
           {whyOpen && review?.reason && <WhyThisHand reason={review.reason} onClose={() => setWhyFor(null)} />}
           {weakness && pairsOpen && <WeaknessStrip session={session} onClose={() => setPairsOpen(false)} />}
+          {lesson.open ? <LadderLesson session={session} control={lesson} busy={busy} /> : <>
           <PayTable paytableId={handPaytableId(session)} coins={bet} hits={hits} dealt={dealtHit} />
           <LineRows session={session} familyId={familyId} />
 
@@ -242,22 +249,23 @@ export function SessionPage({ session, felt, sessions, analysis, analysisError, 
             {canDeal && <>
               {fixedBet(session) === null && <><Button variant="secondary" className="bet-button" disabled={!canPlay} onClick={() => onBet(session, bet % 5 + 1)} title="Add one credit per line (B)">Bet One</Button>
               <Button variant="secondary" className="bet-button" disabled={!canPlay} onClick={() => onBetMax(session)} title="Bet 5 credits per line and deal (M)">Bet Max</Button></>}
-              <Button variant="gold" icon="cards" data-play-action="deal" disabled={!canPlay} loading={busy} loadingLabel="Dealing…" onClick={() => onDeal(session)}>Deal hand</Button>
+              <Button variant="gold" icon="cards" data-play-action="deal" disabled={!canPlay || lesson.settling} loading={busy} loadingLabel="Dealing…" onClick={goOn}>{lesson.next ? `Learn line ${lesson.line! + 1}` : "Deal hand"}</Button>
             </>}
             {state?.phase === "holding" && state.handId && freePlay && <Button variant="draw" icon="draw" data-play-action="submit" disabled={!canSubmit} loading={busy} loadingLabel="Drawing…" onClick={() => onSubmit(session)}>Draw</Button>}
             {state?.phase === "holding" && state.handId && !freePlay && <Button variant="draw" icon="check" data-play-action="submit" disabled={!canSubmit} loading={busy} loadingLabel="Checking…" onClick={() => onSubmit(session)}>Check answer</Button>}
           </div>}
           {active && !reviewing && cardSet.length === 5 && state?.phase === "holding" && <p className="keyboard-hint">1–5 hold cards · Space or Enter {freePlay ? "draws" : "checks"}</p>}
-          {active && (state?.phase === "ready" || complete) && <p className="keyboard-hint">Space or Enter deals · B bet one · M bet max</p>}
+          {active && (state?.phase === "ready" || complete) && <p className="keyboard-hint">Space or Enter {lesson.next ? "opens the lesson" : "deals"} · B bet one · M bet max</p>}
           {state?.phase === "holding" && !state.handId && <p className="status-note">This is a saved preview hand. Deal to start a real hand.</p>}
 
           {finalGrade && (finalGrade.correct
             ? <OptimalFeedback grade={finalGrade} session={session} open={detailsOpen} onToggle={toggleDetails} />
             : <MistakeFeedback grade={finalGrade} session={session} open={detailsOpen} onToggle={toggleDetails} />)}
+          </>}
           {playError && <div className="play-error" role="alert">{playError}<br /><button className="text-button" type="button" onClick={onRetryPlay}>Retry this action</button></div>}
 
-          {session.status !== "closed" && <BetControls session={session} busy={busy} onBet={coins => onBet(session, coins)} />}
-          <CreditMeter session={session} betCoins={bet} />
+          {!lesson.open && <><BetControls session={session} busy={busy} onBet={coins => onBet(session, coins)} />
+          <CreditMeter session={session} betCoins={bet} /></>}
         </div>
       </section>}
 

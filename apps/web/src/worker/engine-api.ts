@@ -2,7 +2,7 @@ import type { AnalysisProgress, DrillOptions, GameFamilyId, Hand, ValueVector } 
 import type { GameAnalysis } from "@perfect-draw/engine";
 import type { HandAnalysis, DrillHand } from "@perfect-draw/engine";
 import type { StrategyList, StrategyTier } from "@perfect-draw/engine";
-import type { RoundOutcome } from "@perfect-draw/engine";
+import type { ChartLineExample, RoundOutcome } from "@perfect-draw/engine";
 import type { HeuristicScore, HoldSelector, RuleAST } from "@perfect-draw/engine";
 import type { StatsQuery, StatsReportView, Session } from "@perfect-draw/shared";
 import type { RiskBand } from "./risk";
@@ -70,6 +70,8 @@ export interface EngineAPI {
   canonicalLabels(paytableId: string, coins: number, canonicalHandIds: readonly number[]): Promise<string[]>;
   /** A table's Beginner, Intermediate or Expert chart, line by line, for the Strategy Ladder. */
   ladderChart(paytableId: string, tier: LadderTier): Promise<LadderChart>;
+  /** The Strategy Ladder's lesson for a chart line: an example deal, the chart's hold and the closest lower line it beats. */
+  ladderExample(paytableId: string, tier: LadderTier, line: number): Promise<ChartLineExample | null>;
   /** Heuristics: the hold categories a rule can name on this table at this bet. */
   heuristicCategories(paytableId: string, coins: number): Promise<string[]>;
   /** Heuristics: a card's exact score over every deal (an exception means "hold the other one"). */

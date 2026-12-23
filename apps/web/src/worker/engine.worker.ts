@@ -2,7 +2,7 @@ import { rollupDecisions } from "../services/retention";
 import { getCanonicalHands } from "@perfect-draw/engine";
 import { expose } from "comlink";
 import {
-  analyzeGame, analyzeHand, analyzeHandFast, chartLineIndex, clearSubsetCache, clearTrainingCache, dealRound, ENGINE_VERSION, generateHand, generateStrategyList, registerTrainingAnalysis, resolveRound, standardVariant, STRATEGY_TIERS, strategyChoice,
+  analyzeGame, analyzeHand, analyzeHandFast, chartLineExample, chartLineIndex, clearSubsetCache, clearTrainingCache, dealRound, ENGINE_VERSION, generateHand, generateStrategyList, ladderHand, registerTrainingAnalysis, resolveRound, standardVariant, STRATEGY_TIERS, strategyChoice,
 } from "@perfect-draw/engine";
 import { analysisKey, getLibraryPayTable, PAY_TABLE_LIBRARY } from "@perfect-draw/paytables";
 import { deserializeAnalysis, loadPrecomputedAnalysis, loadPrecomputedManifest, serializeAnalysis } from "@perfect-draw/precomputed";
@@ -193,6 +193,11 @@ const api: EngineAPI = {
       tieBreakRule: list.tieBreakRule,
     };
   },
+  async ladderExample(paytableId, tier, line) {
+    const { key, analysis, list, index } = await ladderFor(paytableId, tier);
+    registerTrainingAnalysis(key, analysis);
+    return chartLineExample(list, index, line);
+  },
   async switcherDiffer(paytableId, others, coins) { return statsEngine.switcherDiffer(paytableId, others, coins); },
   async heuristicCategories(paytableId, coins) { return statsEngine.heuristicCategories(paytableId, coins); },
   async scoreHeuristic(paytableId, coins, rule) { return statsEngine.scoreHeuristic(paytableId, coins, rule); },
@@ -334,12 +339,10 @@ const api: EngineAPI = {
 /** A Strategy Ladder hand: one the chart line picks, where its hold is a best play. Charts are for max bet. */
 async function ladderDeal(paytableId: string, coins: number, target: { tier: LadderTier; line: number }) {
   if (coins !== 5) throw new Error("The Strategy Ladder deals at 5 coins: strategy charts are for max bet.");
-  const { key, analysis, index } = await ladderFor(paytableId, target.tier);
-  const ids = index.dealable[target.line];
-  if (!ids?.length) throw new Error("No deal practices this chart line.");
+  const { key, analysis, list, index } = await ladderFor(paytableId, target.tier);
   registerTrainingAnalysis(key, analysis);
   const random = () => crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296;
-  const drill = generateHand({ analysisKey: key, onlyIds: ids, sampling: "real", random });
+  const drill = ladderHand(list, index, target.line, random);
   prepareSolver(analysis.familyId);
   return analyzeHandFast(drill.hand, analysis.valueVector, analysis.familyId);
 }

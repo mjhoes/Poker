@@ -38,6 +38,6 @@ export type { RuleAST, HoldSelector, RuleCondition, RuleEvaluation, RuleCountere
 export { generateHand } from "./drills";
 export { pairHands } from "./pairs";
 export type { ConfusionPair, PairHands } from "./pairs";
-export { chartLineIndex } from "./ladder";
-export type { ChartLineIndex } from "./ladder";
+export { chartLineExample, chartLineIndex, ladderHand } from "./ladder";
+export type { ChartExampleHold, ChartLineExample, ChartLineIndex } from "./ladder";
 export type { DrillHand, DrillOptions } from "./drills";
