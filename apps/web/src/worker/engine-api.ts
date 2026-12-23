@@ -2,7 +2,7 @@ import type { AnalysisProgress, DrillOptions, GameFamilyId, Hand, ValueVector } 
 import type { GameAnalysis } from "@perfect-draw/engine";
 import type { HandAnalysis, DrillHand } from "@perfect-draw/engine";
 import type { StrategyList, StrategyTier } from "@perfect-draw/engine";
-import type { ChartLineExample, RoundOutcome } from "@perfect-draw/engine";
+import type { ChartHoldValue, ChartLineExample, RoundOutcome } from "@perfect-draw/engine";
 import type { HeuristicScore, HoldSelector, RuleAST } from "@perfect-draw/engine";
 import type { StatsQuery, StatsReportView, Session } from "@perfect-draw/shared";
 import type { RiskBand } from "./risk";
@@ -46,7 +46,10 @@ export type LadderTier = "Beginner" | "Intermediate" | "Expert";
 /** A strategy chart for the ladder: each line, and whether any deal can practice it (its hold is a best play there). */
 export type LadderChart = {
   familyId: GameFamilyId; tier: LadderTier; returnPct: number; optimalReturnPct: number;
-  lines: { label: string; alternatives?: string[]; freq: number; dealable: boolean }[];
+  /** The bet its values are for: 5, max bet. */
+  coins: number;
+  /** `values`: what the line's holds are worth, one for each in the order printed (null: no deal practices that one). */
+  lines: { label: string; alternatives?: string[]; freq: number; dealable: boolean; values: (ChartHoldValue | null)[] }[];
   /** Deuces Wild charts come in sections by deuces held (line ranks `startRank` to before `endRank`). */
   sections?: { title: string; startRank: number; endRank: number }[];
   /** How to choose between two holds that both match the same line. */

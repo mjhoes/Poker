@@ -28,11 +28,26 @@
 .ladder-progress progress::-moz-progress-bar { background: var(--felt); }
 .ladder-chart { width: 100%; font-size: var(--text-sm); }
 .ladder-chart summary { cursor: pointer; color: var(--muted); }
-.ladder-chart ol { display: grid; gap: 2px; max-height: 260px; overflow-y: auto; margin: 8px 0 0; padding-left: 30px; list-style: decimal; }
-.ladder-chart li span { margin-right: 6px; }
-.ladder-chart li small { color: var(--muted); }
-.ladder-chart li.is-current { font-weight: 700; }
-.ladder-chart li.is-learned small { color: var(--success); }
+.ladder-chart .ladder-lines { max-height: 320px; overflow-y: auto; }
+.ladder-values-note { margin: 0 0 12px; color: var(--muted); font-size: var(--text-sm); line-height: 1.5; }
+.ladder-chart .ladder-values-note { margin-top: 8px; }
+/* The full ladder opens at the newest line, so its title and close button stay in view above it. */
+.modal.ladder-dialog { padding-top: 0; }
+.ladder-dialog .modal-head { position: sticky; top: 0; z-index: 1; margin-bottom: 12px; padding: 16px 0 10px; background: var(--surface); }
+/* A chart's lines: number, then each hold with its value on the right. */
+.ladder-lines { display: grid; margin: 0; padding: 0; list-style: none; font-size: var(--text-sm); }
+.ladder-lines li { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 6px; padding: 8px 8px 8px 6px; border-top: 1px solid var(--line); line-height: 1.4; scroll-margin-block: 120px 40px; outline: none; }
+.ladder-line-number { color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
+.ladder-hold { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.ladder-hold + .ladder-hold { margin-top: 4px; }
+.ladder-value { flex: none; text-align: right; font-variant-numeric: tabular-nums; }
+.ladder-value strong, .ladder-value small { display: block; }
+.ladder-value small { color: var(--muted); }
+.ladder-status { display: block; color: var(--muted); }
+.ladder-lines li.is-current { background: #f6efdc; box-shadow: inset 3px 0 0 var(--signal); }
+.ladder-lines li.is-current small, .ladder-lines li.is-current .ladder-line-number { color: #6c654f; }
+.ladder-lines li.is-current .ladder-status { color: var(--ink); font-weight: 700; }
+.ladder-lines li.is-learned .ladder-status { color: var(--success); }
 .switcher-tables { display: grid; gap: 4px; width: 100%; margin: 0; padding: 0; border: 0; }
 .switcher-tables .switcher-option { margin-top: 6px; }
 .switcher-compare { display: grid; gap: 6px; margin: 10px 0 0; padding: 0; list-style: none; font-size: var(--text-sm); }
@@ -56,12 +71,19 @@
 .ladder-hand { display: block; }
 .training-note .link-button { display: block; margin-top: 6px; padding: 4px 0; font-size: var(--text-sm); }
 .training-note .link-button:disabled { color: #6c654f; text-decoration: none; cursor: default; opacity: .7; }
+.ladder-links { display: flex; flex-wrap: wrap; gap: 0 18px; }
 .ladder-lesson { display: grid; justify-items: center; gap: 12px; scroll-margin-top: 160px; text-align: center; animation: fade-in var(--dur-base) ease both; }
 .ladder-lesson h2 { margin: 0; font-size: 20px; outline: none; }
 .ladder-lesson h2 span { display: block; margin-bottom: 3px; color: var(--felt-accent); font: 700 10px var(--font-ui); letter-spacing: .11em; text-transform: uppercase; }
 .lesson-rule, .lesson-when, .lesson-beats { max-width: 60ch; margin: 0; font-size: var(--text-md); line-height: 1.45; }
 .lesson-rule strong { font-size: 16px; line-height: 1.35; }
 .lesson-when { color: var(--felt-muted); }
+.lesson-worth { width: min(60ch, 100%); font-size: var(--text-md); line-height: 1.45; }
+.lesson-worth p { margin: 0; }
+.lesson-worth .disclosure { margin-top: 6px; padding-top: 0; border-top: 0; }
+.lesson-worth .disclosure > summary, .lesson-worth .ladder-value small, .lesson-worth .disclosure p { color: var(--felt-ink); }
+.lesson-worth .disclosure p { margin-top: 8px; font-size: var(--text-sm); }
+.lesson-worth ul { margin: 0; padding: 0; list-style: none; text-align: left; font-size: var(--text-sm); }
 .ladder-lesson .link-button { color: var(--felt-ink); font-size: var(--text-sm); }
 .lesson-cards { padding-top: 12px; }
 .lesson-cards .hand-card { max-width: 84px; animation: none; }
