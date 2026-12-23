@@ -3,6 +3,7 @@ import { liveQuery } from "dexie";
 import { trainingService } from "../services/training";
 import type { Card } from "./core";
 import type { TrainingTable } from "../services/training";
+import type { ChartLineExample } from "@perfect-draw/engine";
 import type { LadderChart, LadderTier } from "../worker/engine-api";
 import { errorMessage } from "../hooks/useActionRunner";
 
@@ -69,6 +70,21 @@ export function useLadderChart(paytableId: string | undefined, tier: LadderTier)
     return () => { cancelled = true; };
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps -- the key names both inputs
   return value?.key === key ? value : null;
+}
+
+/** What a chart line's lesson shows, from the engine: the chart and the line's example. `retry` asks again after an error. */
+export function useLessonContent(paytableId: string, tier: LadderTier, line: number) {
+  const [value, setValue] = useState<{ key: string; chart?: LadderChart; example?: ChartLineExample | null; error?: string } | null>(null);
+  const [tries, setTries] = useState(0);
+  const key = `${paytableId}:${tier}:${line}:${tries}`;
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([trainingService.ladderChart(paytableId, tier), trainingService.ladderExample(paytableId, tier, line)])
+      .then(([chart, example]) => { if (!cancelled) setValue({ key, chart, example }); },
+        reason => { if (!cancelled) setValue({ key, error: errorMessage(reason) }); });
+    return () => { cancelled = true; };
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps -- the key names every input
+  return { ...(value?.key === key ? value : null), retry: () => setTries(count => count + 1) };
 }
 
 /** Strategy Ladder progress on a chart, kept current as you play (undefined while loading, null before the first ladder). */

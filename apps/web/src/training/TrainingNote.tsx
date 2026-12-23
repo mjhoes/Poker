@@ -8,6 +8,7 @@ import { trainingService } from "../services/training";
 import { betForNextDeal } from "../services/bet";
 import { useFamily, useReview, useTrainingTable } from "./useTraining";
 import { fixedPairs, PAIR_FIXED_STREAK, TARGETS_REFRESH_HANDS } from "./core";
+import type { LessonControl } from "./LadderLesson";
 import { LadderNote, SwitcherNote } from "./RoundB";
 
 const number = (value: number) => value.toLocaleString(undefined, { maximumFractionDigits: 0 });
@@ -134,18 +135,20 @@ export function WeaknessStrip({ session, onClose }: { session: Session; onClose:
  * hands are done, it gets a summary with Another round here. A Weakness Trainer in play is in the top line too
  * (`WeaknessTag`, `WeaknessStrip`); its closed report lists its pairs with their runs, and the pairs fixed this session.
  */
-export function TrainingNote({ session, review, busy, run }: { session: Session; review: ReviewProgress | null; busy: boolean; run: Run }) {
+export function TrainingNote({ session, review, lesson, busy, run }: { session: Session; review: ReviewProgress | null; lesson?: LessonControl; busy: boolean; run: Run }) {
   const training = session.training;
   const familyId = useFamily(session.machineSnapshot.paytableId);
   if (!training) return null;
   // A review in progress lives in the table's top line; only its summary, once done, takes a box.
   if (training.kind === "review" && !review?.done) return null;
+  // A Strategy Ladder's lesson says where you are itself, and needs the room on a phone.
+  if (lesson?.open) return null;
   // So does a Weakness Trainer in play (its pairs behind the list button); its closed report keeps the full list.
   if (training.kind === "weakness" && session.status !== "closed") return null;
   const names = (pair: NamedPair) => { const { best, chosen } = pairNames(pair, familyId ?? ""); return <div><strong>{best}</strong><span>your hold: {chosen}</span></div>; };
   const fixed = fixedPairs(training);
   return <section className="focused-drill-note training-note" aria-label="Training plan">
-    {training.kind === "ladder" ? <LadderNote session={session} />
+    {training.kind === "ladder" ? <LadderNote session={session} lesson={session.status === "active" ? lesson : undefined} />
     : training.kind === "switcher" ? <SwitcherNote session={session} />
     : training.kind === "review" ? review?.done ? <>
       <p className="eyebrow">TODAY'S REVIEW</p>

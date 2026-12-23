@@ -40,6 +40,6 @@ export { pairHands } from "./pairs";
 export type { ConfusionPair, PairHands } from "./pairs";
 export { readChart } from "./chart-compare";
 export type { ChartPlace, ChartReading, ChartReason } from "./chart-compare";
-export { chartLineIndex } from "./ladder";
-export type { ChartLineIndex } from "./ladder";
+export { chartLineExample, chartLineIndex, ladderHand } from "./ladder";
+export type { ChartExampleHold, ChartLineExample, ChartLineIndex } from "./ladder";
 export type { DrillHand, DrillOptions } from "./drills";

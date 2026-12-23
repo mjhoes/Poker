@@ -13,16 +13,24 @@ export interface ChartPlace {
   readonly rank: number;
 }
 
-/** Where a chart prints a hold, or null where it doesn't. The one set of matching rules every use of a chart shares. */
-export function chartPlaces(list: Pick<StrategyList, "lines" | "refinement">): (pattern: HoldPattern) => ChartPlace | null {
+/**
+ * Where a chart prints a hold, by the hold's name at the chart's level of detail (`refinementKey`), or null where it
+ * doesn't. The one set of matching rules every use of a chart shares.
+ */
+export function chartNames(list: Pick<StrategyList, "lines" | "refinement">): (name: string) => ChartPlace | null {
   const flat = list.lines.flatMap((line: StrategyLine, index) => (line.alternatives ?? [line.label]).map(label => ({ label, line: index })));
   const priority = new Map(flat.map(({ label }, rank) => [label, rank]));
-  return pattern => {
-    if (!isChartLabel(pattern.base)) return null;
-    const specific = priority.get(refinementKey(pattern, list.refinement)), generic = list.refinement === 2 ? priority.get(pattern.base) : undefined;
+  return name => {
+    // On a penalty chart a hold can match its own line and the one without the penalties: the higher of the two counts.
+    const specific = priority.get(name), generic = list.refinement === 2 ? priority.get(name.split("|")[0]) : undefined;
     const rank = specific === undefined ? generic : generic === undefined ? specific : Math.min(specific, generic);
     return rank === undefined ? null : { ...flat[rank], rank };
   };
+}
+/** `chartNames` for a hold of a hand. */
+export function chartPlaces(list: Pick<StrategyList, "lines" | "refinement">): (pattern: HoldPattern) => ChartPlace | null {
+  const placeOf = chartNames(list);
+  return pattern => isChartLabel(pattern.base) ? placeOf(refinementKey(pattern, list.refinement)) : null;
 }
 
 /** Why a chart picks its own hold over another one:

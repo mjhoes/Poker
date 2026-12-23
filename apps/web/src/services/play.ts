@@ -71,7 +71,7 @@ export function createPlayService(getEngine: () => PlayEngine = engineClient, pl
         const now = Date.now();
         // The ladder remembers which chart line this hand practices; the Switcher moves its round along.
         let training = session.training;
-        if (training?.ladder && target?.ladder) training = { ...training, ladder: { ...training.ladder, pending: target.ladder.line } };
+        if (training?.ladder && target?.ladder) training = { ...training, ladder: { ...training.ladder, pending: target.ladder.line, answered: null } };
         if (training?.switcher && target) training = { ...training, switcher: switcherDealt(training.switcher, analysis.hand, !!target.hand) };
         // A review remembers why this hand was dealt; the Weakness Trainer, which target it practices (and new targets).
         if (training?.kind === "review" && planned?.review) training = { ...training, review: reviewDealt(training.review ?? planned.review.state, planned.review.pick) };

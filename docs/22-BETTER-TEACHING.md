@@ -10,7 +10,7 @@ and fills in its section here.
 4. **Chart terms:** "type 1", "straight penalty" and the like, explained in the app and on the printed
    strategy. **Built:** `packages/engine/src/chart-terms.ts`; see docs/18 and replit.md "Adaptive training, round B".
 5. **Teach, then test:** the Strategy Ladder teaches a line before testing it, and doesn't say which line a hand uses
-   until it's answered.
+   until it's answered. **Built:** `training/LadderLesson.tsx`; see docs/16, "Strategy Ladder", and replit.md "Adaptive training, round B".
 6. **Header:** its color reaches the screen edges beside an iPhone's notch. **Built** (`styles/layout.css`).
 
 ## 1. Units: a percentage of the bet

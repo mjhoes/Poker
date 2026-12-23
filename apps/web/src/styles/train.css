@@ -52,3 +52,22 @@
 .train-which { margin-bottom: 16px; }
 .train-which ul { display: grid; gap: 6px; margin: 8px 0 0; padding-left: 18px; font-size: var(--text-sm); line-height: 1.5; }
 .train-counts { font-size: var(--text-xs); }
+/* The Strategy Ladder's note between hands, and its lesson on the felt before a new line's first hand. */
+.ladder-hand { display: block; }
+.training-note .link-button { display: block; margin-top: 6px; padding: 4px 0; font-size: var(--text-sm); }
+.training-note .link-button:disabled { color: #6c654f; text-decoration: none; cursor: default; opacity: .7; }
+.ladder-lesson { display: grid; justify-items: center; gap: 12px; scroll-margin-top: 160px; text-align: center; animation: fade-in var(--dur-base) ease both; }
+.ladder-lesson h2 { margin: 0; font-size: 20px; outline: none; }
+.ladder-lesson h2 span { display: block; margin-bottom: 3px; color: var(--felt-accent); font: 700 10px var(--font-ui); letter-spacing: .11em; text-transform: uppercase; }
+.lesson-rule, .lesson-when, .lesson-beats { max-width: 60ch; margin: 0; font-size: var(--text-md); line-height: 1.45; }
+.lesson-rule strong { font-size: 16px; line-height: 1.35; }
+.lesson-when { color: var(--felt-muted); }
+.ladder-lesson .link-button { color: var(--felt-ink); font-size: var(--text-sm); }
+.lesson-cards { padding-top: 12px; }
+.lesson-cards .hand-card { max-width: 84px; animation: none; }
+.ladder-lesson .chart-terms { padding-top: 0; border-top: 0; text-align: center; }
+.ladder-lesson .chart-terms > summary, .ladder-lesson .chart-terms dt { color: var(--felt-ink); }
+.ladder-lesson .chart-terms dl { max-width: 60ch; margin-inline: auto; text-align: left; }
+.ladder-lesson .chart-terms dd { color: inherit; }
+.ladder-lesson .btn { min-width: 170px; min-height: 46px; font-size: 14px; }
+@media (max-width: 680px) { .ladder-lesson .btn { width: 100%; } }

@@ -24,6 +24,18 @@ Learn a strategy chart top-down, one line at a time, then mixed review.
   hands are the newest line and 40% review an earlier line (each equally often, so rare lines get practice). Four
   right in a row on the newest line climbs a step; a mistake there resets the run. Past the last line the ladder is
   mixed review of every line.
+- **Lessons.** Each new line is taught before its first hand, on the table: the line in the chart's words, when to play it,
+  one example hand with the chart's hold marked, and what it beats ("Line 5, 4 to a Flush, comes before line 6, Low
+  pair"). It shows at the start of a ladder and each time a line is unlocked (after that hand's result: "Learn line 2"),
+  once; "Show the lesson again" brings it back between hands, and starting over teaches from line 1. A line already in
+  progress needs none, and mixed review has none. A lesson isn't a hand: it records no decision and changes no progress.
+  A long line opens cut short, always with the example's hold in it; "Show all 6 holds" gives the rest, and "What the
+  terms mean" is under the button. A lesson that can't be loaded can be passed over, and isn't counted as read.
+- **The example** comes from the engine, never from AI: a deal the ladder can deal for the line, with the closest lower
+  line any of its deals has, then the most common such pair of holds. The ladder never deals the example itself.
+- **The hand's line stays hidden** until its first answer ("This hand: line 3 (review)"). The newest line is also only
+  numbered, not named, while there's a hand on the table: 60% of hands are that line, so its name would answer most of
+  them. The number stays, since it's only your place on the chart.
 - **Progress** is kept per pay table and chart, in the ladder sessions themselves: a new ladder session continues
   from the one with the newest progress (its own timestamp, not the session's), or starts over when asked.
 - **Changing chart** never moves or merges progress. The Train page names any progress on your other charts ("You also
@@ -50,9 +62,12 @@ The same hand on two or three pay tables of the same game, one after another: le
 - Engine: `chartLineIndex(list)` (`packages/engine/src/ladder.ts`) maps every deal to the chart line that picks its hold,
   mirroring the chart scorer, and lists each line's deals where that hold is a best play. `generateHand({ onlyIds })`
   deals from such a list.
-- Worker: `ladderChart(paytableId, tier)`; `switcherDiffer(paytableId, others, coins)`; `prepareRound` targets
+  `chartLineExample(list, index, line)` picks a lesson's example with the same pick, and `ladderHand` deals a line's
+  hand, leaving that example out.
+- Worker: `ladderChart(paytableId, tier)`; `ladderExample(paytableId, tier, line)`; `switcherDiffer(paytableId, others, coins)`; `prepareRound` targets
   `ladder: { tier, line }`, `switcher: { others, differ }` and `hand` (the same cards on another table, `paytableId`).
-- Sessions: `training.ladder = { tier, lines, step, streak, pending }` and `training.switcher = { tables, round }`;
+- Sessions: `training.ladder = { tier, lines, step, streak, pending, answered, taught }` (`answered`: the last answered
+  hand's line, and whether it was new; `taught`: the highest step whose lesson was read) and `training.switcher = { tables, round }`;
   `state.handPaytableId` is the table of a Switcher round's later hands (decisions record it). The ladder's bet is
   fixed at 5 coins (`fixedBet`). Pure rules in `apps/web/src/training/plans.ts`.
 

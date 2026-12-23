@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { chooseMask, createPlayTable, readPlayState } from "./play-helpers";
 
 /** Deal a Rapid Drill hand and answer it: with the best hold, or by drawing five (often a mistake). */
-async function drillHand(page: Page, best: boolean) {
+async function drillHand(page: Page, best: boolean, next: string | RegExp = "Deal hand") {
   await page.getByRole("button", { name: "Deal hand", exact: true }).click();
   const check = page.getByRole("button", { name: "Check answer", exact: true });
   await expect(check).toBeEnabled();
@@ -14,6 +14,21 @@ async function drillHand(page: Page, best: boolean) {
     await chooseMask(page, session.state.analysis!.best.mask);
   }
   await check.click();
+  await expect(page.getByRole("button", { name: next, exact: true })).toBeEnabled();
+}
+/** The Strategy Ladder's lesson for a line, and reading it. */
+const lessonFor = (page: Page, line: number) => page.getByRole("region", { name: new RegExp(`Learn this line.* Line ${line}\\b`) });
+/** Holds a key down, repeating as a keyboard does, until `done` and for another half a second. */
+async function holdKey(page: Page, key: string, done: () => Promise<void>) {
+  let held = true;
+  await page.keyboard.down(key);
+  const repeating = (async () => { while (held) { await page.waitForTimeout(30); await page.keyboard.down(key); } })();
+  try { await done(); await page.waitForTimeout(500); }
+  finally { held = false; await repeating; await page.keyboard.up(key); }
+}
+async function readLesson(page: Page, line: number) {
+  await expect(lessonFor(page, line).getByRole("img", { name: /^Example hand: / })).toBeVisible({ timeout: 60_000 });
+  await lessonFor(page, line).getByRole("button", { name: "Got it" }).click();
   await expect(page.getByRole("button", { name: "Deal hand", exact: true })).toBeEnabled();
 }
 const openSession = async (page: Page) => (await readPlayState(page)).sessions.filter(row => row.status !== "closed").sort((a, b) => b.startedAt - a.startedAt)[0];
@@ -332,12 +347,13 @@ test("Strategy Ladder: choose a chart, climb its first line at max bet, and carr
 
   await expect(page.locator(".session-eyebrow")).toContainText("Strategy Ladder");
   const note = page.getByRole("region", { name: "Training plan" });
+  await readLesson(page, 1);
   await expect(note).toContainText("STRATEGY LADDER · BEGINNER CHART");
-  await expect(note).toContainText(/Line 1 of \d+: /);
+  await expect(note).toContainText(/Line 1 of 15: Royal Flush/);
   await expect(page.locator(".bet-controls")).toContainText("Strategy charts are for max bet");
   // Four right in a row on line 1 climbs to the next line.
   for (let hand = 0; hand < 4; hand++) {
-    await drillHand(page, true);
+    await drillHand(page, true, hand < 3 ? "Deal hand" : "Learn line 2");
     expect((await openSession(page)).state.handCoins).toBe(5);
   }
   await expect(note).toContainText(/1 of \d+ learned/);
@@ -357,6 +373,8 @@ test("Strategy Ladder: choose a chart, climb its first line at max bet, and carr
   // The open ladder keeps the chart it was started with, whatever is chosen now.
   await page.goto("/#/session");
   await expect(note).toContainText("STRATEGY LADDER · BEGINNER CHART");
+  await page.getByRole("button", { name: "Learn line 2" }).click();
+  await readLesson(page, 2);
   await drillHand(page, true);
   expect((await openSession(page)).training?.ladder).toMatchObject({ tier: "Beginner", step: 2 });
 
@@ -379,6 +397,194 @@ test("Strategy Ladder: choose a chart, climb its first line at max bet, and carr
   await expect(progress).toContainText("1 of 15 learned");
   await expect(panel).not.toContainText("You also have progress");
   expect(errors).toEqual([]);
+});
+
+test("Strategy Ladder: a lesson before each new line, read once, and a hand's line only after its answer", async ({ page }) => {
+  const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
+  await createPlayTable(page);
+  await page.getByRole("link", { name: "Train", exact: true }).click();
+  const panel = page.getByRole("region", { name: "Climb a strategy chart" });
+  await panel.getByRole("button", { name: "Start ladder" }).click({ timeout: 60_000 }); // the first visit builds the table's training data in the engine
+  const note = page.getByRole("region", { name: "Training plan" }), one = lessonFor(page, 1), two = lessonFor(page, 2);
+  const deal = page.getByRole("button", { name: "Deal hand", exact: true }), check = page.getByRole("button", { name: "Check answer", exact: true });
+  const again = note.getByRole("button", { name: "Show the lesson again" }), learn = page.getByRole("button", { name: "Learn line 2" });
+  const ladder = async () => (await openSession(page)).training!.ladder!;
+
+  // The lesson comes first, in the chart's words, with an example and what it beats. There's nothing to deal or hold.
+  await expect(one).toContainText("Royal Flush, else Straight Flush, else 4 to a Royal Flush", { timeout: 60_000 });
+  await expect(one).toContainText("Line 1, 4 to a Royal Flush, comes before line 2, Flush (5♣ J♣ Q♣ K♣ A♣). This hand has both.");
+  await expect(one.getByRole("img", { name: "Example hand: 5 of clubs, J of clubs, Q of clubs, K of clubs, A of clubs. The chart holds J of clubs, Q of clubs, K of clubs, A of clubs." })).toBeVisible();
+  await expect(deal).toHaveCount(0);
+  // The keyboard can't deal through it, and it's still there after a pause and a reload.
+  await expect(one.getByRole("button", { name: "Got it" })).toBeEnabled();
+  for (const key of ["Enter", "Space", "1"]) await page.keyboard.press(key);
+  await expect(one).toBeVisible();
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await expect(page.getByText("Session paused.")).toBeVisible();
+  await expect(one).toHaveCount(0);
+  await page.getByRole("button", { name: "Resume", exact: true }).click();
+  await expect(one).toBeVisible();
+  await page.reload();
+  await expect(one.getByRole("img")).toBeVisible({ timeout: 60_000 });
+  const before = await openSession(page);
+  expect(before.state.handId).toBeNull();
+  expect(before.training!.ladder).toMatchObject({ step: 1, streak: 0, taught: 0 });
+  // A double tap on its button doesn't deal as well, even with Deal hand under the finger the moment it appears; then the
+  // keyboard is on Deal hand.
+  await page.evaluate(() => new MutationObserver((_, observer) => {
+    const deal = document.querySelector<HTMLElement>("[data-play-action='deal']");
+    if (deal) { observer.disconnect(); deal.click(); document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); }
+  }).observe(document.body, { childList: true, subtree: true }));
+  await one.getByRole("button", { name: "Got it" }).dblclick();
+  await expect(deal).toBeFocused();
+  const read = await openSession(page), state = await readPlayState(page);
+  expect({ ...read, updatedAt: 0, training: null }).toEqual({ ...before, updatedAt: 0, training: null });
+  expect(read.training!.ladder).toEqual({ ...before.training!.ladder, taught: 1 });
+  expect(state.decisions.filter(row => row.sessionId === read.id)).toEqual([]);
+  await expect(note).toContainText("Line 1 of 15: Royal Flush");
+
+  // A hand in play says nothing about its line, also after a reload; once answered it does.
+  await page.keyboard.press("Enter");
+  await expect(check).toBeEnabled();
+  const hidden = async () => {
+    await expect(note).toContainText("This hand's line shows after your answer.");
+    await expect(note).not.toContainText(/This hand: |Royal|\(new\)|\(review\)/);
+    await expect(again).toBeDisabled();
+  };
+  await hidden();
+  await page.reload();
+  await expect(check).toBeEnabled();
+  await hidden();
+  await page.keyboard.press("Enter"); // holding nothing: a miss
+  await expect(note).toContainText("This hand: line 1 (new).");
+  await expect(page.getByRole("heading", { name: "A different hold was stronger" })).toBeVisible();
+  await page.reload();
+  await expect(note).toContainText("This hand: line 1 (new).");
+  await expect(note).not.toContainText("Royal");
+
+  // The lesson again, on request: it changes nothing and leads back to the same hand.
+  const answered = await openSession(page);
+  await again.click();
+  await expect(one.getByRole("img")).toBeVisible();
+  await expect(deal).toHaveCount(0);
+  await one.getByRole("button", { name: "Got it" }).click();
+  await expect(page.getByRole("heading", { name: "A different hold was stronger" })).toBeVisible();
+  await expect(deal).toBeEnabled();
+  expect(await openSession(page)).toEqual(answered);
+
+  // Four right in a row unlock line 2: the last hand's result stays, then its lesson, by keyboard too.
+  for (let hand = 0; hand < 4; hand++) await drillHand(page, true, hand < 3 ? "Deal hand" : "Learn line 2");
+  await expect(note).toContainText("This hand: line 1 (new).");
+  await expect(note).toContainText("Line 2 of 15");
+  await expect(page.getByRole("heading", { name: "Optimal hold" })).toBeVisible();
+  const unlocked = await openSession(page);
+  await page.reload();
+  await expect(learn).toBeEnabled();
+  await learn.focus();
+  await holdKey(page, "Enter", () => expect(two.getByRole("img")).toBeVisible({ timeout: 60_000 }));
+  await expect(two.getByRole("heading")).toBeFocused();
+  await expect(two.getByRole("button", { name: "Got it" })).toBeEnabled();
+  await page.keyboard.press("Enter"); // a second press doesn't skip a lesson not seen yet
+  await expect(two).toBeVisible();
+  await expect(two).toContainText(/Four of a kind, else Full House, .*, else 4 to an Inside Straight Flush/);
+  expect((await openSession(page)).state).toEqual(unlocked.state);
+  // Held down, Enter still only closes the lesson: the key repeats on Deal hand, which has the focus by then.
+  await two.getByRole("button", { name: "Got it" }).focus();
+  await holdKey(page, "Enter", () => expect(deal).toBeFocused());
+  await expect(deal).toBeEnabled();
+  expect((await openSession(page)).state).toEqual(unlocked.state);
+  expect(await ladder()).toMatchObject({ step: 2, taught: 2, streak: 0 });
+
+  // Read is read: a new session on the same ladder goes straight to the hands. Starting over teaches line 1 again.
+  await page.getByRole("button", { name: "Close session" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Close session" }).click();
+  await expect(page.locator(".session-report")).toBeVisible();
+  await page.getByRole("link", { name: "Train", exact: true }).click();
+  await panel.getByRole("button", { name: "Continue ladder" }).click({ timeout: 60_000 });
+  await expect(note).toContainText("Line 2 of 15: Four of a kind", { timeout: 60_000 });
+  await expect(deal).toBeEnabled();
+  await expect(two).toHaveCount(0);
+  await page.getByRole("link", { name: "Train", exact: true }).click();
+  await panel.getByRole("button", { name: "Start over" }).click();
+  await expect(one).toBeVisible();
+  // It never keeps anyone in: the session closes from it.
+  await page.getByRole("button", { name: "Close session" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Close session" }).click();
+  await expect(page.locator(".session-report")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("Strategy Ladder: one saved before lessons, in the middle of a line, goes on without one", async ({ page }) => {
+  await createPlayTable(page);
+  await page.getByRole("link", { name: "Train", exact: true }).click();
+  await page.getByRole("region", { name: "Climb a strategy chart" }).getByRole("button", { name: "Start ladder" }).click({ timeout: 60_000 });
+  await expect(lessonFor(page, 1).getByRole("img")).toBeVisible({ timeout: 60_000 });
+  const { id } = await openSession(page);
+  // The record as the app saved it before: line 9 with two right in a row, and nothing about lessons.
+  await page.evaluate(async id => {
+    const request = indexedDB.open("perfect-draw");
+    const database = await new Promise<IDBDatabase>((resolve, reject) => { request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
+    const store = database.transaction("sessions", "readwrite").objectStore("sessions"), get = store.get(id);
+    await new Promise<void>((resolve, reject) => {
+      get.onsuccess = () => {
+        const session = get.result; const { taught: _taught, answered: _answered, ...old } = session.training.ladder;
+        session.training.ladder = { ...old, step: 9, streak: 2 };
+        store.put(session).onsuccess = () => resolve();
+      };
+      get.onerror = () => reject(get.error);
+    });
+    database.close();
+  }, id);
+  await page.reload();
+  const note = page.getByRole("region", { name: "Training plan" }), nine = lessonFor(page, 9);
+  await expect(note).toContainText("2 of 4 right in a row on this line · 8 of 15 learned.", { timeout: 60_000 });
+  await expect(page.getByRole("button", { name: "Deal hand", exact: true })).toBeEnabled();
+  await expect(nine).toHaveCount(0);
+  // It can still be opened. A long line shows its first holds; the rest are a tap away. It fits the narrowest phone.
+  await page.setViewportSize({ width: 320, height: 568 });
+  await note.getByRole("button", { name: "Show the lesson again" }).click();
+  await expect(nine).toContainText("2 to a Royal Flush (Queen–Jack), else ", { timeout: 60_000 });
+  await expect(nine).not.toContainText("Ace–Queen");
+  await nine.getByRole("button", { name: "Show all 6 holds" }).click();
+  await expect(nine).toContainText("Ace–Queen");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await nine.getByRole("button", { name: "Got it" }).click();
+  await drillHand(page, true);
+  await expect(note).toContainText(/This hand: line \d \((new|review)\)\./);
+  expect((await openSession(page)).training!.ladder).toMatchObject({ step: 9, pending: null });
+});
+
+test("Strategy Ladder: a lesson that can't load isn't counted as read, and one open in another tab makes way for a hand", async ({ page }) => {
+  await createPlayTable(page);
+  await page.getByRole("link", { name: "Train", exact: true }).click();
+  // The engine stops while it's asked for the lesson, until the page is loaded again.
+  await page.evaluate(async () => {
+    const load = <T>(path: string) => import(path) as Promise<T>;
+    const { trainingService } = await load<typeof import("../src/services/training")>("/src/services/training.ts");
+    trainingService.ladderExample = () => Promise.reject(new Error("The local engine stopped."));
+  });
+  await page.getByRole("region", { name: "Climb a strategy chart" }).getByRole("button", { name: "Start ladder" }).click({ timeout: 60_000 });
+  const one = lessonFor(page, 1), deal = page.getByRole("button", { name: "Deal hand", exact: true });
+  await expect(one.getByRole("alert")).toContainText("Couldn't load this lesson", { timeout: 60_000 });
+  await expect(one.getByRole("button", { name: "Got it" })).toHaveCount(0);
+  await one.getByRole("button", { name: "Go on without it" }).click();
+  await expect(deal).toBeEnabled();
+  expect((await openSession(page)).training!.ladder).toMatchObject({ step: 1, taught: 0 });
+  await page.getByRole("region", { name: "Training plan" }).getByRole("button", { name: "Show the lesson", exact: true }).click();
+  await expect(one).toBeVisible();
+  await page.reload();
+  await readLesson(page, 1);
+  await drillHand(page, true);
+
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  await other.getByRole("button", { name: "Show the lesson again" }).click({ timeout: 60_000 });
+  await expect(lessonFor(other, 1).getByRole("img")).toBeVisible({ timeout: 60_000 });
+  await drillHand(page, true);
+  await expect(other.getByRole("heading", { name: "Optimal hold" })).toBeVisible();
+  await expect(other.getByRole("button", { name: "Deal hand", exact: true })).toBeEnabled();
+  await expect(lessonFor(other, 1)).toHaveCount(0);
+  await other.close();
 });
 
 test("Strategy Ladder: what the chart's terms mean, closed until asked for, on every phone width", async ({ page }) => {

@@ -21,6 +21,10 @@ test("whole credits retain cents, wallets use names and warning keyboards requir
   await page.getByRole("button", { name: "Draw anyway", exact: true }).focus();
   await page.keyboard.press("Enter");
   await page.keyboard.press("Space");
+  for (const key of ["Enter", "Space"]) { // held down: the presses that repeat don't count either
+    for (let repeat = 0; repeat < 4; repeat++) await page.keyboard.down(key);
+    await page.keyboard.up(key);
+  }
   const warned = await readPlayState(page);
   expect(warned.sessions[0].state.phase).toBe("holding");
   expect(warned.decisions).toHaveLength(1);

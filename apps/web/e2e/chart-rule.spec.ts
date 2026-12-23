@@ -38,6 +38,8 @@ async function open(page: Page, { slug = "jacks-or-better-8-5" as string | null,
     else await sessionService.start({ machineId: machine.id, mode, feedbackMode: feedback });
   }, { ...PACKAGES, slug, mode, feedback, ladder });
   await expect(page.getByRole("heading", { name: "Rule table" })).toBeVisible({ timeout: 60_000 });
+  // A ladder teaches its first line before the first hand.
+  if (ladder) await page.getByRole("button", { name: "Got it" }).click({ timeout: 60_000 });
 }
 /** Deals, then puts these cards in the saved hand (a real deal is random), on `table` when it isn't the machine's. */
 async function dealHand(page: Page, cards: string, { coins = 5, table = null as string | null } = {}) {
@@ -322,4 +324,36 @@ test("a Strategy Ladder cites its own chart, by name when it isn't the player's"
   await expect(rule(page)).toHaveText("The ladder's Expert chart: line 15, 4 to a Flush, comes before line 17, Low pair.");
   await chooseChart(page, "Expert");
   await expect(rule(page)).toHaveText("Your chart: line 15, 4 to a Flush, comes before line 17, Low pair.");
+});
+
+test("in a Strategy Ladder the lesson, the note and the rule name the same line, and none of them before the answer", async ({ page }) => {
+  test.setTimeout(120_000);
+  await open(page, { ladder: "Expert" });
+  // Well up the chart, so the hands practice many lines: the newest one and those before it.
+  const { newest } = await page.evaluate(async () => {
+    const { db } = await import("/src/data/db.ts" as string) as typeof import("../src/data/db");
+    const session = (await db.records("sessions").toArray()).find(row => row.status !== "closed")!, ladder = session.training!.ladder!, step = 25;
+    await db.records("sessions").put({ ...session, training: { ...session.training!, ladder: { ...ladder, step, taught: step } } });
+    return { newest: ladder.lines[step - 1] + 1 };
+  });
+  const note = page.getByRole("region", { name: "Training plan" }), lines = new Set<number>();
+  await expect(note).toContainText(`Line ${newest} of `);
+  for (let hand = 0; hand < 12; hand++) {
+    await deal(page).click();
+    await expect(draw(page)).toBeEnabled({ timeout: 60_000 });
+    // Not on the table, not in the note, not to a screen reader. The note's heading is only the place on the chart.
+    await expect(rule(page)).toHaveCount(0);
+    await expect(note).toContainText("This hand's line shows after your answer.");
+    expect(await page.locator(".session-workspace").evaluate(node => [node.textContent!, ...[...node.querySelectorAll("[aria-label]")].map(item => item.getAttribute("aria-label")!)].join("\n").replace(/Line \d+ of \d+/, "")))
+      .not.toMatch(/\bline \d/i);
+    await draw(page).click(); // holding nothing: a miss
+    await expect(rule(page)).toHaveText(/^The ladder's Expert chart: line \d+/);
+    const line = Number((await rule(page).textContent())!.match(/line (\d+)/)![1]);
+    await expect(note).toContainText(`This hand: line ${line} (${line === newest ? "new" : "review"}).`);
+    lines.add(line);
+  }
+  expect(lines.size).toBeGreaterThan(1);
+  // The newest line's lesson gives that number too, and its example's hold comes before a lower line.
+  await note.getByRole("button", { name: "Show the lesson again" }).click();
+  await expect(page.getByRole("region", { name: /Learn this line/ })).toContainText(`Line ${newest}, `, { timeout: 60_000 });
 });
