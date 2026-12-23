@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import type { ChartLineExample } from "@perfect-draw/engine";
 import type { Session } from "@perfect-draw/shared";
@@ -22,6 +22,21 @@ import { useLessonContent } from "./useTraining";
 /** How long a button that just took another's place waits: a double tap was meant for the one before. */
 const SETTLE_MS = 400;
 
+/** How much lower "Check answer" is than "Deal hand": what to do with the hand is said above it. */
+const CHECK_BELOW_DEAL = 80;
+/**
+ * Scrolls only as far as it takes to have the cards, and with room the button under them, between the header and the screen's
+ * bottom. The lesson is longer than the table, so where its button was can be past the cards, above all on a phone held sideways.
+ */
+function showTable() {
+  const box = (selector: string) => document.querySelector(selector)?.getBoundingClientRect();
+  const cards = box(".hand-zone .hand-cards"), deal = box("[data-play-action='deal']");
+  if (!cards) return;
+  const above = cards.top - (box(".app-header")?.bottom ?? 0) - 12, below = Math.max(cards.bottom, deal ? deal.bottom + CHECK_BELOW_DEAL : 0) + 12 - window.innerHeight;
+  const by = above < 0 ? above : Math.min(above, Math.max(0, below));
+  if (by) window.scrollBy({ top: by, behavior: "instant" });
+}
+
 /**
  * The lesson on the table: whether it shows, and what opens and closes it. It opens by itself while there's no hand on the
  * table; after the hand that unlocked a line, that hand's result stays until the player goes on (`next`).
@@ -44,13 +59,15 @@ export function useLadderLesson(session: Session | undefined, run: Run, busy: bo
     const timer = window.setTimeout(() => setSettledView(view), SETTLE_MS);
     return () => window.clearTimeout(timer);
   }, [view, settling]);
+  const read = useRef(false);
+  useLayoutEffect(() => { if (!open && read.current) { read.current = false; showTable(); } }, [open]);
   // The lesson's button goes away with it, so the keyboard moves on to Deal hand, once that can be pressed.
   const wasOpen = useRef(false);
   useEffect(() => {
     if (open) wasOpen.current = true;
     else if (wasOpen.current && !settling && !busy) {
       wasOpen.current = false;
-      if (document.activeElement === document.body) document.querySelector<HTMLElement>("[data-play-action='deal']")?.focus();
+      if (document.activeElement === document.body) document.querySelector<HTMLElement>("[data-play-action='deal']")?.focus({ preventScroll: true });
     }
   }, [open, settling, busy]);
   return {
@@ -62,9 +79,10 @@ export function useLadderLesson(session: Session | undefined, run: Run, busy: bo
     /** Closes the lesson, as read; `seen` false (it couldn't be loaded) goes on to the hands without saving that. */
     done: (seen: boolean) => {
       if (settling) return;
+      read.current = true;
       if (!due) setChoice(null);
-      else if (seen) void run(() => trainingService.lessonRead(session!.id, ladder!.step));
-      else setChoice({ key, to: "skip" });
+      else if (!seen) setChoice({ key, to: "skip" });
+      if (seen) void run(() => trainingService.lessonRead(session!.id, ladder!.step));
     },
   };
 }

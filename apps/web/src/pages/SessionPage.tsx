@@ -3,6 +3,7 @@ import { evaluateHand } from "@perfect-draw/engine";
 import { PaceChip, PaceMeter } from "../cruise/PaceMeter";
 import { ReviewTag, TrainingNote, WeaknessButton, WeaknessStrip, WeaknessTag, WhyButton, WhyThisHand, useReviewProgress } from "../training/TrainingNote";
 import { LadderLesson, useLadderLesson } from "../training/LadderLesson";
+import { ladderHandText } from "../training/RoundB";
 import type { Run } from "../hooks/useActionRunner";
 import { findPaytable } from "../paytables/catalog";
 import type { FeedbackMode, Session } from "@perfect-draw/shared";
@@ -246,7 +247,7 @@ export function SessionPage({ session, felt, sessions, analysis, analysisError, 
             </>}
           </div>
 
-          {state?.phase === "holding" && cardSet.length === 5 && !reviewing && <p className="play-instruction">{session.status !== "active" ? "Resume the session to continue this hand." : freePlay ? "Tap the cards to keep, then draw." : "Tap the cards you'd keep, then check your answer."}</p>}
+          {state?.phase === "holding" && cardSet.length === 5 && !reviewing && <p className="play-instruction">{session.status !== "active" ? "Resume the session to continue this hand." : freePlay ? "Tap the cards to keep, then draw." : <>{session.training?.ladder && <><strong>{ladderHandText(session.training.ladder)}</strong><br /></>}Tap the cards you'd keep, then check your answer.</>}</p>}
 
           {reviewing && warning ? <HoldReview grade={warning} session={session} busy={busy} open={detailsOpen} onToggle={toggleDetails}
             onUseBest={() => onSetMask(session, warning.bestMask)} onDrawAnyway={() => onSubmit(session, true)} /> : <div className="play-action-row">
