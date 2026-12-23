@@ -12,7 +12,7 @@ import type { HandReply } from "../photo/hand-photo";
 import type { PreparedImage } from "../photo/image";
 import { announceSave } from "../dialogs/PayTableDialogs";
 import { signal } from "../diagnostics";
-import { dollarsFor } from "../components/ui";
+import { betShare, dollarsFor, rankedShares } from "../components/ui";
 import { errorMessage } from "../hooks/useActionRunner";
 import { useAllPaytables } from "../paytables/catalog";
 import { preferencesService } from "../services/preferences";
@@ -156,7 +156,9 @@ export function AnalyzePage({ search, replaceSearch, machines, sessions, activeS
   const mine = held === null || !ranked ? null : ranked.rows.find(row => row.mask === held) ?? null;
   const visible = ranked ? (showAll ? ranked.rows : ranked.rows.slice(0, SHOWN_HOLDS)) : [];
   const heldText = (mask: number) => maskIndexes(mask).map(index => shortCard(cards[index])).join(" ") || "Draw five";
-  const value = (amount: number) => <>{amount.toFixed(3)}{denomination !== null && <span className="analyzer-dollars"> {dollarsFor(amount, denomination)}</span>}</>;
+  const value = (amount: number) => <>{betShare(amount, coins, { long: true })}{denomination !== null && <span className="analyzer-dollars"> ({dollarsFor(amount, denomination)})</span>}</>;
+  // From every hold, so "Show all" doesn't change the rows already shown.
+  const format = rankedShares(ranked?.rows.map(row => row.ev) ?? [], coins);
   const groups = useMemo(() => {
     const byFamily = new Map<string, typeof targets>();
     for (const item of targets.filter(item => item.kind === "table")) byFamily.set(item.familyId, [...(byFamily.get(item.familyId) ?? []), item]);
@@ -245,18 +247,18 @@ export function AnalyzePage({ search, replaceSearch, machines, sessions, activeS
             <div>
               <p className="eyebrow">BEST HOLD{ranked.bestCount > 1 ? `S · ${ranked.bestCount} EQUAL` : ""}</p>
               <h2>{heldText(best.mask)} <span className="analyzer-best-label">· {heldName(best.label, best.mask, analysis.familyId)}</span></h2>
-              <p className="analyzer-best-value">{value(best.ev)} credits per line</p>
+              <p className="analyzer-best-value">Worth {value(best.ev)}</p>
             </div>
             <div className="analyzer-mine">
               {marking ? <><p>Tap the cards you kept, then press Done.</p><div className="analyzer-buttons">
                 <Button variant="secondary" size="sm" onClick={() => setMarking(false)}>Done</Button>
                 <Button variant="secondary" size="sm" onClick={() => { changeHeld(null); setMarking(false); }}>Remove</Button></div></>
-                : mine ? <><p>{mine.best ? <>What you held <strong>is a best hold</strong>.</> : <>What you held costs <strong>{value(mine.behind)}</strong> credits per line.</>}</p>
+                : mine ? <><p>{mine.best ? <>What you held <strong>is a best hold</strong>.</> : <>What you held costs <strong>{value(mine.behind)}</strong>.</>}</p>
                   <button type="button" className="link-button" onClick={() => { setMarking(true); setSelected(null); }}>Change what I held</button></>
                 : <Button variant="secondary" size="sm" onClick={() => { setHeld(held ?? 0); setMarking(true); setSelected(null); }}>What I held…</Button>}
             </div>
           </div>
-          {ranked.closeCall && <p className="analyzer-close-call" role="note">Close call: the next hold ({heldText(ranked.closeCall.mask)}) is only {ranked.closeCall.gap.toFixed(3)} credits behind.</p>}
+          {ranked.closeCall && <p className="analyzer-close-call" role="note">Close call: the next hold ({heldText(ranked.closeCall.mask)}) is only {betShare(ranked.closeCall.gap, coins, { long: true })} behind.</p>}
 
           <ol className="hold-list" aria-label="All holds, best first">
             {visible.map(row => <li key={row.mask}>
@@ -268,25 +270,25 @@ export function AnalyzePage({ search, replaceSearch, machines, sessions, activeS
                 </span>
                 <span className="hold-name">{heldName(row.label, row.mask, analysis.familyId)}
                   {row.best && <span className="hold-badge">Best</span>}{held === row.mask && <span className="hold-badge is-mine">Yours</span>}</span>
-                <span className="hold-ev">{row.ev.toFixed(3)}</span>
-                <span className="hold-behind">{row.best ? "—" : `−${row.behind.toFixed(3)}`}</span>
+                <span className="hold-ev">{betShare(row.ev, coins, format)}</span>
+                <span className="hold-behind">{row.best ? "—" : betShare(-row.behind, coins)}</span>
               </button>
             </li>)}
           </ol>
           {ranked.rows.length > SHOWN_HOLDS && <button type="button" className="link-button analyzer-show-all" onClick={() => setShowAll(!showAll)}>
             {showAll ? `Show the top ${SHOWN_HOLDS}` : `Show all ${ranked.rows.length} holds`}</button>}
-          <p className="analyzer-note">Expected value in credits per line at {coins} coin{coins === 1 ? "" : "s"}{denomination !== null ? `, with dollars at ${target?.name}'s denomination` : ""}. Select a hold to see why the best hold beats it.</p>
+          <p className="analyzer-note">What each hold is worth, as a share of your bet of {coins} coin{coins === 1 ? "" : "s"}{denomination !== null ? `, with dollars at ${target?.name}'s denomination` : ""}. {format.inBets ? "1×" : "100%"} is your bet back. Select a hold to see why the best hold beats it.</p>
 
           {compared !== null && <div className="analyzer-why">
             <h3>{compared === best.mask ? "Best hold" : `Why the best hold beats ${held === compared ? "what you held" : heldText(compared)}`}</h3>
             <HoldComparisonPanel analysis={{ ...analysis, hand: cards }} bestMask={best.mask} other={compared}
-              mine={held} denominationCents={denomination} context={target ? { paytableId: target.paytableId, coins } : undefined} />
+              mine={held} coins={coins} denominationCents={denomination} context={target ? { paytableId: target.paytableId } : undefined} />
           </div>}
         </section>}
       </div>
 
       <aside className="analyzer-side">
-        {ranked && best && target && <StrategyPanel cards={cards} paytableId={target.paytableId} coins={coins} bestMask={best.mask} bestEv={best.ev} onShow={setSelected} />}
+        {ranked && best && target && <StrategyPanel cards={cards} paytableId={target.paytableId} coins={coins} bestMask={best.mask} bestEv={best.ev} denominationCents={denomination} onShow={setSelected} />}
         {ranked && best && <AcrossPanel cards={cards} bestMask={best.mask} targets={across} />}
         <RecentHands hands={recentHands} onOpen={openRecent} onClear={() => void preferencesService.clearRecentHands()} />
       </aside>

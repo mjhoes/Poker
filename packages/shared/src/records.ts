@@ -65,7 +65,7 @@ export const aiTierSchema = z.enum(["light", "medium", "heavy"]);
 export const aiExplanationSchema = z.object({
   id: z.string().min(1).max(300), ...metadata, createdAt: timestamp,
   provider: providerSchema, model: z.string().min(1), tier: aiTierSchema, promptVersion: z.number().int().positive(),
-  /** The strategy chart whose line it was given; null = none. Absent (saved before this was recorded): Expert's at max bet, else none. */
+  /** The strategy chart whose line it was given; null = none. Absent only in rows saved before this was recorded, whose older prompt version is no longer looked up. */
   chart: ladderTierSchema.nullable().optional(),
   explanation: z.object({
     summary: z.string().min(1).max(2000), why: z.string().min(1).max(2000), howToRemember: z.string().min(1).max(2000),

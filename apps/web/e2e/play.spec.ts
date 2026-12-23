@@ -208,7 +208,7 @@ test("warnings survive reload, corrections keep the mistake, and silent play rep
   // The report takes the table's place; the correction is not a second miss.
   const report = page.getByRole("region", { name: "Session report" });
   await expect(page.locator(".play-table")).toHaveCount(0);
-  await expect(report.locator(".report-headline")).toContainText(/^2 hands2 misses \(100\.0%\)[\d.]+ credits\(\$[\d.]+\) EV lostNet −?-?\$[\d.]+$/);
+  await expect(report.locator(".report-headline")).toContainText(/^2 hands2 misses \(100\.0%\)Mistakes cost [\d.]+% of your bets \(\$[\d.]+\)Net −?-?\$[\d.]+$/);
   await expect(report.locator(".report-miss")).toHaveCount(2);
 });
 
@@ -235,7 +235,7 @@ test("a closed session shows its report in the table's place, with its misses an
   await expect(report.getByRole("heading", { name: "How this session went", exact: true })).toBeVisible();
   // No table, last hand or duplicate "This session" figures.
   await expect(page.locator(".play-table, .session-stats")).toHaveCount(0);
-  await expect(report.locator(".report-headline")).toContainText(/^7 hands6 misses \(85\.7%\)[\d.]+ credits/);
+  await expect(report.locator(".report-headline")).toContainText(/^7 hands6 misses \(85\.7%\)Mistakes cost [\d.]+% of your bets/);
 
   const { decisions } = await readPlayState(page);
   const misses = decisions.filter(row => !row.isCorrection && row.evLoss > 1e-9).sort((a, b) => b.evLoss - a.evLoss);

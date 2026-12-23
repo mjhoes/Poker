@@ -1,5 +1,5 @@
 import type { Session } from "@perfect-draw/shared";
-import { Button } from "../components/ui";
+import { Button, betShare } from "../components/ui";
 import { Icon } from "../components/Icons";
 import type { Run } from "../hooks/useActionRunner";
 import { pairNames, shortHoldName } from "../table/hold-names";
@@ -10,7 +10,7 @@ import { useFamily, useReview, useTrainingTable } from "./useTraining";
 import { fixedPairs, PAIR_FIXED_STREAK, TARGETS_REFRESH_HANDS } from "./core";
 import { LadderNote, SwitcherNote } from "./RoundB";
 
-const number = (value: number, digits = 0) => value.toLocaleString(undefined, { maximumFractionDigits: digits, minimumFractionDigits: digits });
+const number = (value: number) => value.toLocaleString(undefined, { maximumFractionDigits: 0 });
 
 const REASONS = {
   due: "A hand that's due for review.",
@@ -172,7 +172,7 @@ export function TrainingNote({ session, review, busy, run }: { session: Session;
       </ul>}
     </> : <>
       <p className="eyebrow">CLOSE CALLS</p>
-      <h2>Best two holds within {number(training.closeCallPerCoin ?? 0.1, 2)} credits per coin</h2>
+      <h2>Best two holds within {betShare(training.closeCallPerCoin ?? 0.1, 1, { digits: 0, long: true })}</h2>
       <span>The feedback shows how close each one was.</span>
     </>}
   </section>;

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Machine } from "@perfect-draw/shared";
-import { Badge, Button } from "../components/ui";
+import { Badge, Button, betShare, dollarsFor } from "../components/ui";
 import type { Run } from "../hooks/useActionRunner";
 import { errorMessage } from "../hooks/useActionRunner";
 import { useLatestRead } from "../hooks/useLatestRead";
@@ -13,7 +13,7 @@ import { useReview, useTrainingTable } from "../training/useTraining";
 import { LadderPanel, SwitcherPanel } from "../training/RoundB";
 import type { RoundBStart } from "../training/RoundB";
 
-const number = (value: number, digits = 0) => value.toLocaleString(undefined, { maximumFractionDigits: digits, minimumFractionDigits: digits });
+const number = (value: number) => value.toLocaleString(undefined, { maximumFractionDigits: 0 });
 const when = (at: number, now: number) => {
   if (at <= now) return "Due now";
   const minutes = Math.round((at - now) / 60_000);
@@ -164,8 +164,8 @@ export function TrainPage({ machines, busy, run, onOpenRoom }: { machines: Machi
       <section className="panel panel-pad train-panel" aria-labelledby="close-title">
         <p className="eyebrow">CLOSE CALLS</p><h2 id="close-title">When two holds are nearly equal</h2>
         <p className="train-copy">Only hands where the best two holds are within this much of each other. Smaller is harder.</p>
-        <label className="field"><span className="field-label">Within {number(gap, 2)} credits per coin ({number(gap * machine.coins, 2)} at {machine.coins} {machine.coins === 1 ? "coin" : "coins"})</span>
-          <input aria-label="Close-call gap" type="range" min={0.01} max={0.5} step={0.01} value={gap} onChange={event => setGap(Number(event.target.value))} /></label>
+        <label className="field"><span className="field-label">Within {betShare(gap, 1, { digits: 0, long: true })} ({dollarsFor(gap * machine.coins, machine.denominationCents)})</span>
+          <input aria-label="Close-call gap" type="range" min={0.01} max={0.5} step={0.01} value={gap} aria-valuetext={betShare(gap, 1, { digits: 0, long: true })} onChange={event => setGap(Number(event.target.value))} /></label>
         <Button variant="gold" icon="play" disabled={busy} onClick={() => void start("close_calls")}>Start Close Calls</Button>
       </section>
 

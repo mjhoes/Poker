@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { analyzeHandFast, getGameFamily, parseHand, standardVariant } from "@perfect-draw/engine";
 import { getLibraryPayTable } from "@perfect-draw/paytables";
+import { explainFacts } from "../src/ai/explain-facts";
+import { betShare } from "../src/components/ui/BetShare";
 import { compareHolds, comparisonSummary, holdBreakdown, oneIn } from "../src/table/hold-breakdown";
 
 const table = getLibraryPayTable("jacks-or-better-9-6");
@@ -26,12 +28,29 @@ describe("why one hold beats another", () => {
     const comparison = compareHolds(analysis, royalDraw, sevens);
     expect(comparison.delta).toBeCloseTo(analysis.results.find(r => r.mask === royalDraw)!.ev - analysis.results.find(r => r.mask === sevens)!.ev, 10);
     expect(comparison.decisive[0]).toBe("ROYAL_FLUSH");
-    const text = comparisonSummary(comparison, { a: "The best hold", b: "Your hold" });
-    expect(text).toMatch(/^The best hold is worth 2\.81 more credits per line, mostly from Royal Flush \(1 in 1,081 draws, \+3\.70\)/);
+    const text = comparisonSummary(comparison, { a: "The best hold", b: "Your hold" }, 5);
+    expect(text).toMatch(/^The best hold is worth more by 56\.3% of your bet, mostly from Royal Flush \(1 in 1,081 draws, \+74\.0%\)/);
+  });
+  it("gives the gap as the verdict does, also between holds worth 1,000% or more", () => {
+    // Three deuces beat the made five of a kind by 5.7% of the bet: not "0.06 × your bet".
+    const deuces = getLibraryPayTable("deuces-wild-full-pay");
+    const dealt = analyzeHandFast(parseHand("2c 2d 2h 9s 9c"), standardVariant.valueVector(deuces, 5, {}), deuces.familyId);
+    const comparison = compareHolds(dealt, 0b00111, 0b11111), names = { a: "The best hold", b: "Your hold" };
+    expect(betShare(comparison.delta, 5, { long: true })).toBe("5.7% of your bet");
+    const summary = comparisonSummary(comparison, names, 5);
+    expect(summary).toContain("is worth more by 5.7% of your bet, mostly from");
+    // The parts of each hold are in its own unit.
+    expect(summary).toMatch(/\+\d+\.\d\d×\)/);
+    const facts = explainFacts({
+      hand: dealt.hand, gameName: "Deuces Wild", payTableName: deuces.name, coins: 5, comparison, summary,
+      best: { mask: 0b00111, name: "Three deuces" }, other: { mask: 0b11111, name: "Five of a Kind", role: "Your hold" },
+    });
+    expect(facts.bestHoldIsWorthMoreBy).toBe("5.7% of your bet");
+    expect([facts.bestHold.worth, facts.comparedHold.worth]).toEqual(["15.06\u00a0× your bet", "15.00\u00a0× your bet"]);
   });
   it("treats equal holds as equal", () => {
     const comparison = compareHolds(analysis, royalDraw, royalDraw);
-    expect(comparisonSummary(comparison, { a: "A", b: "B" })).toContain("exactly the same");
+    expect(comparisonSummary(comparison, { a: "A", b: "B" }, 5)).toBe("A and B are worth exactly the same: 138.7% of your bet.");
   });
   it("counts only paying hands as wins, even when a custom table pays zero for a made hand", () => {
     // Jacks or better pays nothing here: holding a high pair can still lose on every draw.

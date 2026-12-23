@@ -61,7 +61,7 @@ test("heuristics: cards from your mistakes, the Rule Lab's exact cost, AI polish
   const first = cards.first();
   await expect(first).toContainText("FROM YOUR MISTAKES");
   await expect(first).toContainText(/^.*Hold .+ over .+\./);
-  await expect(first).toContainText("of return if you follow it");
+  await expect(first).toContainText("of your bets if you follow it");
   await expect(first).toContainText(/Decides \d+(\.\d)? of every 1,000 deals/);
   await expect(first.getByRole("link", { name: "Add an AI key to polish" })).toBeVisible();
 
@@ -71,7 +71,7 @@ test("heuristics: cards from your mistakes, the Rule Lab's exact cost, AI polish
   await lab.getByLabel("Over").selectOption({ label: "4 to a Flush" });
   const result = lab.getByRole("group", { name: "Rule Lab result" });
   await expect(result).toContainText("Hold low pair (Tens or lower) over 4 to a Flush.");
-  await expect(result).toContainText("of return if you follow it");
+  await expect(result).toContainText("of your bets if you follow it");
   await expect(result).toContainText("Where it's wrong");
   await lab.getByRole("button", { name: "Add exception" }).click();
   await lab.getByRole("group", { name: "Exception 1" }).getByLabel("Which hold").selectOption("other");

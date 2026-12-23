@@ -104,7 +104,7 @@ describe("across pay tables", () => {
       const hand = analyzeHandFast(cards, standardVariant.valueVector(table, 5, {}), table.familyId);
       const evByMask = Array.from({ length: 32 }, () => 0);
       for (const hold of hand.results) evByMask[hold.mask] = hold.ev;
-      return { paytableId: table.id, coins: 5, name: table.name, machine: false, familyId: table.familyId, bestMask: hand.best.mask, bestLabel: hand.best.label, bestEv: hand.best.ev, evByMask };
+      return { paytableId: table.id, coins: 5, name: table.name, machine: false, denominationCents: null, familyId: table.familyId, bestMask: hand.best.mask, bestLabel: hand.best.label, bestEv: hand.best.ev, evByMask };
     };
     const job = one(jacks), double = one(ddb);
     expect(job.bestMask).toBe(0b01111);

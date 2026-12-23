@@ -1,6 +1,6 @@
 import type { Session } from "@perfect-draw/shared";
 import type React from "react";
-import { Button, dollarsFor } from "../components/ui";
+import { BetShare, Button } from "../components/ui";
 import { Icon } from "../components/Icons";
 import { CardFace } from "./CardFace";
 import { cardName, maskIndexes } from "./cards";
@@ -31,7 +31,7 @@ function Verdict({ tone, title, sub, cost, children }: { tone: "optimal" | "mist
   return <div className="verdict">
     <span className="grade-mark" aria-hidden="true"><Icon name={tone === "optimal" ? "check" : tone === "mistake" ? "x" : "warning"} size={15} /></span>
     <div className="verdict-text"><h3>{title}</h3><p>{sub}</p></div>
-    {cost && <span className="grade-cost"><span className="grade-cost-label">Cost <span className="visually-hidden">in credits per line</span></span>{cost}</span>}
+    {cost && <span className="grade-cost"><span className="grade-cost-label">Cost </span>{cost}</span>}
     {children}
   </div>;
 }
@@ -59,12 +59,12 @@ const bestLine = (grade: Grade, session: Session) => {
   const name = heldName(grade.bestLabel, grade.bestMask, familyOf(session), (label, familyId) => shortHoldName(label, familyId).replace(/ \(.*\)$/, ""));
   return hand.length === 5 ? <><HeldCards hand={hand} mask={grade.bestMask} /> · {name}</> : name;
 };
-/** Credits lost, with dollars beside; on a multi-line machine, across every line. */
+/** The cost as a share of this hand's bet, with dollars beside; on a multi-line machine the dollars cover every line. */
 const cost = (grade: Grade, session: Session) => {
-  const value = multiLine(session) ? grade.totalEvLoss : grade.evLoss;
+  const { machineSnapshot: config } = session, lines = multiLine(session) ? config.lines : 1;
   return <>
-    <span className="grade-cost-value">{value.toFixed(3)} <span className="grade-cost-dollars">({dollarsFor(value, session.machineSnapshot.denominationCents)})</span></span>
-    {multiLine(session) && <span className="grade-cost-lines">all {session.machineSnapshot.lines} lines</span>}
+    <BetShare credits={grade.evLoss} coins={session.state.handCoins ?? config.coins} lines={lines} denominationCents={config.denominationCents} long />
+    {lines > 1 && <span className="grade-cost-lines">all {lines} lines</span>}
   </>;
 };
 

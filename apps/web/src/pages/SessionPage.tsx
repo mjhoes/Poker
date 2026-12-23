@@ -8,7 +8,7 @@ import type { FeedbackMode, Session } from "@perfect-draw/shared";
 import type { TableSummary } from "../worker/engine-api";
 import { creditLabel, dateTime, familyName, grouped, sessionModeName, money, plural } from "../components/UiHelpers";
 import type { FeltId } from "../components/Felt";
-import { Badge, Button, CoinAmount, Disclosure, Tooltip, dollarsFor } from "../components/ui";
+import { Badge, Button, Disclosure, Tooltip, dollarsFor } from "../components/ui";
 import { Icon } from "../components/Icons";
 import { useAppStore } from "../state/app-store";
 import { CardBack } from "../table/CardFace";
@@ -22,11 +22,10 @@ import { winningMask } from "../table/cards";
 import { BetControls, currentBet } from "../table/BetControls";
 import { fixedBet, handPaytableId } from "../services/bet";
 import { SessionReport } from "../table/SessionReport";
+import { SessionCost } from "../table/SessionCost";
 import { phoneSessionMeta } from "../table/session-title";
 import { denominationLabel } from "../machines/machine-info";
 
-const Ev = ({ value, session }: { value: number; session: Session }) =>
-  <CoinAmount amount={value} denominationCents={session.machineSnapshot.denominationCents} digits={3} />;
 const creditsValueCents = (session: Session) =>
   Math.round(session.state.credits * session.machineSnapshot.denominationCents) + session.state.creditRemainderCents;
 const statusBadge = (session: Session) => <Badge tone={session.status === "active" ? "success" : session.status === "paused" ? "warning" : "neutral"} dot>
@@ -272,7 +271,7 @@ export function SessionPage({ session, felt, sessions, analysis, analysisError, 
           {freePlay && <div className="metric-row"><span>Coin-in</span><strong>{money(session.summary.coinInCents)}</strong></div>}
           {freePlay && session.summary.hands > 0 && <div className="metric-row"><span>Net</span><strong className={session.summary.netCents < 0 ? "negative" : "positive"}>{money(session.summary.netCents)}</strong></div>}
           {showGrade && <div className="metric-row"><span>Mistakes</span><strong>{session.summary.errors}</strong></div>}
-          {showGrade && <div className="metric-row"><span>EV lost</span><strong><Ev value={session.summary.evLost} session={session} /></strong></div>}
+          {showGrade && <div className="metric-row"><span>Cost of mistakes</span><strong><SessionCost session={session} /></strong></div>}
           {!showGrade && <p className="status-note" style={{ marginTop: 10 }}>Grades are hidden until you close the session.</p>}
         </section>}
         <section className="panel panel-pad session-info">

@@ -19,8 +19,9 @@ export function formatCoins(amount: number, denominationCents: number, { digits 
 }
 
 /**
- * Every credit amount appears with its dollar value. Credits are the machine's unit (one credit = one coin at the
- * machine's denomination); the dollar part is set slightly quieter so the two never compete.
+ * Machine amounts (bets, pays, wins, balances) are in credits, each with its dollar value; costs and hold values are a
+ * share of the bet instead (BetShare). One credit = one coin at the machine's denomination; the dollar part is set
+ * slightly quieter so the two never compete.
  */
 export function CoinAmount({ amount, denominationCents, digits = 0, unit = "credits", signed = false }: {
   amount: number; denominationCents: number; digits?: number; unit?: string; signed?: boolean;

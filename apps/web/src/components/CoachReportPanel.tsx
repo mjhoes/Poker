@@ -5,7 +5,7 @@ import { Button } from "./ui";
 import { dateTime } from "./UiHelpers";
 import { errorMessage } from "../hooks/useActionRunner";
 import { useAiStore } from "../ai/store";
-import { coachFacts, coachScope, coachService } from "../ai/coach";
+import { coachFacts, coachScope, coachService, inCredits } from "../ai/coach";
 import type { CoachReport } from "../ai/coach";
 import { formatCost, modelFor, modelInfo } from "../ai/models";
 
@@ -30,6 +30,7 @@ function useSavedReports(paytableId: string, coins: number) {
 function ReportBody({ report }: { report: CoachReport }) {
   const list = (title: string, items: string[]) => items.length > 0 && <div className="coach-list"><h4>{title}</h4><ul>{items.map((item, index) => <li key={index}>{item}</li>)}</ul></div>;
   return <>
+    {inCredits(report) && <p className="coach-old-units"><strong>Written when costs were in credits.</strong> Its costs don't compare with the percentages on this page; write a new report to see them that way.</p>}
     <p className="coach-headline">{report.report.headline}</p>
     {list("Going well", report.report.wins)}
     {list("Focus on", report.report.focus)}

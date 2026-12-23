@@ -6,6 +6,7 @@ import { AxisPointerComponent, GridComponent, TooltipComponent } from "echarts/c
 import { SVGRenderer } from "echarts/renderers";
 import { describeLabel } from "@perfect-draw/engine";
 import type { CategoryStats, StatsReport } from "@perfect-draw/shared";
+import { betShare } from "./ui/BetShare";
 
 use([BarChart, LineChart, GridComponent, TooltipComponent, AxisPointerComponent, SVGRenderer]);
 
@@ -23,13 +24,9 @@ function chartTokens() {
   };
 }
 
-export function formatCoinValue(value: number | null | undefined, digits = 3) {
-  if (value == null || !Number.isFinite(value)) return "—";
-  const magnitude = Math.abs(value);
-  const formatted = value !== 0 && magnitude < 0.001 ? value.toExponential(2)
-    : value !== 0 && magnitude < 1 ? value.toPrecision(5) : value.toFixed(digits);
-  return `${formatted} credits`;
-}
+/** Axis ticks: chosen by the chart, so shown as they are, without the noise of 0.1 + 0.2. */
+const TICK = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 4 });
+const tick = (value: number) => `${TICK.format(value)}%`;
 
 function labelFor(label: string, familyId: string) {
   try { return describeLabel(label, familyId as Parameters<typeof describeLabel>[1]); }
@@ -48,7 +45,7 @@ export function TrendChart({ report, metric }: { report: StatsReport; metric: Tr
   const meta = metric === "accuracyPct"
     ? { label: "Daily accuracy", unit: "%", color: chartTokens().accuracy, format: (value: number) => `${value.toFixed(2)}%` }
     : metric === "evLostPer1000"
-      ? { label: "EV loss per 1,000 hands", unit: "credits / 1,000 hands", color: chartTokens().loss, format: (value: number) => formatCoinValue(value) }
+      ? { label: "Cost of mistakes", unit: "% of bet", color: chartTokens().loss, format: (value: number) => betShare(value, 100, { digits: 3 }) }
       : { label: "As-drilled return", unit: "%", color: chartTokens().ret, format: (value: number) => `${value.toFixed(3)}%` };
 
   useEffect(() => {
@@ -84,9 +81,7 @@ export function TrendChart({ report, metric }: { report: StatsReport; metric: Tr
         nameTextStyle: { color: chartTokens().axis, fontSize: 10 },
         axisLabel: {
           color: chartTokens().axis,
-          formatter: (value: number) => meta.unit === "%"
-            ? `${value}%`
-            : metric === "evLostPer1000" ? formatCoinValue(value).replace(/ coins$/, "") : `${value}`,
+          formatter: tick,
         },
         splitLine: { lineStyle: { color: chartTokens().grid } },
       },
@@ -96,7 +91,8 @@ export function TrendChart({ report, metric }: { report: StatsReport; metric: Tr
         showSymbol: rows.length < 10,
         symbolSize: 7,
         connectNulls: false,
-        data: rows.map(row => [row.at, row[metric]]),
+        // The report's cost is in credits per 1,000 hands; charted as a share of what was bet on them.
+        data: rows.map(row => [row.at, metric === "evLostPer1000" ? row.evLostPer1000 / (10 * report.coins) : row[metric]]),
         lineStyle: { width: 2.5, color: meta.color },
         itemStyle: { color: meta.color },
       }],
@@ -109,12 +105,12 @@ export function TrendChart({ report, metric }: { report: StatsReport; metric: Tr
       instance.dispose();
       if (chart.current === instance) chart.current = null;
     };
-  }, [rows, metric, meta.label, meta.unit, meta.color]);
+  }, [rows, report.coins, metric, meta.label, meta.unit, meta.color]);
 
   return <div ref={host} className="stats-chart" role="img" aria-label={`${meta.label} by local day. The accessible data table below contains every recorded day.`} />;
 }
 
-export function WeaknessRankingChart({ categories, familyId }: { categories: CategoryStats[]; familyId: StatsReport["familyId"] }) {
+export function WeaknessRankingChart({ categories, coins, familyId }: { categories: CategoryStats[]; /** The bet, per line: weakness is a share of it. */ coins: number; familyId: StatsReport["familyId"] }) {
   const host = useRef<HTMLDivElement>(null);
   const chart = useRef<ReturnType<typeof init> | null>(null);
   const total = categories.filter(category => category.n > 0 && category.weakness > 0).length;
@@ -130,7 +126,7 @@ export function WeaknessRankingChart({ categories, familyId }: { categories: Cat
     chart.current = instance;
     const option: EChartsOption = {
       animationDuration: 260,
-      grid: { left: 168, right: 92, top: 12, bottom: 26 },
+      grid: { left: 168, right: 56, top: 12, bottom: 26 },
       tooltip: {
         trigger: "axis",
         axisPointer: { type: "shadow" },
@@ -138,17 +134,17 @@ export function WeaknessRankingChart({ categories, familyId }: { categories: Cat
           const first = Array.isArray(input) ? input[0] as { dataIndex?: number } : input as { dataIndex?: number } | null;
           const row = first && typeof first.dataIndex === "number" ? ranked[first.dataIndex] : undefined;
           if (!row) return "";
-          return `${labelFor(row.label, familyId)}<br />Engine weakness: ${formatCoinValue(row.weakness)} per real hand<br />Observed decisions: ${row.n}`;
+          return `${labelFor(row.label, familyId)}<br />Engine weakness: ${betShare(row.weakness, coins, { digits: "fine", long: true })} per real hand<br />Observed decisions: ${row.n}`;
         },
       },
       xAxis: {
         type: "value",
         min: 0,
-        name: "coins / real hand",
+        name: "% of bet / real hand",
         nameLocation: "middle",
         nameGap: 23,
         nameTextStyle: { color: chartTokens().axis, fontSize: 9 },
-        axisLabel: { color: chartTokens().axis, formatter: (value: number) => formatCoinValue(value).replace(/ credits$/, "") },
+        axisLabel: { color: chartTokens().axis, formatter: tick, hideOverlap: true },
         axisLine: { lineStyle: { color: chartTokens().axisLine } },
         splitLine: { lineStyle: { color: chartTokens().grid } },
       },
@@ -162,7 +158,7 @@ export function WeaknessRankingChart({ categories, familyId }: { categories: Cat
       series: [{
         name: "Engine weakness",
         type: "bar",
-        data: ranked.map(category => category.weakness),
+        data: ranked.map(category => category.weakness / coins * 100),
         barMaxWidth: 22,
         itemStyle: { color: chartTokens().bar, borderRadius: [0, 3, 3, 0] },
         label: {
@@ -172,7 +168,7 @@ export function WeaknessRankingChart({ categories, familyId }: { categories: Cat
           fontSize: 9,
           formatter: (input: unknown) => {
             const value = input && typeof input === "object" && "value" in input ? Number(input.value) : NaN;
-            return Number.isFinite(value) ? formatCoinValue(value) : "";
+            return Number.isFinite(value) ? betShare(value, 100, { digits: "fine" }) : "";
           },
         },
       }],
@@ -185,13 +181,13 @@ export function WeaknessRankingChart({ categories, familyId }: { categories: Cat
       instance.dispose();
       if (chart.current === instance) chart.current = null;
     };
-  }, [ranked, names, familyId]);
+  }, [ranked, names, coins, familyId]);
 
   return <div className="stats-weakness-chart-block">
     {ranked.length ? <>
-      <p className="stats-chart-disclosure">Showing top {ranked.length} of {total} positive observed categories. Values are engine-supplied weakness in coins per real hand; no EV or weakness values are derived in the interface.</p>
-      <div ref={host} className="stats-weakness-chart" style={{ height: chartHeight }} role="img" aria-label={`Horizontal bars, top ${ranked.length} of ${total} positive observed categories, ranked by engine-supplied weakness in coins per real hand. The table below is an accessible data alternative.`} />
-      <details className="stats-data-details"><summary>View weakness chart data table ({ranked.length} shown)</summary><div className="table-scroll"><table className="stats-table"><caption>Top {ranked.length} of {total} positive observed categories · engine-supplied weakness</caption><thead><tr><th scope="col">Optimal category</th><th scope="col">Decisions</th><th scope="col">Weakness (coins / real hand)</th></tr></thead><tbody>{ranked.map(category => <tr key={category.label}><th scope="row">{labelFor(category.label, familyId)}</th><td>{category.n}</td><td>{formatCoinValue(category.weakness)}</td></tr>)}</tbody></table></div></details>
+      <p className="stats-chart-disclosure">Showing top {ranked.length} of {total} positive observed categories. Values are the engine's weakness, as a percentage of your bet per real hand.</p>
+      <div ref={host} className="stats-weakness-chart" style={{ height: chartHeight }} role="img" aria-label={`Horizontal bars, top ${ranked.length} of ${total} positive observed categories, ranked by engine-supplied weakness as a percentage of your bet per real hand. The table below is an accessible data alternative.`} />
+      <details className="stats-data-details"><summary>View weakness chart data table ({ranked.length} shown)</summary><div className="table-scroll"><table className="stats-table"><caption>Top {ranked.length} of {total} positive observed categories · engine-supplied weakness</caption><thead><tr><th scope="col">Optimal category</th><th scope="col">Decisions</th><th scope="col">Weakness (% of bet / real hand)</th></tr></thead><tbody>{ranked.map(category => <tr key={category.label}><th scope="row">{labelFor(category.label, familyId)}</th><td>{category.n}</td><td>{betShare(category.weakness, coins, { digits: "fine" })}</td></tr>)}</tbody></table></div></details>
     </> : <div className="stats-chart-empty">No positive observed weakness scores in this scope. Unsampled categories have unknown costs and are not plotted.</div>}
   </div>;
 }

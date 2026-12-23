@@ -1,6 +1,7 @@
 import { getGameFamily } from "@perfect-draw/engine";
 import type { GameFamilyId } from "@perfect-draw/engine";
 import { handRankName } from "../components/UiHelpers";
+import { betShare, comparedUnit } from "../components/ui/BetShare";
 
 /*
  * Why one hold beats another, from numbers the engine already computed: for each hold, the count of every final hand
@@ -52,26 +53,28 @@ export function oneIn(count: number, drawCount: number) {
   return n < 1.05 ? "every draw" : `1 in ${n >= 100 ? Math.round(n).toLocaleString("en-US") : n.toFixed(1).replace(/\.0$/, "")}`;
 }
 
+/** Final hands that move a hold's value by less than this share of the bet (0.1%) aren't worth naming. */
+export const SHOWN_SHARE = 0.001;
+
 const pct = (value: number) => `${(value * 100).toFixed(value < 0.1 ? 1 : 0)}%`;
-const credits = (value: number) => value.toFixed(2);
 
 /**
  * A plain sentence built only from the comparison's numbers (no AI): which hold wins more often, which final hands
- * make the stronger hold worth more, and the net difference per line.
+ * make the stronger hold worth more, and the net difference as a share of the bet (`coins` per line).
  */
-export function comparisonSummary(comparison: HoldComparison, names: { a: string; b: string }) {
+export function comparisonSummary(comparison: HoldComparison, names: { a: string; b: string }, coins: number) {
   const { a, b } = comparison;
-  if (Math.abs(comparison.delta) < 1e-9) return `${names.a} and ${names.b} are worth exactly the same: ${credits(a.ev)} credits per line.`;
+  if (Math.abs(comparison.delta) < 1e-9) return `${names.a} and ${names.b} are worth exactly the same: ${betShare(a.ev, coins, { long: true })}.`;
   const [stronger, weaker, strongName, weakName] = comparison.delta > 0 ? [a, b, names.a, names.b] : [b, a, names.b, names.a];
-  const sign = comparison.delta > 0 ? 1 : -1;
-  const gains = comparison.rows.filter(row => sign * row.delta > 0.005).sort((x, y) => sign * y.delta - sign * x.delta).slice(0, 2);
+  const sign = comparison.delta > 0 ? 1 : -1, unit = comparedUnit([a.ev, b.ev], coins);
+  const gains = comparison.rows.filter(row => sign * row.delta > SHOWN_SHARE * coins).sort((x, y) => sign * y.delta - sign * x.delta).slice(0, 2);
   const describe = (row: ComparisonRow, index: number) => {
     const own = sign > 0 ? row.a : row.b;
     const rare = own.count > 0 && stronger.drawCount / own.count >= 20;
     // Rare hands get their odds spelled out: that is where "small chance, big pay" shows.
-    return `${row.name} (${rare || index === 0 ? `${oneIn(own.count, stronger.drawCount)} draws, ` : ""}+${credits(Math.abs(row.delta))})`;
+    return `${row.name} (${rare || index === 0 ? `${oneIn(own.count, stronger.drawCount)} draws, ` : ""}${betShare(Math.abs(row.delta), coins, { ...unit, signed: true })})`;
   };
-  const value = `${strongName.toLowerCase().startsWith("the ") && weaker.winProbability > stronger.winProbability + 0.005 ? strongName.replace(/^The /, "the ") : strongName} is worth ${credits(Math.abs(comparison.delta))} more credits per line`;
+  const value = `${strongName.toLowerCase().startsWith("the ") && weaker.winProbability > stronger.winProbability + 0.005 ? strongName.replace(/^The /, "the ") : strongName} is worth more by ${betShare(Math.abs(comparison.delta), coins, { long: true })}`;
   const source = gains.length ? `, mostly from ${gains.map(describe).join(" and ")}` : "";
   const opening = weaker.winProbability > stronger.winProbability + 0.005
     ? `${weakName} wins more often (${pct(weaker.winProbability)} of draws vs ${pct(stronger.winProbability)}), but ${value}`

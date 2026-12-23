@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Hand } from "@perfect-draw/engine";
 import type { RecentHand } from "@perfect-draw/shared";
-import { Button, Segmented } from "../components/ui";
+import { Button, Segmented, betShare, dollarsFor } from "../components/ui";
 import { ChartTerms } from "../components/ChartTerms";
 import { errorMessage } from "../hooks/useActionRunner";
 import { findPaytable } from "../paytables/catalog";
@@ -17,11 +17,13 @@ import type { AcrossResult } from "./ranked-holds";
 import type { AnalyzerTarget } from "./targets";
 
 const heldText = (hand: readonly number[], mask: number) => maskIndexes(mask).map(index => shortCard(hand[index])).join(" ") || "Draw five";
-const credits = (value: number) => value.toFixed(3);
+/** A cost as a share of the bet, with dollars where the denomination is known: "1.2% of your bet ($0.06)". */
+const costText = (value: number, coins: number, denominationCents: number | null, long = false) =>
+  `${betShare(value, coins, { long })}${denominationCents === null ? "" : ` (${dollarsFor(value, denominationCents)})`}`;
 
 /** Which line of a strategy chart picks this hand's hold (charts are built for max bet). */
-export function StrategyPanel({ cards, paytableId, coins, bestMask, bestEv, onShow }: {
-  cards: readonly number[]; paytableId: string; coins: number; bestMask: number; bestEv: number; onShow: (mask: number) => void;
+export function StrategyPanel({ cards, paytableId, coins, bestMask, bestEv, denominationCents, onShow }: {
+  cards: readonly number[]; paytableId: string; coins: number; bestMask: number; bestEv: number; denominationCents: number | null; onShow: (mask: number) => void;
 }) {
   const [tier, setTier] = useStrategyChart();
   const [ready, setReady] = useState<boolean | null>(null);
@@ -70,7 +72,7 @@ export function StrategyPanel({ cards, paytableId, coins, bestMask, bestEv, onSh
             <strong>{line.hold}</strong>{citation.exception && <span className="citation-exception"> (an exception on this line)</span>}</p>}
         {line?.whole && <p className="analyzer-note">The whole line, in order: {line.whole}.</p>}
         {differs
-          ? <p className="citation-differs">The chart keeps <button type="button" className="link-button" onClick={() => onShow(citation.mask)}>{heldText(cards, citation.mask)}</button> ({heldName(citation.label, citation.mask, citation.familyId)}) instead of the best hold, giving up {credits(bestEv - citation.ev)} credits here. Simpler charts trade a little return for being easier to remember.</p>
+          ? <p className="citation-differs">The chart keeps <button type="button" className="link-button" onClick={() => onShow(citation.mask)}>{heldText(cards, citation.mask)}</button> ({heldName(citation.label, citation.mask, citation.familyId)}) instead of the best hold, giving up {costText(bestEv - citation.ev, coins, denominationCents, true)} here. Simpler charts trade a little return for being easier to remember.</p>
           : <p className="citation-agrees">This is the best hold.</p>}
         {/* The names on screen: the line's, and the chart's own hold when it isn't the best one. */}
         <ChartTerms labels={[citation.lineLabel ?? "", differs ? citation.label : ""]} familyId={citation.familyId} />
@@ -92,7 +94,7 @@ export function AcrossPanel({ cards, bestMask, targets }: { cards: readonly numb
         if (cancelled) return;
         setResults(rows.map(row => {
           const target = targets.find(item => item.paytableId === row.paytableId && item.coins === row.coins)!;
-          return { ...row, name: target.name, machine: target.kind === "machine" };
+          return { ...row, name: target.name, machine: target.kind === "machine", denominationCents: target.denominationCents };
         }));
       })
       .catch(reason => { if (!cancelled) setError(errorMessage(reason)); });
@@ -112,7 +114,7 @@ export function AcrossPanel({ cards, bestMask, targets }: { cards: readonly numb
           {rows.map(row => <li key={`${row.paytableId}:${row.coins}`} className={`across-row ${row.differs ? "is-different" : ""}`}>
             <span className="across-name"><strong>{row.name}</strong><span>{row.machine ? `${findPaytable(row.paytableId)?.name ?? ""} · ` : ""}{row.coins} coin{row.coins === 1 ? "" : "s"}</span></span>
             <span className="across-hold"><span className="across-cards">{heldText(cards, row.bestMask)}</span><span>{heldName(row.bestLabel, row.bestMask, row.familyId)}</span></span>
-            <span className="across-verdict">{row.differs ? <>Different<span>this hand's best hold costs {credits(row.cost)} here</span></> : "Same"}</span>
+            <span className="across-verdict">{row.differs ? <>Different<span>this hand's best hold costs {costText(row.cost, row.coins, row.denominationCents)} here</span></> : "Same"}</span>
           </li>)}
         </ul>
       </>}

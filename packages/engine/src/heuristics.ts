@@ -94,7 +94,7 @@ function candidateConditions(): RuleCondition[] {
   return result;
 }
 
-/** An exception must save at least this share of return (pp) and this fraction of what the card still costs. */
+/** An exception must save at least this share of the bets (percentage points) and this fraction of what the card still costs. */
 const MIN_GAIN_PCT = 0.0005, MIN_GAIN_SHARE = 0.1;
 
 /**

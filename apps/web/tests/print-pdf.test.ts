@@ -87,7 +87,7 @@ describe("chart lines", () => {
 
 describe("a heuristic card as printed", () => {
   it("has its words and the engine's figures, and under AI words the engine's rule", () => {
-    expect(printHeuristic(card(), "jacks_or_better").cost).toBe("Costs 0.012% of return if followed (0.046% without the exceptions) · decides 12.3 of every 1,000 deals · right on 81.0% of them.");
+    expect(printHeuristic(card(), "jacks_or_better").cost).toBe("Costs 0.012% of your bets if followed (0.046% without the exceptions) · decides 12.3 of every 1,000 deals · right on 81.0% of them.");
     const polished = printHeuristic(card({ ruleText: "Keep the low pair over a flush draw.", mnemonic: "Pairs stay", aiModel: "claude-test" }), "jacks_or_better");
     expect(polished.rule).toBe("Keep the low pair over a flush draw.");
     expect(polished.cost).toContain("The engine's rule: Hold low pair (Tens or lower) over 4 to a Flush. When 4 to a Flush includes a 2, hold 4 to a Flush instead.");
