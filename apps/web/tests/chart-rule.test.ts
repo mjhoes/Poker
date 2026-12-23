@@ -1,9 +1,9 @@
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { analyzeHandFast, clearTrainingCache, describeHold, parseHand, refinementKey, registerTrainingAnalysis, strategyChoice } from "@perfect-draw/engine";
-import type { Card, Hand, HandAnalysis, StrategyList } from "@perfect-draw/engine";
-import { analysisKey, PAY_TABLE_LIBRARY } from "@perfect-draw/paytables";
+import { analyzeGame, analyzeHandFast, clearEvaluatorCache, clearSubsetCache, clearTrainingCache, describeHold, generateStrategyList, parseHand, refinementKey, registerTrainingAnalysis, standardVariant, strategyChoice } from "@perfect-draw/engine";
+import type { Card, GameAnalysis, Hand, HandAnalysis, StrategyList } from "@perfect-draw/engine";
+import { analysisKey, getLibraryPayTable, PAY_TABLE_LIBRARY } from "@perfect-draw/paytables";
 import { loadPrecomputedAnalysis, loadPrecomputedCharts, loadPrecomputedManifest } from "@perfect-draw/precomputed";
 import { chartRuleText } from "../src/table/chart-rule";
 import { gradeLabel, namesApart, shortHoldName } from "../src/table/hold-names";
@@ -25,6 +25,15 @@ async function load(slug: string) {
   const charts = await loadPrecomputedCharts(slug, { fetch: fromDisk });
   expect(charts).toEqual(analysis.strategyLists.filter(list => list.forMemorization));
   return { key, analysis, charts };
+}
+/** A table entered by hand, a built-in one with other pays per coin: its charts are built here, as on the player's device. */
+function build(slug: string, perCoin: Record<string, number>) {
+  const { familyId, pays } = getLibraryPayTable(slug);
+  const own = Object.fromEntries(Object.entries(perCoin).map(([rank, pay]) => [rank, [1, 2, 3, 4, 5].map(coins => coins * pay)]));
+  const vector = standardVariant.valueVector({ familyId, pays: { ...pays, ...own } } as unknown as Parameters<typeof standardVariant.valueVector>[0], 5, {});
+  const analysis = analyzeGame(familyId, vector, undefined, { betCoins: 5 }), key = analysisKey(familyId, vector, 5);
+  registerTrainingAnalysis(key, analysis);
+  return { key, analysis, charts: TIERS.map(tier => generateStrategyList(key, tier)) };
 }
 function deals(seed: number, count: number): Hand[] {
   const random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
@@ -50,7 +59,7 @@ const cardText = (cards: readonly Card[], mask: number) => cards.filter((_, i) =
   .map(card => `${["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"][card >> 2]}${"♣♦♥♠"[card & 3]}`).join(" ") || "Drawing five";
 const bits = (mask: number) => [0, 1, 2, 3, 4].filter(i => mask & 1 << i).length;
 
-type Kind = "line" | "order" | "alone" | "alone (twin)" | "off" | "expert has it" | "expert misses it" | "uncovered";
+type Kind = "line" | "order" | "alone" | "alone (twin)" | "cards" | "off" | "expert has it" | "expert misses it" | "uncovered";
 /** Checks one sentence against the hand and the chart, and says which case it is. */
 function check(text: string, hand: HandAnalysis, held: number, charts: readonly StrategyList[], tier: LadderTier): Kind {
   const list = charts.find(chart => chart.tier === tier)!, cards = hand.hand;
@@ -60,15 +69,16 @@ function check(text: string, hand: HandAnalysis, held: number, charts: readonly 
   const named = (label: string, name: string) => // the short name, or that with only details the label really has
     name === shortHoldName(label, hand.familyId) || name.startsWith(shortHoldName(label, hand.familyId) + " (") &&
       name.match(/ \(([^()]*)\)$/)![1].split("; ").every(detail => gradeLabel(label, hand.familyId).includes(detail));
-  // Holds of the chart line's own name inside the one played, fewest cards first: what to hold "alone".
-  const inside = Array.from({ length: 31 }, (_, i) => i + 1).filter(mask => mask !== held && (held & mask) === mask && printedAt(cards, mask, list)?.label === at.label)
-    .sort((a, b) => bits(a) - bits(b));
-  const alone = pick.mask && held !== pick.mask && (held & pick.mask) === pick.mask ? pick.mask : inside[0] ?? null;
+  // Holds of the chart line's own name: inside the one played, or that one itself. They needn't be worth the same.
+  const ownName = (mask: number) => printedAt(cards, mask, list)?.label === at.label;
+  const inside = Array.from({ length: 31 }, (_, i) => i + 1).filter(mask => mask !== held && (held & mask) === mask && ownName(mask));
+  const twins = inside.length ? inside : ownName(held) ? [held] : [], alone = inside.filter(mask => !miss(hand, mask));
+  const worthPick = (mask: number) => Math.abs(value(hand, mask) - value(hand, pick.mask)) < 1e-9;
   let body = text;
   const same = body.match(/ ([^.:]+) is worth the same as the best hold shown\.$/);
   if (same) {
     body = body.slice(0, same.index);
-    const equal = [pick.mask, alone ?? pick.mask, strategyChoice(hand, charts.find(chart => chart.tier === "Expert")!).mask].find(mask => cardText(cards, mask) === same[1]);
+    const equal = [pick.mask, ...alone, strategyChoice(hand, charts.find(chart => chart.tier === "Expert")!).mask].find(mask => cardText(cards, mask) === same[1]);
     expect(equal).toBeDefined(); expect(equal).not.toBe(hand.best.mask); expect(miss(hand, equal!)).toBe(false);
   }
   let match: RegExpMatchArray | null;
@@ -92,26 +102,36 @@ function check(text: string, hand: HandAnalysis, held: number, charts: readonly 
   if ((match = body.match(/^Your chart: line \d+, (.+)\. Hold (the pair|that card|those (?:two|three|four) cards) alone\.$/))) {
     expect(right).toBe(true); expect(named(at.label, match[1])).toBe(true);
     // The cards to hold alone are in the player's hold, are worth the best, and are named when the verdict shows others.
-    expect(alone).not.toBeNull(); expect(miss(hand, alone!)).toBe(false); expect(!!same).toBe(alone !== hand.best.mask);
-    if (same) expect(same[1]).toBe(cardText(cards, alone!));
+    const said = alone.find(mask => same ? cardText(cards, mask) === same[1] : mask === hand.best.mask)!;
+    expect(said, text).toBeDefined(); expect(said === hand.best.mask).toBe(!same);
     expect(mine === null || mine.label === at.label).toBe(true); // nothing the chart lists lower down goes unmentioned
-    const count = bits(alone!), ranks = cards.filter((_, i) => alone! & 1 << i).map(card => card >> 2);
+    const count = bits(said), ranks = cards.filter((_, i) => said & 1 << i).map(card => card >> 2);
     expect(match[2]).toBe(count === 2 && ranks[0] === ranks[1] && !(hand.familyId === "deuces_wild" && ranks[0] === 0) ? "the pair" : ["", "that card", "those two cards", "those three cards", "those four cards"][count]);
-    return alone === pick.mask ? "alone" : "alone (twin)";
+    return said === pick.mask ? "alone" : "alone (twin)";
+  }
+  if ((match = body.match(/^Your chart: line \d+, (.+)\. Here that means (.+)\.$/))) {
+    // The player has a hold of that name, but one worth less than the chart's: the chart's own cards are named.
+    expect(right).toBe(true); expect(named(at.label, match[1])).toBe(true); expect(match[2]).toBe(cardText(cards, pick.mask));
+    expect(twins.some(mask => miss(hand, mask))).toBe(true); expect(held & pick.mask).not.toBe(pick.mask); expect(!!same).toBe(pick.mask !== hand.best.mask);
+    return "cards";
   }
   if ((match = body.match(/^Your chart: line \d+, (.+)\. Your hold isn't on the chart\.$/))) {
-    expect(right).toBe(true); expect(mine).toBeNull(); expect(alone).toBeNull(); expect(named(at.label, match[1])).toBe(true);
+    expect(right).toBe(true); expect(mine).toBeNull(); expect(inside).toEqual([]); expect(named(at.label, match[1])).toBe(true);
     return "off";
   }
   // Everything else says the chart is wrong here, and only then.
   expect(right).toBe(false);
-  match = body.match(/^(?:You followed your chart \(line (\d+), (.+)\), but it's wrong for this hand\.|Your chart is wrong for this hand: it says line (\d+), (.+?)\.)(?: (Expert is wrong here too\.|Expert line (\d+) is right: (.+)\.))?$/);
+  match = body.match(/^(?:You followed your chart \(line (\d+), (.+)\), but it's wrong for this hand\.|Your chart is wrong for this hand: it says line (\d+), (.+?)\.(?: Here that means ([^.]+)\.)?)(?: (Expert is wrong here too\.|Expert line (\d+) is right: (.+)\.))?$/);
   expect(match, text).not.toBeNull();
-  const [, mineLine, mineName, saysLine, saysName, ending, expertLine, expertName] = match!;
+  const [, mineLine, mineName, saysLine, saysName, means, ending, expertLine, expertName] = match!;
   expect(Number(mineLine ?? saysLine)).toBe(at.line); expect(named(at.label, mineName ?? saysName)).toBe(true);
   const followed = mineLine !== undefined;
-  expect(followed).toBe(mine?.label === at.label && !inside.length);
+  expect(followed).toBe(ownName(held) && !inside.length && worthPick(held));
   if (followed) expect(value(hand, held)).toBeCloseTo(value(hand, pick.mask), 9);
+  // Its cards are named when a hold of the same name is the best one here, or is what was played and worth something else.
+  if (means) { expect(means).toBe(cardText(cards, pick.mask)); expect(ownName(hand.best.mask) || twins.some(mask => !worthPick(mask))).toBe(true); }
+  else if (!followed) expect(ownName(hand.best.mask) && bits(hand.best.mask) === bits(pick.mask) || twins.length > 0 && !twins.some(worthPick)).toBe(false);
+  if (means) seen.add("wrong chart, cards named");
   if (tier === "Expert") { expect(ending).toBeUndefined(); return "uncovered"; }
   const list3 = charts.find(chart => chart.tier === "Expert")!, expert = strategyChoice(hand, list3);
   if (miss(hand, expert.mask)) { expect(ending).toBe("Expert is wrong here too."); return "expert misses it"; }
@@ -119,28 +139,47 @@ function check(text: string, hand: HandAnalysis, held: number, charts: readonly 
   return "expert has it";
 }
 
+/** The cases met: every one has to be. */
+const seen = new Set<Kind | "wrong chart, cards named">();
+/** Each hold of each hand on each chart: a true sentence for every miss, and none for a hold that isn't one. */
+function checkAll(dealt: readonly Hand[], { analysis, charts }: { analysis: GameAnalysis; charts: readonly StrategyList[] }) {
+  let checked = 0;
+  for (const cards of dealt) {
+    const hand = analyzeHandFast(cards, analysis.valueVector, analysis.familyId);
+    for (const tier of TIERS) for (let held = 0; held < 32; held++) {
+      const text = rule(hand, held, charts, tier);
+      if (!miss(hand, held)) { expect(text).toBeNull(); continue; }
+      expect(text, `${cards} held ${held} on ${tier}`).toBeTruthy();
+      seen.add(check(text!, hand, held, charts, tier)); checked++;
+    }
+  }
+  return checked;
+}
+
 describe("the chart rule after a miss", () => {
-  const seen = new Map<Kind, number>();
   for (const { slug } of PAY_TABLE_LIBRARY) it(`is true for every hold of real deals on every chart (${slug})`, async () => {
     const { key, analysis, charts } = await load(slug);
     // Two pairs aren't two pair in Deuces Wild, so a kept card can go with the pair the chart doesn't pick: deal some.
     const dealt = [...deals(20261222, 120), ...["2c 2d 2h 4s 6s", "3c 3d 4h 5c 5s", "3c 3d 4c Jc Jh", "2c 2d 7h Kh Ah", "9d Jc Qd Kh As"].map(text => parseHand(text))];
-    let checked = 0;
-    for (const cards of dealt) {
-      const hand = analyzeHandFast(cards, analysis.valueVector, analysis.familyId);
-      for (const tier of TIERS) for (let held = 0; held < 32; held++) {
-        if (!miss(hand, held)) continue;
-        const text = rule(hand, held, charts, tier);
-        expect(text, `${cards} held ${held} on ${tier}`).not.toBeNull();
-        const kind = check(text!, hand, held, charts, tier);
-        seen.set(kind, (seen.get(kind) ?? 0) + 1); checked++;
-      }
-    }
-    expect(checked).toBeGreaterThan(10_000);
+    expect(checkAll(dealt, { analysis, charts })).toBeGreaterThan(10_000);
     clearTrainingCache(key);
   }, 120_000);
+  // Tables entered by hand, where two holds of one name can be worth different amounts. The hands listed are ones where they are.
+  for (const [slug, pays, hands] of [
+    ["double-bonus-10-7", { STRAIGHT_FLUSH: 80 }, ["2c 4d 5d 9h Th"]],
+    ["bonus-poker-8-5", { FLUSH: 10 }, [[4, 13, 17, 26, 30]]],
+    ["deuces-wild-full-pay", { STRAIGHT_FLUSH: 20 }, [[0, 8, 20, 25, 32], [0, 8, 20, 32, 37], [4, 8, 12, 16, 29], [4, 8, 20, 24, 25], [8, 9, 16, 20, 28], [16, 24, 28, 33, 36], [16, 24, 28, 36, 37]]],
+  ] as [string, Record<string, number>, (string | number[])[]][]) it(`is true on a table entered by hand (${slug}, ${Object.entries(pays).join()})`, () => {
+    const table = build(slug, pays);
+    checkAll([...hands.map(cards => typeof cards === "string" ? parseHand(cards) : cards as unknown as Hand), ...deals(5, 60)], table);
+    if (slug === "double-bonus-10-7") {
+      const hand = analyzeHandFast(parseHand("2c 4d 5d 9h Th"), table.analysis.valueVector, table.analysis.familyId);
+      for (const held of [0b00110, 0b00111]) expect(rule(hand, held, table.charts, "Intermediate")).toBe("Your chart: line 62, 2 to a Straight Flush. Here that means 9♥ 10♥.");
+    }
+    clearTrainingCache(table.key); clearSubsetCache(); clearEvaluatorCache();
+  }, 180_000);
   it("met every case above", () => {
-    expect([...seen.keys()].sort()).toEqual(["alone", "alone (twin)", "expert has it", "expert misses it", "line", "off", "order", "uncovered"]);
+    expect([...seen].sort()).toEqual(["alone", "alone (twin)", "cards", "expert has it", "expert misses it", "line", "off", "order", "uncovered", "wrong chart, cards named"]);
   });
 
   it("words each case for a casual player", async () => {

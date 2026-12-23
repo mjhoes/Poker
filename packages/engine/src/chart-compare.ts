@@ -26,9 +26,10 @@ export function chartPlaces(list: Pick<StrategyList, "lines" | "refinement">): (
 }
 
 /** Why a chart picks its own hold over another one:
- * - `same`: it doesn't; this is its hold, or one of the same name with nothing extra (the same hold in another suit, say).
+ * - `same`: this is its hold, or one of the same name with nothing extra, which the tie rule puts second. On some pay tables
+ *   that one is worth less: its name leaves out the penalty cards the tie rule goes by.
  * - `line`: the other is on a lower line. `order`: on the same line, but listed later.
- * - `extra_cards`: the other is `mask`, a hold the chart's own line names, with more cards kept.
+ * - `extra_cards`: the other is `mask`, a hold the chart's own line names (not always its pick, see `same`), with more cards kept.
  * - `off_chart`: the other isn't on the chart. */
 export type ChartReason = { readonly kind: "line" | "order"; readonly place: ChartPlace }
   | { readonly kind: "extra_cards"; readonly mask: number } | { readonly kind: "off_chart" | "same" };

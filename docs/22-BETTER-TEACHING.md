@@ -69,6 +69,7 @@ draw it comes under "Use best hold" and "Draw anyway", so it can't move them.
 | Is on a lower line | "Your chart: line 5, 4 to a Flush, comes before line 6, Low pair." |
 | Is a right one plus extra cards | "Your chart: line 6, Low pair. Hold the pair alone." |
 | Is on the same line, listed later | "Your chart: line 12 lists Unsuited KQJ before Unsuited QJ." |
+| Has the name of the chart's own hold, but is worth less (some custom tables), alone or with extra cards | "Your chart: line 62, 2 to a Straight Flush. Here that means 9♥ 10♥." |
 | Isn't on the chart | "Your chart: line 6, Low pair. Your hold isn't on the chart." |
 | Any, and the chart's own hold isn't a best one | "Your chart is wrong for this hand: it says line 13, 2 to a Royal (K–10). Expert is wrong here too." or "… Expert line 43 is right: …" (on Expert, just the first sentence) |
 | Is what a wrong chart says | "You followed your chart (line 12, Unsuited AJ), but it's wrong for this hand. Expert line 43 is right: 2 to a Royal (J–10)." |
@@ -78,8 +79,11 @@ draw it comes under "Use best hold" and "Draw anyway", so it can't move them.
   worth as much as the best one, even with other cards: then the text says the two are worth the same.
 - **Only at 5 coins**, by the hand's own bet: charts are for max bet. With fewer coins there's no rule.
 - **Two equal holds of one name** (two pairs in Deuces Wild): a card kept with either of them reads "Hold the pair alone.", never as a
-  choice between the pairs. Checked on every possible deal of every built-in table: whenever the chart is right, a missed hold with
-  the name of the chart's own always has a best hold inside it.
+  choice between the pairs. On the built-in tables two such holds are always worth the same (checked on every possible deal). On a
+  custom table they may not be, because a name leaves out penalty cards, so the hold inside the player's is only given as the
+  answer when it's worth the best; otherwise the chart's own cards are named. Where a chart is wrong and its hold has the best
+  hold's name, its cards are named too.
+- **Every miss at 5 coins gets a rule** when the table has charts.
 - **Never slows play.** `table/ready-charts.ts` reads the charts on the page while the hand is being played, never through the engine
   worker, which the next deal needs. A built-in table has a file of its own for them (`<key>.charts.json`, about 15–25 KB, kept
   offline from the start); a custom table's come from the figures saved with its analysis. Nothing is computed for it (a custom
