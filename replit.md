@@ -478,7 +478,8 @@ R3 — why one hold beats another:
     and rejects ratio claims ("twice", "half", "three times as"). Facts give pays as `paysCreditsAtThisBet`; worth, value and
     difference are percentages of the bet, and `checkUnits` refuses a figure in another unit (credits, coins, money, "× your
     bet", or a count as a percentage) or one said to be what it isn't: the bet, the denomination, a hand's pay or an accuracy
-    given as a cost or a worth. `figureProblem` is both checks; Explain and the coach share it.
+    given as a cost or a worth, a worth given as a cost, or one hand's cost without naming the hand. It reads
+    wording, so it is a guard and no proof. `figureProblem` is both checks; Explain and the coach share it.
   - Saved explanations are keyed by the model that actually answered and by the chart whose line was given, or "none"
     (`v2|provider|model|comparison|chart`).
     Version 1 texts were written in credits; the key no longer finds them.

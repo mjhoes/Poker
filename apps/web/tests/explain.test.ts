@@ -91,6 +91,11 @@ describe("the unit check", () => {
     expect(checkUnits(`The pair costs ${winsOn} of your bet.`, facts)).toEqual([winsOn]);
     expect(checkUnits(`The best hold wins on ${winsOn} of draws, and the pair costs 56.3% of your bet.`, facts)).toEqual([]);
   });
+  it("knows a final hand by the names a player uses", () => {
+    const f = { finalHands: [{ hand: "Jacks or Better", paysCreditsAtThisBet: 5, difference: "+32.2%" }, { hand: "Straight", paysCreditsAtThisBet: 20, difference: "+2.0%" }] };
+    for (const t of ["High pairs add another 32.2% of your bet.", "A high pair adds 32.2% of your bet to the best hold.", "You give up a sure 20 credits for a shot at the royal."]) expect(checkUnits(t, f), t).toEqual([]);
+    expect(checkUnits("The straight adds 32.2% of your bet.", f)).toHaveLength(1);
+  });
   it("knows a worth of many bets isn't credits either", () => {
     const large = analyzeHandFast(parseHand("Kh Qh Jh Th 9c"), standardVariant.valueVector(table, 5, {}), table.familyId);
     const versus = compareHolds(large, 0b01111, 0b11111);
@@ -103,6 +108,22 @@ describe("the unit check", () => {
     expect(figureProblem("It pays 250 times the bet.", data)).toContain("250 times the");
     expect(figureProblem(`It is ${worth} times the value.`, data)).toContain("times the");
     expect(checkUnits(`Worth ${worth} credits, or ${worth}%.`, data)).toEqual([`${worth}%`, `${worth} credits`]);
+  });
+  it("never takes what a hold is worth as what a mistake costs, as a percentage or in bets", () => {
+    // Two holds worth many bets, 5.7% of the bet apart: "15×" is in the facts, but only as a worth.
+    const close = { ...facts, bestHold: { ...facts.bestHold, worth: "15.05 × your bet" }, comparedHold: { ...facts.comparedHold, worth: "15.00 × your bet" }, bestHoldIsWorthMoreBy: "5.7% of your bet", finalHands: [], engineSummary: "" };
+    for (const wrong of ["Mistakes cost 15.05× your bet.", "Holding the pair costs you 15.05 times your bet.", "The mistake is 15.05× your bet.", "You give up 15.05 × your bet.", "The best hold is worth 15.05× your bet more.", "A gap of 15.05×."])
+      expect(checkUnits(wrong, close), wrong).toHaveLength(1);
+    for (const right of ["The best hold is worth 15.05× your bet.", "Holding the pair costs 5.7% of your bet, though it is worth 15.00× your bet too.", "You give up a hold worth 15.05 × your bet.", "At 15.05× your bet, the best hold is only 5.7% of your bet better."])
+      expect(checkUnits(right, close), right).toEqual([]);
+    for (const wrong of ["Holding the pair costs 138.7% of your bet.", "The best hold is worth 138.7% of your bet more.", "The difference is 138.7%.", "It is worth more by 138.7% of your bet.", "Holding the pair throws away 138.7% of your bet.", "The pair costs you a lot: 138.7% of your bet.", "The mistake costs you, on average, 138.7% of your bet.",
+      "138.7% of your bet is lost when you keep the pair.", "Holding the pair sets you back 138.7% of your bet."])
+      expect(checkUnits(wrong, facts), wrong).toEqual(["138.7%"]);
+    expect(checkUnits("The three royal cards are worth 56.3% of your bet.", facts)).toEqual(["56.3%"]); // the gap, not the worth
+    // What one final hand adds is not the whole gap: it counts only where that hand is named.
+    expect(checkUnits("Holding the pair costs 74.0% of your bet.", facts)).toEqual(["74.0%"]);
+    for (const right of ["Holding the pair costs 56.3% of your bet.", "Without the royal you lose 74.0% of your bet.", "The royal is worth 74.0% of your bet to the best hold.", "The best hold is worth 138.7% of your bet, 56.3% of your bet more.", "The royal decides it. You give up 74.0% of your bet there.", "Three of a Kind is worth 15 credits."])
+      expect(checkUnits(right, facts), right).toEqual([]);
   });
 });
 
