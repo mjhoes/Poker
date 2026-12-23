@@ -47,7 +47,11 @@ Learn a strategy chart top-down, one line at a time, then mixed review.
 - **What the hand is for** is under its cards: "This hand is for line 3, your new line." while that's certain (step 1, and
   the two hands after a lesson), else "Mixed practice: lines 1 to 3." (a
   line no deal practices is left out: "lines 1 to 45, except 44"). It never names the hold.
-- **After "Got it"** the page scrolls only as far as it takes to have all five cards in view, also with a phone held sideways.
+- **From one line to the next.** The hand that unlocks a line stays with its result, and the note says "Line 8 learned. Next:
+  line 9." Then it's "Learn line 9", the lesson, and "Practice line 9", which deals the line's first hand: the finished hand isn't
+  shown again in between. A lesson opened again ends with "Got it" instead and leads back to the hand it covered, so a miss can be
+  compared with its rule. The "Optimal" stamp shows once, when a hand is answered, not when its result comes back into view.
+- **After a lesson** the page scrolls only as far as it takes to have all five cards in view, also with a phone held sideways.
 - **In mixed practice the hand's line stays hidden** until its first answer ("This hand: line 3 (review)"). The newest line is also only
   numbered, not named, while there's a hand on the table: 60% of hands are that line, so its name would answer most of
   them. The number stays, since it's only your place on the chart.

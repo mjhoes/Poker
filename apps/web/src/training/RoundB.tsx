@@ -132,11 +132,13 @@ export function LadderNote({ session, lesson }: { session: Session; lesson?: Les
   const chart = info?.chart;
   const newest = ladderNewest(ladder);
   const closed = session.status === "closed", hand = !closed && !!session.state.handId, holding = hand && session.state.phase === "holding";
+  // The hand that unlocked a line is still on the table: it was the line before, so the new one is only next.
+  const learned = hand && lesson?.due && ladder.answered && ladder.answered.line !== newest ? ladder.answered.line : null;
   const named = chart && newest !== null && (closed || !hand);
   return <>
     <p className="eyebrow">STRATEGY LADDER · {ladder.tier.toUpperCase()} CHART</p>
-    <h2>{newest === null ? `Mixed review of all ${ladder.lines.length} lines` : `Line ${newest + 1}${chart ? ` of ${chart.lines.length}` : ""}${named ? `: ${lineText(chart.lines[newest], chart.familyId)}` : ""}`}</h2>
-    <span>{newest === null ? "You've learned every line of this chart." : `${ladder.streak} of ${LADDER_STREAK} right in a row on this line · ${ladder.step - 1} of ${ladder.lines.length} learned.`}</span>
+    <h2>{learned !== null ? `Line ${learned + 1} learned. Next: line ${newest! + 1}.` : newest === null ? `Mixed review of all ${ladder.lines.length} lines` : `Line ${newest + 1}${chart ? ` of ${chart.lines.length}` : ""}${named ? `: ${lineText(chart.lines[newest], chart.familyId)}` : ""}`}</h2>
+    <span>{newest === null ? "You've learned every line of this chart." : `${learned !== null ? "" : `${ladder.streak} of ${LADDER_STREAK} right in a row on this line · `}${ladder.step - 1} of ${ladder.lines.length} learned.`}</span>
     {hand && <span className="ladder-hand">{holding ? ladderSure(ladder) ? "This hand is for your new line." : "This hand's line shows after your answer."
       : ladder.answered ? `This hand: line ${ladder.answered.line + 1} (${ladder.answered.isNew ? "new" : "review"}).` : ""}</span>}
     <div className="ladder-links">

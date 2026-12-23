@@ -42,12 +42,12 @@ function SessionHistory({ sessions, onSelect }: { sessions: Session[]; onSelect:
   </div>)}</>;
 }
 
-export function SessionPage({ session, felt, sessions, analysis, analysisError, analysisLoading, busy, run, playError, onRetryPlay, onPause, onResume, onClose, onSelect, onHold, onSetMask, onDeal, onSubmit, onFeedback, onHighlightDealtWin, onRetry, onBet, onBetMax, onDrill, onPlayAgain, onOpen }: {
+export function SessionPage({ session, felt, sessions, analysis, analysisError, analysisLoading, busy, run, playError, onRetryPlay, onPause, onResume, onClose, onSelect, onHold, onSetMask, onDeal, onPractice, onSubmit, onFeedback, onHighlightDealtWin, onRetry, onBet, onBetMax, onDrill, onPlayAgain, onOpen }: {
   session?: Session; felt: FeltId; sessions: Session[]; analysis: TableSummary | null; analysisError: string; analysisLoading: boolean; busy: boolean; run: Run;
   playError: string; onRetryPlay: () => void;
   onPause: (session: Session) => void; onResume: (session: Session) => void; onClose: (session: Session) => void; onSelect: (id: string) => void;
   onHold: (session: Session, index: number) => void; onSetMask: (session: Session, mask: number) => void;
-  onDeal: (session: Session) => void; onSubmit: (session: Session, confirmMistake?: boolean) => void;
+  onDeal: (session: Session) => void; onPractice: (session: Session, seen: boolean) => Promise<boolean>; onSubmit: (session: Session, confirmMistake?: boolean) => void;
   onFeedback: (session: Session, mode: FeedbackMode) => void; onHighlightDealtWin: (session: Session, on: boolean) => void; onRetry: () => void;
   onBet: (session: Session, coins: number) => void; onBetMax: (session: Session) => void;
   /** From a closed session's report: a focused drill on a mistake, the same machine again, or another page. */
@@ -63,9 +63,12 @@ export function SessionPage({ session, felt, sessions, analysis, analysisError, 
   const showGrade = session?.mode === "drill" || session?.status === "closed" || state?.feedbackMode !== "silent_report";
   const visibleGrade = showGrade ? warning ?? state?.feedback ?? null : null;
   const cardSet = state?.hand ?? [];
-  const canToggle = !!session && active && state?.phase === "holding" && !busy;
+  // A Strategy Ladder teaches each new line before its first hand; the lesson takes the table's place until it's read.
+  const lesson = useLadderLesson(session, run, busy, onPractice);
+  // The hand a lesson leads to takes the place of its button: the second tap of a double tap mustn't hold a card or answer.
+  const canToggle = !!session && active && state?.phase === "holding" && !busy && !lesson.settling;
   const canDeal = !!session && active && (state?.phase === "ready" || state?.phase === "complete" || (state?.phase === "holding" && state.handId === null));
-  const canSubmit = !!session && active && state?.phase === "holding" && !!state.handId && !busy;
+  const canSubmit = !!session && active && state?.phase === "holding" && !!state.handId && !busy && !lesson.settling;
   const blockedClose = !!session && session.status !== "closed" && session.mode === "free_play" && !!state?.handId && state.phase === "holding";
   const reviewing = !!warning && !!visibleGrade && state?.feedbackMode === "warn_before_draw";
   const finalGrade = !warning && state?.phase === "complete" ? visibleGrade : null;
@@ -79,8 +82,10 @@ export function SessionPage({ session, felt, sessions, analysis, analysisError, 
   const chartsFor = session && session.status !== "closed" ? handPaytableId(session) : null;
   useEffect(() => { if (chartsFor) void readyCharts(chartsFor); }, [chartsFor, state?.handId]);
   const review = useReviewProgress(session);
-  // A Strategy Ladder teaches each new line before its first hand; the lesson takes the table's place until it's read.
-  const lesson = useLadderLesson(session, run, busy);
+  // "Optimal" is stamped on a hand once, when it's answered here: not when a lesson that covered the result closes, or on a reload.
+  const playing = state?.phase === "holding" ? state.handId : null;
+  const [stampFor, setStampFor] = useState<string | null>(null);
+  useEffect(() => { if (lesson.open) setStampFor(null); else if (playing) setStampFor(playing); }, [lesson.open, playing]);
   const goOn = () => { if (!session || lesson.open || lesson.settling) return; if (lesson.next) lesson.show?.(); else onDeal(session); };
   // "Why this hand?" stays open for the hand it was asked on only.
   const [whyFor, setWhyFor] = useState<string | null>(null);
@@ -122,7 +127,7 @@ export function SessionPage({ session, felt, sessions, analysis, analysisError, 
         if (actionButton) event.preventDefault();
         else if (interactive && !cardButton) return;
         else event.preventDefault();
-        if (busy) return;
+        if (busy || lesson.settling) return;
         if (state?.phase === "holding") {
           if (state.handId) onSubmit(session);
           else if (canDeal) goOn();
@@ -237,7 +242,7 @@ export function SessionPage({ session, felt, sessions, analysis, analysisError, 
                     suggested={!!(suggestedMask & bit)} onClick={() => onHold(session, index)} />;
                 })}
               </div>
-              {finalGrade?.correct && <div className="optimal-stamp" aria-hidden="true"><Icon name="check" size={18} />Optimal</div>}
+              {finalGrade?.correct && stampFor === state?.handId && <div className="optimal-stamp" aria-hidden="true"><Icon name="check" size={18} />Optimal</div>}
             </> : <>
               <div className="hand-cards is-empty" aria-hidden="true">{[0, 1, 2, 3, 4].map(index => <span key={index} className="hand-card-slot"><CardBack /></span>)}</div>
               <div className="placeholder-caption">

@@ -171,7 +171,7 @@ function App() {
           if (id === shownSession?.id) window.scrollTo({ top: 0 }); // Its report is already open, above the list.
           setSessionViewId(id);
         }}
-        onHold={play.toggleHeld} onSetMask={play.setHeldMask} onDeal={play.deal} onSubmit={play.submit} onFeedback={play.setFeedback} onHighlightDealtWin={play.setHighlightDealtWin}
+        onHold={play.toggleHeld} onSetMask={play.setHeldMask} onDeal={play.deal} onPractice={play.practice} onSubmit={play.submit} onFeedback={play.setFeedback} onHighlightDealtWin={play.setHighlightDealtWin}
         onBet={play.setBet} onBetMax={play.betMax}
         onDrill={(session, label) => void run(async () => { await statsService.train({ machineId: session.machineId, label }); setSessionViewId(null); openRoom(); })}
         onPlayAgain={session => { const machine = machines.find(item => item.id === session.machineId); if (machine && (session.mode === "free_play" || session.mode === "drill")) void playMachine(machine, session.mode); }}

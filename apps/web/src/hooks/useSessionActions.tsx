@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { FeedbackMode, Session } from "@perfect-draw/shared";
 import { sessionService } from "../services/sessions";
 import { playService } from "../services/play";
+import { trainingService } from "../services/training";
 import { money } from "../components/UiHelpers";
 import type { ConfirmOptions } from "../components/ConfirmDialog";
 import type { ActionRunner } from "./useActionRunner";
@@ -31,10 +32,10 @@ export function useSessionActions({ runner, confirm, shownSession, onShowSession
   useEffect(() => { setPlayError(""); retryRef.current = null; }, [shownSessionId]);
 
   const runPlay = useCallback(async (action: () => Promise<unknown>, remember = true) => {
-    if (isBusy()) return;
+    if (isBusy()) return false;
     if (remember) retryRef.current = action;
     setPlayError("");
-    await run(action, { onError: setPlayError });
+    return run(action, { onError: setPlayError });
   }, [run, isBusy]);
 
   const reportTap = useCallback((session: Session, failure: TapFailure | null) => {
@@ -86,6 +87,11 @@ export function useSessionActions({ runner, confirm, shownSession, onShowSession
     setHeldMask: (session: Session, heldMask: number) => void runPlay(() =>
       sessionService.applyAction(session.id, { type: "hold", heldMask, handId: session.state.handId })),
     deal: (session: Session) => void runPlay(() => playService.deal(session.id, session.state.handId)),
+    /** From a new ladder line's lesson straight to its first hand; `seen` false (it couldn't be loaded) doesn't count it as read. */
+    practice: (session: Session, seen: boolean) => runPlay(async () => {
+      if (seen) await trainingService.lessonRead(session.id, session.training!.ladder!.step);
+      await playService.deal(session.id, session.state.handId);
+    }),
     setBet: (session: Session, coins: number) => void runPlay(() => sessionService.applyAction(session.id, { type: "bet", coins })),
     /** Like a machine's BET MAX: five credits per line, then deal. */
     betMax: (session: Session) => void runPlay(async () => {
