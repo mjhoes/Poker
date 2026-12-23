@@ -104,9 +104,11 @@ describe("the coach report", () => {
       "On 25¢ games, mistakes cost 1.225% of your bets.", "Mistakes at 25 cents cost 1.225%."])
       expect(coachProblem({ ...good, headline: right }, quarters), right).toBeNull();
     // Nor is an accuracy, a return or a share of decisions; as themselves they are fine, also in a sentence about costs.
-    for (const wrong of ["Mistakes cost 87.1% of your bets.", "Mistakes cost you 99.544%.", "You give up 22.5% of your bet on flush draws."])
+    for (const wrong of ["Mistakes cost 87.1% of your bets.", "Mistakes cost you 99.544%.", "You give up 22.5% of your bet on flush draws.", "Your mistakes throw away 87.1% of your bets.",
+      "Mistakes cost 8.2% of your bets.", "Your mistakes cost 8.2% of your bets, mostly on 4 to a Flush.", "Each mistake costs 1.225% of your bet.", "High pair mistakes cost 6.2% of your bet each.", "4 to a Flush cost 1.225% of your bet each time.", "4 to a Flush cost 8.2% of your bet overall."]) // what one mistake costs isn't what they all do
       expect(coachProblem({ ...good, headline: wrong }, facts), wrong).toMatch(/^Figures not in the DATA's units: /);
-    for (const right of ["You lost the best hold on 22.5% of flush draws.", "Mistakes cost 1.225% of your bets with 87.1% accuracy.", "Flush draws cost you 8.2% of the bet per mistake.", "You lose ground: 83.3% on the first day."])
+    for (const right of ["You lost the best hold on 22.5% of flush draws.", "Mistakes cost 1.225% of your bets with 87.1% accuracy.", "Flush draws cost you 8.2% of the bet per mistake.", "Low pair mistakes cost 6.2% of your bet each.", "The best possible return is 99.544% of your bets.", "4 to a Flush is your biggest leak. You missed 9 of 40. That costs 8.2% of your bet each time.",
+      "Mixing up 4 to a Flush and a low pair cost 0.242% of all your bets.", "You lose ground: 83.3% on the first day."])
       expect(coachProblem({ ...good, headline: right }, facts), right).toBeNull();
     // A count given as a percentage is refused; the count itself is fine.
     expect(coachProblem({ ...good, headline: "Mistakes cost 31% of your bets." }, facts)).toContain("units: 31%.");
