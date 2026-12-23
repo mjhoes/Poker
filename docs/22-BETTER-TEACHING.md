@@ -55,6 +55,7 @@ quarter and at $5, on one line and on ten.
 - **Close Calls:** "within 10% of your bet" is the same saved setting as "0.10 credits per coin".
 - **AI:** Explain and the coach get the figures as the player sees them, and one check refuses a reply that
   gives a figure another unit (a percentage as credits, coins, dollars or "× your bet", a count as a percentage), like one
-  with a number that isn't in the data. Explanations saved in the old units are no longer shown (the
+  with a number that isn't in the data. A figure counts only as what its field says it is, so the bet (5 coins), the denomination
+  (25¢), a hand's pay (5 credits) or an accuracy never passes as what a mistake costs or a hold is worth. Explanations saved in the old units are no longer shown (the
   prompt version is part of their key). Old coach reports are kept, because they are the player's history, with a line
   saying their costs are in credits.

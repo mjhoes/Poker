@@ -111,28 +111,73 @@ export function checkNumbers(text: string, allowed: readonly number[]): string[]
 }
 
 /**
- * Figures given a unit the facts don't give them. The facts mix percentages, multiples of the bet, pays in credits and
- * plain counts, so "14.7 credits" for 14.7%, or "12% of your bets" for 12 mistakes, would pass `checkNumbers`. Each unit
- * has its own figures: a percentage must be one the facts write with "%", a multiple of the bet one they write with "×",
- * credits or coins one they name so, and money a sum they state (the denomination a report is for).
+ * Figures given a unit, or said to be something, the facts don't make them. The facts mix percentages, multiples of the bet,
+ * pays in credits and plain counts, so "14.7 credits" for 14.7%, or "12% of your bets" for 12 mistakes, would pass
+ * `checkNumbers`. Each unit has its own figures, and a figure counts only as what its field says it is:
+ * - a percentage must be one the facts write with "%", and a cost or worth one of their costs or worths, not an accuracy;
+ * - a multiple of the bet must be one they write with "×";
+ * - credits and coins are a hand's pay, or the size of the bet where the text speaks of the bet ("at 5 coins");
+ * - money is the denomination a report is for, where the text speaks of that ("your 25¢ hands").
+ * So the bet, the denomination and a pay never pass as what a mistake costs.
  */
 export function checkUnits(text: string, facts: unknown): string[] {
-  const percents: string[] = [], times: string[] = [], credits: string[] = [], money: (number | null)[] = [];
+  const percents: string[] = [], costs: string[] = [], times: string[] = [], bets: number[] = [], pays: { hand: string; pay: number }[] = [], money: (number | null)[] = [];
   const visit = (node: unknown, key = "") => {
-    if (typeof node === "number") { if (/credits|coins/i.test(key)) credits.push(String(node)); }
+    if (typeof node === "number") { if (/coins/i.test(key)) bets.push(node); }
     else if (typeof node === "string") {
-      for (const [found, pattern] of [[percents, PERCENT], [times, MULTIPLE], [credits, CREDITS]] as const) found.push(...[...node.matchAll(pattern)].map(match => match[1]));
+      const written = [...node.matchAll(PERCENT)].map(match => match[1]);
+      percents.push(...written);
+      if (/cost|worth|value|difference/i.test(key)) costs.push(...written);
+      times.push(...[...node.matchAll(MULTIPLE)].map(match => match[1]));
       money.push(...[...node.matchAll(MONEY)].map(match => dollarCents(match[0])));
     }
     else if (Array.isArray(node)) node.forEach(item => visit(item, key));
-    else if (node && typeof node === "object") for (const [name, value] of Object.entries(node)) visit(value, name);
+    else if (node && typeof node === "object") for (const [name, value] of Object.entries(node)) {
+      if (/credits/i.test(name) && typeof value === "number") pays.push({ hand: String((node as { hand?: unknown }).hand ?? ""), pay: value });
+      visit(value, name);
+    }
   };
   visit(facts);
+  const isOne = (figure: string, allowed: readonly string[]) => !checkNumbers(figure, factNumbers(allowed)).length;
   // Figures in words count too: "twelve percent".
   const digits = text.replace(NUMBER_WORDS, phrase => String(wordsValue(phrase)));
-  const foreign = (pattern: RegExp, allowed: readonly string[]) => [...digits.matchAll(pattern)].filter(match => checkNumbers(match[1] ?? match[2], factNumbers(allowed)).length);
-  return [...foreign(PERCENT, percents), ...foreign(TIMES, times), ...foreign(CREDITS, credits),
-    ...[...digits.matchAll(MONEY)].filter(match => { const cents = dollarCents(match[0]); return cents === null || !money.includes(cents); })].map(match => match[0].trim());
+  /** The figures `pattern` finds that aren't `right`, given the sentence around each. */
+  const foreign = (pattern: RegExp, right: (match: RegExpMatchArray, before: string, after: string) => boolean) => [...digits.matchAll(pattern)].filter(match => {
+    const at = match.index ?? 0, before = digits.slice(0, at).split(SENTENCE_END).at(-1)!, after = digits.slice(at + match[0].length).split(SENTENCE_END)[0];
+    return !right(match, before, after);
+  });
+  return [
+    ...foreign(PERCENT, (match, before, after) => isOne(match[1], percents) && (!isCost(before) || SHARE_AFTER.test(after) || isOne(match[1], costs))),
+    ...foreign(TIMES, match => isOne(match[1] ?? match[2], times)),
+    ...foreign(CREDITS, (match, before, after) => {
+      const figure = Number(match[1].replace(/,/g, ""));
+      return bets.includes(figure) && isBetSize(before, after) || pays.some(({ hand, pay }) => pay === figure && isPay(before, after, hand));
+    }),
+    ...foreign(MONEY, (match, before, after) => { const cents = dollarCents(match[0]); return cents !== null && money.includes(cents) && isBetSize(before, after); }),
+  ].map(match => match[0].trim());
+}
+const SENTENCE_END = /[.!?;](?=\s|$)|\n/;
+const COST_WORDS = "cost(?:s|ing)?|los(?:e|es|ing|s|ses|t)|giv(?:e|es|en|ing)\\s+up|gave\\s+up|worth";
+/** The figure that follows is what something costs or is worth: "cost you about ", "a loss of ". */
+const COST_LEAD = new RegExp(`\\b(?:${COST_WORDS})\\b([^,:;%()\\d]{0,40})$`, "i");
+const isCost = (before: string) => { const lead = before.match(COST_LEAD); return !!lead && !/\b(?:accura\w*|returns?|to|from|at|with|on(?!\s+average)|in|when|while)\b/i.test(lead[1]); };
+/** "lost on 22.5% of decisions": a share of something other than the bet. */
+const SHARE_AFTER = /^\s*(?:accura|right|correct|wrong|mistake|error|miss|of\s+(?:(?:your|the|these|all|first)\s+)*(?:decisions|hands|draws|answers|time)\b)/i;
+/** What makes a figure an amount won or lost, whatever comes before it: "5 coins each", "25¢ per mistake". */
+const AMOUNT_AFTER = /^\s*(?:each(?!\s+(?:line|hand|deal))|apiece|lost|gone|more|less|extra|better|worse|behind|ahead|down|short|of\s+value|in\s+(?:value|mistakes)|on\s+average|(?:per|a|an|every|for\s+(?:each|every))\s+(?:mistake|error|miss))\b/i;
+/** The text speaks of how much is bet: "at 5 coins", "a bet of 5 coins", "your 5-coin hands", "25¢ games". */
+const isBetSize = (before: string, after: string) => !AMOUNT_AFTER.test(after) && (
+  /\b(?:at|with|on|bet(?:s|ting)?|play(?:s|ing|ed)?|wager(?:s|ing|ed)?|(?:bet|wager|stake|size|denomination)\s+(?:of|is))\s+(?:(?:a|the|your|all|max|full)\s+)*$/i.test(before)
+  || !COST_LEAD.test(before) && /^[\s-]*(?:only\b|per\s+(?:line|coin)\b|a\s+line\b|bets?\b|hands?\b|games?\b|machines?\b|play\b|denominations?\b|level\b|tables?\b|sessions?\b|drills?\b)/i.test(after));
+/** The text speaks of what `hand` pays: the nearest such word before the figure is about paying, or the hand is what's named ("the 4,000-credit royal"). */
+function isPay(before: string, after: string, hand: string) {
+  if (AMOUNT_AFTER.test(after)) return false;
+  const last = [...before.matchAll(new RegExp(`\\b(?:(pay(?:s|ing|out|outs|off|offs)?|paid|prizes?|jackpots?|wins?|winning|returns?|collects?)|${COST_WORDS}|values?|average|expect(?:s|ed)?|gains?|adds?|gap|difference|mistakes?|errors?)\\b`, "gi"))].at(-1);
+  if (last?.[1] || !COST_LEAD.test(before) && /^\s*(?:pay(?:out|off|day|s)?|prize|jackpot)\b/i.test(after)) return true;
+  const name = `\\b${(/royal/i.test(hand) ? hand.replace(/ Flush$/, "") : hand).replace(/[^\w ]/g, "\\$&")}`;
+  if (!last || new RegExp(`^[\\s-]*${name}`, "i").test(after)) return new RegExp(name, "i").test(`${before} ${after}`);
+  // "A royal is worth 4,000 credits", but never "the best hold is worth 5 credits".
+  return /^worth$/i.test(last[0]) && new RegExp(`${name}(?:\\s+flush)?(?:,|\\s+is|\\s+are)?\\s*$`, "i").test(before.slice(0, last.index));
 }
 const PERCENT = /(\d[\d,]*(?:\.\d+)?)[\s-]*(?:%|percent(?:age points?)?\b|per cent\b)/gi;
 /** "19.4×", "19.4x", "19.4 times your bet", "19.4 bets"; whole "7 times" and "240 bets" are counts. */

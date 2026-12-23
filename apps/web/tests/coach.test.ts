@@ -96,6 +96,18 @@ describe("the coach report", () => {
     for (const same of ["25¢", "25 cents", "twenty-five cents"]) expect(coachProblem({ ...good, headline: `Your ${same} hands went well.` }, quarters), same).toBeNull();
     for (const other of ["$25", "25 dollars", "€25", "$1.225", "31¢"]) expect(coachProblem({ ...good, headline: `Mistakes cost ${other}.` }, quarters), other).toMatch(/^Figures not in the DATA's units: /);
     expect(coachProblem({ ...good, headline: "Your 25¢ hands went well." }, coachFacts(report, { payTable: "9/6 Jacks or Better", summary: "" }))).not.toBeNull();
+    // The bet and the denomination are figures of the facts too, but never what a mistake costs.
+    for (const wrong of ["Mistakes cost 5 coins.", "Mistakes cost you about five coins per hand.", "Mistakes cost 25 cents.", "Mistakes cost 25¢ per coin.", "You lose 25¢ a hand to mistakes.", "A loss of 5 coins.",
+      "Your mistakes: 5 coins each.", "You play 5 coins behind.", "You leave 5 coins on the table.", "Each miss is a 25¢ leak.", "At 5 coins, mistakes cost 5 coins.", "Mistakes cost 5 credits."])
+      expect(coachProblem({ ...good, headline: wrong }, quarters), wrong).toMatch(/^Figures not in the DATA's units: /);
+    for (const right of ["You bet 5 coins.", "At 5 coins per line you lose 1.225% of your bets.", "Mistakes cost 1.225% of your bets at 5 coins.", "Your 5-coin hands went well.", "Keep playing 25¢.", "With a bet of five coins, mistakes cost 1.225%.",
+      "On 25¢ games, mistakes cost 1.225% of your bets.", "Mistakes at 25 cents cost 1.225%."])
+      expect(coachProblem({ ...good, headline: right }, quarters), right).toBeNull();
+    // Nor is an accuracy, a return or a share of decisions; as themselves they are fine, also in a sentence about costs.
+    for (const wrong of ["Mistakes cost 87.1% of your bets.", "Mistakes cost you 99.544%.", "You give up 22.5% of your bet on flush draws."])
+      expect(coachProblem({ ...good, headline: wrong }, facts), wrong).toMatch(/^Figures not in the DATA's units: /);
+    for (const right of ["You lost the best hold on 22.5% of flush draws.", "Mistakes cost 1.225% of your bets with 87.1% accuracy.", "Flush draws cost you 8.2% of the bet per mistake.", "You lose ground: 83.3% on the first day."])
+      expect(coachProblem({ ...good, headline: right }, facts), right).toBeNull();
     // A count given as a percentage is refused; the count itself is fine.
     expect(coachProblem({ ...good, headline: "Mistakes cost 31% of your bets." }, facts)).toContain("units: 31%.");
     expect(coachProblem({ ...good, headline: "31 mistakes in 240 first answers at 5 coins: 87.1% right." }, facts)).toBeNull();
